@@ -1,5 +1,5 @@
-import { NotificationsView } from '@/components/common/NotificationsView';
+import { AlertsView } from '@/components/AlertsView';
 
 export default function CrewNotifications() {
-  return <NotificationsView role="crew" />;
+  return <AlertsView role="crew" />;
 }

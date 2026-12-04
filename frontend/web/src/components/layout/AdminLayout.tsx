@@ -1,153 +1,216 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  FileText,
-  Calendar,
-  ClipboardList,
-  Users,
-  BarChart3,
-  Bell,
-  Menu,
-  X,
-  LogOut,
-  Leaf,
-  ChevronLeft,
-} from 'lucide-react';
-import { format } from 'date-fns';
+import React, { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import clsx from 'clsx';
 import { useAuthStore } from '../../store/authStore';
 import { useReportStore } from '../../store/reportStore';
-import clsx from 'clsx';
+import { Icon, IconName, Tip } from '../../ui/core';
+import { RingMark, Wordmark } from '../../ui/Logo';
+import { Avatar, Segmented } from '../../ui/blocks';
+import { IconButton } from '../common/Button';
+import { useThemeStore, ThemePref } from '../../ui/theme';
+import { fmtDate, Lang, useLangStore, useT } from '../../i18n';
 
-const navItems = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/reports', icon: FileText, label: 'Reports', badge: true },
-  { to: '/tasks', icon: Calendar, label: 'Tasks' },
-  { to: '/task-records', icon: ClipboardList, label: 'Task Records' },
-  { to: '/crew', icon: Users, label: 'Crew' },
-  { to: '/crew-statistics', icon: BarChart3, label: 'Crew Statistics' },
-  { to: '/notifications', icon: Bell, label: 'Notifications' },
+type NavKey = 'board' | 'reports' | 'tasks' | 'records' | 'crew' | 'stats' | 'notify';
+const NAV: { to: string; icon: IconName; iconOn?: IconName; key: NavKey; badge?: boolean }[] = [
+  { to: '/dashboard', icon: 'dashboard', key: 'board' },
+  { to: '/reports', icon: 'reports', iconOn: 'reportsOn', key: 'reports', badge: true },
+  { to: '/tasks', icon: 'tasks', iconOn: 'tasksOn', key: 'tasks' },
+  { to: '/task-records', icon: 'document', key: 'records' },
+  { to: '/crew', icon: 'group', key: 'crew' },
+  { to: '/crew-statistics', icon: 'chart', key: 'stats' },
+  { to: '/notifications', icon: 'megaphone', key: 'notify' },
 ];
 
+const RAIL_KEY = 'cl-rail';
+
+/** Light, dark or same as the device. Saved, and applied before paint by index.html. */
+export function ThemeSwitch() {
+  const tr = useT();
+  const { pref, setPref } = useThemeStore();
+  return (
+    <Segmented<ThemePref>
+      label={tr.theme.label}
+      size="sm"
+      value={pref}
+      onChange={setPref}
+      options={[
+        { value: 'light', label: '', icon: 'sun', tip: tr.theme.light },
+        { value: 'dark', label: '', icon: 'moon', tip: tr.theme.dark },
+        { value: 'system', label: '', icon: 'system', tip: tr.theme.system },
+      ]}
+    />
+  );
+}
+
+export function LangSwitch() {
+  const tr = useT();
+  const { lang, setLang } = useLangStore();
+  return (
+    <Segmented<Lang>
+      label={tr.lang.label}
+      size="sm"
+      value={lang}
+      onChange={setLang}
+      options={[
+        { value: 'en', label: 'EN', tip: tr.lang.en },
+        { value: 'fr', label: 'FR', tip: tr.lang.fr },
+      ]}
+    />
+  );
+}
+
 export function AdminLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const tr = useT();
+  const [wide, setWide] = useState(() => {
+    try {
+      return localStorage.getItem(RAIL_KEY) !== 'narrow';
+    } catch {
+      return true;
+    }
+  });
+  const [drawer, setDrawer] = useState(false);
   const { user, logout } = useAuthStore();
   const { reports } = useReportStore();
   const navigate = useNavigate();
+  const location = useLocation();
+  const waiting = reports.filter((r) => r.status === 'pending').length;
 
-  const pendingCount = reports.filter((r) => r.status === 'pending').length;
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setDrawer(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [location.pathname]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(RAIL_KEY, wide ? 'wide' : 'narrow');
+    } catch {
+      // Not saved; the rail resets next visit.
+    }
+  }, [wide]);
 
-  const handleLogout = () => {
+  const signOut = () => {
     logout();
     navigate('/login');
   };
 
-  const SidebarContent = ({ mobile = false }: { mobile?: boolean }) => (
-    <div className="flex flex-col h-full">
-      {/* Logo */}
-      <div
-        className={clsx(
-          'flex items-center gap-3 px-4 py-5 border-b border-gray-100',
-          !sidebarOpen && !mobile && 'justify-center px-2',
-        )}
-      >
-        <div className="w-9 h-9 bg-primary-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm">
-          <Leaf className="w-5 h-5 text-white" />
-        </div>
-        {(sidebarOpen || mobile) && (
-          <div>
-            <span className="font-bold text-gray-900 text-lg leading-none">CleanLoop</span>
-            <p className="text-xs text-gray-500 font-medium">Admin Portal</p>
+  const current = NAV.find((n) => location.pathname.startsWith(n.to));
+
+  const Rail = ({ open, mobile }: { open: boolean; mobile?: boolean }) => (
+    <div
+      className="flex h-full flex-col bg-forest text-white"
+      style={{ ['--ring-lit' as string]: '#A7B9A0' }}
+    >
+      <div className={clsx('flex h-20 items-center gap-3', open ? 'px-6' : 'justify-center')}>
+        <RingMark size={34} className="text-white" />
+        {open && (
+          <div className="min-w-0">
+            <Wordmark size={22} />
+            <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/60">
+              {tr.nav.portal}
+            </p>
           </div>
+        )}
+        {mobile && (
+          <IconButton
+            icon="close"
+            label={tr.nav.closeMenu}
+            variant="light"
+            className="ml-auto"
+            onClick={() => setDrawer(false)}
+          />
         )}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {navItems.map(({ to, icon: Icon, label, badge }) => (
-          <NavLink
-            key={to}
-            to={to}
-            onClick={() => mobile && setMobileOpen(false)}
-            className={({ isActive }) =>
-              clsx(
-                'flex items-center rounded-lg transition-all duration-150 group relative',
-                sidebarOpen || mobile ? 'gap-3 px-3 py-2.5' : 'justify-center p-2.5',
-                isActive
-                  ? 'bg-primary-50 text-primary-700'
-                  : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <Icon
-                  className={clsx(
-                    'w-5 h-5 flex-shrink-0',
-                    isActive ? 'text-primary-600' : 'text-gray-500 group-hover:text-gray-700',
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label={tr.nav.label}>
+        {NAV.map(({ to, icon, iconOn, key, badge }) => {
+          const label = tr.nav[key];
+          const link = (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                clsx(
+                  'press flex h-12 items-center rounded-full font-semibold transition-colors duration-200 ease-effects',
+                  open ? 'gap-3 px-4' : 'w-12 justify-center',
+                  isActive
+                    ? 'bg-sage text-black'
+                    : 'text-white/85 hover:bg-white/10 hover:text-white',
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon name={isActive && iconOn ? iconOn : icon} size={22} />
+                  {open && <span className="flex-1 truncate text-[15px]">{label}</span>}
+                  {badge && waiting > 0 && (
+                    <span
+                      className={clsx(
+                        'flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums',
+                        isActive ? 'bg-black text-white' : 'bg-sage text-black',
+                        !open && 'absolute right-0 top-0',
+                      )}
+                      aria-label={tr.nav.waiting(waiting)}
+                    >
+                      {waiting > 99 ? '99+' : waiting}
+                    </span>
                   )}
-                />
-                {(sidebarOpen || mobile) && (
-                  <span className="text-sm font-medium flex-1">{label}</span>
-                )}
-                {badge && pendingCount > 0 && (sidebarOpen || mobile) && (
-                  <span className="bg-amber-500 text-white text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">
-                    {pendingCount > 99 ? '99+' : pendingCount}
-                  </span>
-                )}
-                {badge && pendingCount > 0 && !sidebarOpen && !mobile && (
-                  <span className="absolute -top-1 -right-1 bg-amber-500 text-white text-xs font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                    {pendingCount > 9 ? '9+' : pendingCount}
-                  </span>
-                )}
-                {!sidebarOpen && !mobile && (
-                  <div className="absolute left-full ml-2 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50">
-                    {label}
-                  </div>
-                )}
-              </>
-            )}
-          </NavLink>
-        ))}
+                </>
+              )}
+            </NavLink>
+          );
+          return open ? (
+            link
+          ) : (
+            <Tip key={to} label={label} side="right" className="flex">
+              {link}
+            </Tip>
+          );
+        })}
       </nav>
 
-      {/* User section */}
       <div
         className={clsx(
-          'border-t border-gray-100 p-3',
-          !sidebarOpen && !mobile && 'flex flex-col items-center',
+          'border-t border-white/10 p-3',
+          !open && 'flex flex-col items-center gap-2',
         )}
       >
-        {sidebarOpen || mobile ? (
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center flex-shrink-0">
-              <span className="text-sm font-semibold text-primary-700">
-                {user?.name?.[0]?.toUpperCase()}
-              </span>
+        {open ? (
+          <div className="flex items-center gap-3 rounded-full px-2 py-1">
+            <Avatar name={user?.name ?? ''} size={36} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{user?.name}</p>
+              <p className="truncate text-xs text-white/60">{user?.email}</p>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-900 truncate">{user?.name}</p>
-              <p className="text-xs text-gray-500 truncate">{user?.email}</p>
-            </div>
-            <button
-              onClick={handleLogout}
-              className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
-              title="Logout"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <IconButton
+              icon="logout"
+              label={tr.nav.signOut}
+              variant="light"
+              size="sm"
+              tipSide="top"
+              onClick={signOut}
+            />
           </div>
         ) : (
+          <IconButton
+            icon="logout"
+            label={tr.nav.signOut}
+            variant="light"
+            tipSide="right"
+            onClick={signOut}
+          />
+        )}
+        {!mobile && (
           <button
-            onClick={handleLogout}
-            className="p-2 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors relative group"
-            title="Logout"
+            type="button"
+            onClick={() => setWide(!open)}
+            className={clsx(
+              'press mt-2 flex h-10 items-center gap-2 rounded-full text-sm font-semibold text-white/70 hover:text-white',
+              open ? 'w-full px-3' : 'w-10 justify-center',
+            )}
+            aria-label={open ? tr.nav.collapse : tr.nav.expand}
           >
-            <LogOut className="w-5 h-5" />
-            <div className="absolute left-full ml-2 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50">
-              Logout
-            </div>
+            <Icon name={open ? 'chevronLeft' : 'chevronRight'} size={20} />
+            {open && tr.nav.collapse}
           </button>
         )}
       </div>
@@ -155,83 +218,73 @@ export function AdminLayout() {
   );
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
-      {/* Desktop sidebar */}
+    <div className="flex h-screen overflow-hidden bg-bg">
       <aside
         className={clsx(
-          'hidden lg:flex flex-col bg-white border-r border-gray-200 flex-shrink-0 transition-all duration-300 ease-in-out',
-          sidebarOpen ? 'w-60' : 'w-16',
+          'hidden shrink-0 transition-[width] duration-300 ease-effects lg:block',
+          wide ? 'w-[264px]' : 'w-[88px]',
         )}
       >
-        <SidebarContent />
-        {/* Collapse toggle */}
-        <button
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="absolute top-[72px] -right-3 z-10 w-6 h-6 bg-white border border-gray-200 rounded-full flex items-center justify-center shadow-sm hover:shadow-md transition-shadow hidden lg:flex"
-        >
-          <ChevronLeft
-            className={clsx(
-              'w-3 h-3 text-gray-500 transition-transform',
-              !sidebarOpen && 'rotate-180',
-            )}
-          />
-        </button>
+        <Rail open={wide} />
       </aside>
 
-      {/* Mobile sidebar overlay */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 flex">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <aside className="relative w-64 bg-white shadow-xl z-50">
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-gray-100"
-            >
-              <X className="w-5 h-5 text-gray-500" />
-            </button>
-            <SidebarContent mobile />
+      {drawer && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="absolute inset-0 animate-fade bg-black/50"
+            onClick={() => setDrawer(false)}
+            aria-hidden="true"
+          />
+          <aside
+            className="relative w-[288px] max-w-[85vw] animate-drawer shadow-float"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr.nav.label}
+          >
+            <Rail open mobile />
           </aside>
         </div>
       )}
 
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Topbar */}
-        <header className="bg-white border-b border-gray-200 px-4 lg:px-6 h-14 flex items-center gap-4 flex-shrink-0">
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          <div className="flex items-center gap-2 text-sm text-gray-600">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-green-500 rounded-full pulse-dot" />
-              <span className="font-medium text-green-600">Live</span>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/90 px-3 backdrop-blur sm:px-6">
+          <IconButton
+            icon="list"
+            label={tr.nav.menu}
+            className="lg:hidden"
+            onClick={() => setDrawer(true)}
+          />
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
+            <RingMark size={26} className="text-forest dark:text-sage" />
+            <span className="truncate text-base font-bold">
+              {current ? tr.nav[current.key] : ''}
             </span>
-            <span className="text-gray-300">·</span>
-            <span>{format(new Date(), 'EEE, MMM d yyyy')}</span>
           </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            <NavLink to="/notifications">
-              <button className="relative p-2 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors">
-                <Bell className="w-5 h-5" />
-              </button>
-            </NavLink>
-            <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center">
-              <span className="text-sm font-semibold text-primary-700">
-                {user?.name?.[0]?.toUpperCase()}
+          <div className="hidden items-center gap-2 text-sm text-muted lg:flex">
+            <span className="flex items-center gap-1.5 font-semibold text-ink">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sage opacity-70 motion-reduce:hidden" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-forest dark:bg-sage" />
               </span>
+              {tr.common.live}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {fmtDate(tr, new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="hidden sm:block">
+              <LangSwitch />
             </div>
+            <ThemeSwitch />
           </div>
         </header>
 
-        {/* Page content */}
-        <main className="flex-1 overflow-y-auto flex flex-col">
-          <div className="flex-1">
-            <Outlet />
+        <main ref={mainRef} className="flex-1 overflow-y-auto">
+          <Outlet />
+          <div className="px-4 pb-8 sm:hidden">
+            <LangSwitch />
           </div>
         </main>
       </div>
