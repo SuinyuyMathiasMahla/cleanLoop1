@@ -1,5 +1,5 @@
-import { NotificationsView } from '@/components/common/NotificationsView';
+import { AlertsView } from '@/components/AlertsView';
 
 export default function CitizenNotifications() {
-  return <NotificationsView role="citizen" />;
+  return <AlertsView role="citizen" />;
 }
