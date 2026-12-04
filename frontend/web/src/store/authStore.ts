@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { adminSignIn, parseJwt } from '../services/cognito';
+import { t } from '../i18n';
 
 export interface AdminUser {
   userId: string;
@@ -25,23 +26,21 @@ const TOKEN_KEYS = {
 };
 
 function mapCognitoError(message: string): string {
+  const e = t().login.cognito;
   if (message.includes('NotAuthorizedException') || message.toLowerCase().includes('incorrect')) {
-    return 'Incorrect email or password';
+    return e.wrong;
   }
   if (message.includes('UserNotFoundException') || message.includes('User does not exist')) {
-    return 'No account found with this email';
+    return e.noUser;
   }
-  if (message.includes('UserNotConfirmedException')) {
-    return 'Account not confirmed. Please check your email.';
-  }
-  if (message.includes('PasswordResetRequiredException')) {
-    return 'Password reset required. Please check your email.';
-  }
-  if (message.includes('TooManyRequestsException')) {
-    return 'Too many attempts. Please try again later.';
-  }
-  return message || 'An unexpected error occurred';
+  if (message.includes('UserNotConfirmedException')) return e.unconfirmed;
+  if (message.includes('PasswordResetRequiredException')) return e.reset;
+  if (message.includes('TooManyRequestsException')) return e.tooMany;
+  if (message === ADMIN_ONLY) return e.adminOnly;
+  return message || e.unknown;
 }
+
+const ADMIN_ONLY = 'Admin access required';
 
 function getUserFromToken(idToken: string): AdminUser | null {
   try {
@@ -59,8 +58,19 @@ function getUserFromToken(idToken: string): AdminUser | null {
   }
 }
 
+// Restore the session before the first render, so reloading a page keeps you on it
+// instead of bouncing through the sign-in page to the Board.
+function storedUser(): AdminUser | null {
+  try {
+    const idToken = sessionStorage.getItem(TOKEN_KEYS.ID);
+    return idToken ? getUserFromToken(idToken) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
-  user: null,
+  user: storedUser(),
   isLoading: false,
   error: null,
 
@@ -70,14 +80,14 @@ export const useAuthStore = create<AuthState>((set) => ({
       const tokens = await adminSignIn(email, password);
       const user = getUserFromToken(tokens.IdToken);
       if (!user) {
-        throw new Error('Admin access required');
+        throw new Error(ADMIN_ONLY);
       }
       sessionStorage.setItem(TOKEN_KEYS.ID, tokens.IdToken);
       sessionStorage.setItem(TOKEN_KEYS.ACCESS, tokens.AccessToken);
       sessionStorage.setItem(TOKEN_KEYS.REFRESH, tokens.RefreshToken);
       set({ user, isLoading: false, error: null });
     } catch (err) {
-      const msg = err instanceof Error ? mapCognitoError(err.message) : 'Login failed';
+      const msg = err instanceof Error ? mapCognitoError(err.message) : t().login.cognito.unknown;
       set({ isLoading: false, error: msg });
       throw new Error(msg);
     }

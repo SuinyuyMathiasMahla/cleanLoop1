@@ -18,8 +18,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <LoadingSpinner size="lg" className="text-primary-600" />
+      <div className="flex min-h-screen items-center justify-center text-forest dark:text-sage">
+        <LoadingSpinner size="lg" />
       </div>
     );
   }

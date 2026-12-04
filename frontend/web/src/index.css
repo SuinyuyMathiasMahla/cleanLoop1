@@ -2,30 +2,115 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme variables as RGB triples, so Tailwind can add opacity. */
+:root {
+  --bg: 255 255 255;
+  --ink: 0 0 0;
+  --muted: 74 90 79;
+  --surface: 241 244 239;
+  --surface2: 228 234 225;
+  --line: 220 227 216;
+  --primary: 30 53 39;
+  --on-primary: 255 255 255;
+  --hero: 30 53 39;
+  --on-hero: 255 255 255;
+  color-scheme: light;
+}
+.dark {
+  --bg: 0 0 0;
+  --ink: 255 255 255;
+  --muted: 169 184 173;
+  --surface: 17 26 20;
+  --surface2: 26 40 31;
+  --line: 34 51 42;
+  --primary: 167 185 160;
+  --on-primary: 0 0 0;
+  --hero: 30 53 39;
+  --on-hero: 255 255 255;
+  color-scheme: dark;
+}
+
 @layer base {
   * {
     box-sizing: border-box;
   }
   body {
-    @apply bg-gray-50 text-gray-900 font-sans;
+    @apply bg-bg font-sans text-ink antialiased;
+    letter-spacing: -0.01em;
+    transition:
+      background-color 0.2s cubic-bezier(0.34, 0.8, 0.34, 1),
+      color 0.2s cubic-bezier(0.34, 0.8, 0.34, 1);
+  }
+  :focus-visible {
+    outline: 3px solid #a7b9a0;
+    outline-offset: 2px;
   }
 }
 
-.pulse-dot {
-  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+@layer components {
+  /* Press feedback: spring scale and a light state layer on everything tappable. */
+  .press {
+    @apply relative transition-transform duration-300 ease-spring active:scale-[0.97];
+  }
+  .press::after {
+    content: '';
+    @apply pointer-events-none absolute inset-0 rounded-[inherit] bg-current opacity-0 transition-opacity duration-200 ease-effects;
+  }
+  .press:hover::after {
+    opacity: 0.05;
+  }
+  .press:active::after {
+    opacity: 0.1;
+  }
+  .card {
+    @apply rounded-card bg-surface p-5;
+  }
+  .h1 {
+    @apply text-[32px] font-extrabold leading-[1.05] tracking-display;
+  }
+  .h2 {
+    @apply text-[22px] font-extrabold leading-tight tracking-head;
+  }
+  .overline {
+    @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted;
+  }
+  /* Floating label: rests inside the field, floats into the outline on focus or value. */
+  .field-label {
+    @apply pointer-events-none absolute left-4 top-7 -translate-y-1/2 rounded bg-bg px-1 text-base text-muted transition-all duration-200 ease-effects;
+  }
+  .field-label.with-icon {
+    left: 2.75rem;
+  }
+  .peer:focus ~ .field-label,
+  .peer:not(:placeholder-shown) ~ .field-label,
+  .field-label.up {
+    @apply left-3 top-0 text-xs font-semibold;
+  }
+  .peer:focus ~ .field-label {
+    @apply text-primary;
+  }
+  .skeleton {
+    @apply animate-shimmer rounded-field;
+    background: linear-gradient(
+      90deg,
+      rgb(var(--surface)) 25%,
+      rgb(var(--surface2)) 50%,
+      rgb(var(--surface)) 75%
+    );
+    background-size: 200% 100%;
+  }
 }
 
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
-/* Fix leaflet z-index in modal */
+/* Leaflet stacking inside the layout and dialogs */
 .leaflet-pane {
   z-index: 400 !important;
 }
@@ -34,40 +119,18 @@
   z-index: 401 !important;
 }
 .leaflet-container {
-  border-radius: 0.5rem;
+  border-radius: 24px;
+  font-family: inherit;
 }
 
-/* Scrollbar styling */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  @apply bg-gray-300 rounded-full;
-}
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-gray-400;
-}
-
-/* Table row hover */
-.table-row-hover:hover {
-  @apply bg-gray-50;
-}
-
-/* Skeleton shimmer */
-@keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-.skeleton {
-  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
+  background: rgb(var(--line));
+  border-radius: 999px;
 }
