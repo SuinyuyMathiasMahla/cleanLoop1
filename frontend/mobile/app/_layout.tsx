@@ -1,11 +1,23 @@
 import { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  useFonts,
+  Jost_400Regular,
+  Jost_500Medium,
+  Jost_600SemiBold,
+  Jost_700Bold,
+  Jost_800ExtraBold,
+} from '@expo-google-fonts/jost';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
 import { PreviewBanner } from '@/components/common/PreviewBanner';
+import { useTheme, useThemeStore } from '@/theme/theme';
+import { useLangStore } from '@/i18n';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AuthGate() {
   const { user, isLoading, loadStoredAuth } = useAuthStore();
@@ -14,7 +26,7 @@ function AuthGate() {
 
   useEffect(() => {
     loadStoredAuth();
-  }, []);
+  }, [loadStoredAuth]);
 
   // Never show one account's alerts/reports to the next person who signs in
   useEffect(() => {
@@ -22,7 +34,7 @@ function AuthGate() {
       useNotificationStore.getState().reset();
       useReportStore.setState({ myReports: [], allReports: [] });
     }
-  }, [user?.userId]);
+  }, [user]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -52,17 +64,41 @@ function AuthGate() {
 
     // Citizens (and any unknown role) belong in the citizen group
     if (!inCitizenGroup) router.replace('/(citizen)/tabs');
-  }, [user, isLoading, segments]);
+  }, [user, isLoading, segments, router]);
 
   return null;
 }
 
 export default function RootLayout() {
+  const c = useTheme();
+  const themeLoaded = useThemeStore((s) => s.loaded);
+  const loadTheme = useThemeStore((s) => s.load);
+  const loadLang = useLangStore((s) => s.load);
+  const [fontsLoaded] = useFonts({
+    Jost_400Regular,
+    Jost_500Medium,
+    Jost_600SemiBold,
+    Jost_700Bold,
+    Jost_800ExtraBold,
+  });
+
+  useEffect(() => {
+    loadTheme();
+    loadLang();
+  }, [loadTheme, loadLang]);
+
+  // Keep the splash up until the font and the saved theme are ready, so the first
+  // frame is already in the right theme and type.
+  const ready = fontsLoaded && themeLoaded;
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+  if (!ready) return null;
+
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
       <AuthGate />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(guest)" />
         <Stack.Screen name="(citizen)" />

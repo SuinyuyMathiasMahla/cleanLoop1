@@ -1,39 +1,42 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useNotificationSync } from '@/hooks/useNotificationSync';
-import { tabIcon, tabScreenOptions } from '@/theme/tabBar';
+import { FloatingTabBar } from '@/ui/TabBar';
+import { useT } from '@/i18n';
 
 export default function CrewLayout() {
   const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const router = useRouter();
+  const tr = useT();
   useNotificationSync();
 
   return (
-    <Tabs screenOptions={tabScreenOptions}>
-      <Tabs.Screen
-        name="tabs/index"
-        options={{ title: 'Home', tabBarIcon: tabIcon('home', 'home-outline') }}
-      />
-      <Tabs.Screen
-        name="tabs/tasks"
-        options={{ title: 'Tasks', tabBarIcon: tabIcon('clipboard', 'clipboard-outline') }}
-      />
-      <Tabs.Screen
-        name="tabs/report"
-        options={{ title: 'Record', tabBarIcon: tabIcon('stats-chart', 'stats-chart-outline') }}
-      />
-      <Tabs.Screen
-        name="tabs/notifications"
-        options={{
-          title: 'Alerts',
-          tabBarIcon: tabIcon('notifications', 'notifications-outline'),
-          tabBarBadge: unreadCount > 0 ? (unreadCount > 9 ? '9+' : unreadCount) : undefined,
-        }}
-      />
-      <Tabs.Screen
-        name="tabs/profile"
-        options={{ title: 'Profile', tabBarIcon: tabIcon('person', 'person-outline') }}
-      />
-      {/* Task detail is a pushed screen, not a tab */}
+    <Tabs
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => (
+        <FloatingTabBar
+          {...props}
+          badgeLabel={tr.nav.unread}
+          tabs={[
+            { name: 'tabs/index', label: tr.nav.home, icon: 'home', iconOn: 'homeOn' },
+            { name: 'tabs/tasks', label: tr.nav.tasks, icon: 'tasks', iconOn: 'tasksOn' },
+            { name: 'tabs/report', label: tr.nav.record, icon: 'chart', iconOn: 'chart' },
+            {
+              name: 'tabs/notifications',
+              label: tr.nav.alerts,
+              icon: 'bell',
+              iconOn: 'bellOn',
+              badge: unreadCount,
+            },
+          ]}
+        />
+      )}
+    >
+      <Tabs.Screen name="tabs/index" />
+      <Tabs.Screen name="tabs/tasks" />
+      <Tabs.Screen name="tabs/report" />
+      <Tabs.Screen name="tabs/notifications" />
+      <Tabs.Screen name="tabs/profile" options={{ href: null }} />
       <Tabs.Screen name="task/[id]" options={{ href: null }} />
     </Tabs>
   );
