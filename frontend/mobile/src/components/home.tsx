@@ -15,6 +15,8 @@ import { brand, radius, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
 import { AnyReport, afterPhoto, reportIdOf, wardOf } from '@/utils/reports';
 
+// Metro bundles images through require; there is no typed import for them here.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const FAKO = require('../../assets/images/fako.jpg');
 
 /** The Mount Cameroon card with the one action that matters: report waste. */

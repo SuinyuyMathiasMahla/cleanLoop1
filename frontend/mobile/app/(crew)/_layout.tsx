@@ -1,4 +1,4 @@
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs } from 'expo-router';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useNotificationSync } from '@/hooks/useNotificationSync';
 import { FloatingTabBar } from '@/ui/TabBar';
@@ -6,7 +6,6 @@ import { useT } from '@/i18n';
 
 export default function CrewLayout() {
   const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const router = useRouter();
   const tr = useT();
   useNotificationSync();
 
