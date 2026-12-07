@@ -6,7 +6,6 @@ import {
   UpdateCommand,
   DeleteCommand,
   QueryCommand,
-  ScanCommand,
   BatchGetCommand,
   TransactWriteCommand,
   GetCommandInput,
@@ -14,7 +13,6 @@ import {
   UpdateCommandInput,
   DeleteCommandInput,
   QueryCommandInput,
-  ScanCommandInput,
   TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 
@@ -42,11 +40,6 @@ export async function dbDelete(params: DeleteCommandInput) {
 
 export async function dbQuery(params: QueryCommandInput) {
   const result = await ddb.send(new QueryCommand(params));
-  return { items: result.Items ?? [], lastKey: result.LastEvaluatedKey };
-}
-
-export async function dbScan(params: ScanCommandInput) {
-  const result = await ddb.send(new ScanCommand(params));
   return { items: result.Items ?? [], lastKey: result.LastEvaluatedKey };
 }
 

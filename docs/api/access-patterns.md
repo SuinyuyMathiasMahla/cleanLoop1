@@ -38,14 +38,14 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 
 ### Users
 
-| #   | Pattern                     | Used by                              | Today                                                                             | Target                                                       |
-| --- | --------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| U1  | Get a user by ID            | Profile, names on reports, roster    | Get                                                                               | Get                                                          |
-| U2  | Find a user by email        | Sign-up triggers                     | Query EmailIndex                                                                  | Query EmailIndex                                             |
-| U3  | Active crew with a location | Automatic assignment                 | Query RoleIndex, filter `status = active`                                         | Query RoleIndex with `role = CREW`, filter `status = active` |
-| U4  | All crew profiles           | `GET /crew`                          | **Scan** `crew:251`                                                               | Query RoleIndex                                              |
-| U5  | All admins                  | Manual-assignment and overdue alerts | Query RoleIndex                                                                   | Query RoleIndex                                              |
-| U6  | All citizens (and crew)     | Community notifications, broadcasts  | **Scan** `notifications:144`; Query RoleIndex in `shared/notifications` and tasks | Query RoleIndex per role; later an Expo push topic per area  |
+| #   | Pattern                     | Used by                              | Today                                     | Target                                                       |
+| --- | --------------------------- | ------------------------------------ | ----------------------------------------- | ------------------------------------------------------------ |
+| U1  | Get a user by ID            | Profile, names on reports, roster    | Get                                       | Get                                                          |
+| U2  | Find a user by email        | Sign-up triggers                     | Query EmailIndex                          | Query EmailIndex                                             |
+| U3  | Active crew with a location | Automatic assignment                 | Query RoleIndex, filter `status = active` | Query RoleIndex with `role = CREW`, filter `status = active` |
+| U4  | All crew profiles           | `GET /crew`                          | Query RoleIndex                           | Query RoleIndex                                              |
+| U5  | All admins                  | Manual-assignment and overdue alerts | Query RoleIndex                           | Query RoleIndex                                              |
+| U6  | All citizens (and crew)     | Community notifications, broadcasts  | Query RoleIndex per role                  | Query RoleIndex per role; later an Expo push topic per area  |
 
 ### Tasks
 
@@ -69,8 +69,9 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 ## Index changes
 
 Fourteen scans remained on main when this table was written (ADR 0001 counted 24).
-The tasks domain (SCRUM-60) removed six of them and reports (SCRUM-61) five more; the
-changes below remove the rest:
+Tasks (SCRUM-60), reports (SCRUM-61) and crew and notifications (SCRUM-62) removed all
+of them with the changes below; `shared/dynamo.ts` no longer offers a scan helper. The
+two indexes not yet built serve the new report pipeline:
 
 | Change                                                                                                           | Serves   | Notes                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
