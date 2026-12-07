@@ -23,18 +23,19 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 
 ### Reports
 
-| #   | Pattern                                   | Used by                                    | Today                       | Target                                                      |
-| --- | ----------------------------------------- | ------------------------------------------ | --------------------------- | ----------------------------------------------------------- |
-| R1  | Get a report by ID                        | `GET /reports/{id}`, like, comment, status | Get                         | Get                                                         |
-| R2  | A citizen's reports, newest first         | `/reports/mine`, citizen `GET /reports`    | Query SubmitterIndex        | Query SubmitterIndex                                        |
-| R3  | Reports in one status, newest first       | Public feed and admin list with `status`   | Query StatusIndex           | Query StatusIndex                                           |
-| R4  | Pending reports, oldest first             | SLA sweep every minute                     | Query StatusIndex           | Query StatusIndex                                           |
-| R5  | Reports in one ward                       | Admin list with `ward`                     | Query LocationIndex         | Query LocationIndex                                         |
-| R6  | All reports, newest first                 | Admin list with no filter                  | Query FeedIndex             | Query FeedIndex (`feed`, `createdAt`)                       |
-| R7  | Public feed with no status filter         | `/reports/public` without `status`         | Query FeedIndex             | Query FeedIndex                                             |
-| R8  | Open reports within 50 m in the last 72 h | Duplicate check in the new pipeline        | Not built                   | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
-| R9  | Report by tracking code                   | `/v2/reports/track/{code}` (planned)       | Not built                   | Query TrackingIndex (`trackingCode`)                        |
-| R10 | Report totals per status for one citizen  | Home and Profile counters                  | Counts the loaded page only | Counters on the user item, updated on each status change    |
+| #   | Pattern                                       | Used by                                    | Today                                                                                   | Target                                                      |
+| --- | --------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| R1  | Get a report by ID                            | `GET /reports/{id}`, like, comment, status | Get                                                                                     | Get                                                         |
+| R2  | A citizen's reports, newest first             | `/reports/mine`, citizen `GET /reports`    | Query SubmitterIndex                                                                    | Query SubmitterIndex                                        |
+| R3  | Reports in one status, newest first           | Public feed and admin list with `status`   | Query StatusIndex                                                                       | Query StatusIndex                                           |
+| R4  | Pending reports, oldest first                 | SLA sweep every minute                     | Query StatusIndex                                                                       | Query StatusIndex                                           |
+| R5  | Reports in one ward                           | Admin list with `ward`                     | Query LocationIndex                                                                     | Query LocationIndex                                         |
+| R6  | All reports, newest first                     | Admin list with no filter                  | Query FeedIndex                                                                         | Query FeedIndex (`feed`, `createdAt`)                       |
+| R7  | Public feed with no status filter             | `/reports/public` without `status`         | Query FeedIndex                                                                         | Query FeedIndex                                             |
+| R8  | Open reports within 50 m in the last 72 h     | Duplicate check in the new pipeline        | Not built                                                                               | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
+| R9  | Report by tracking code                       | `/v2/reports/track/{code}` (planned)       | Not built                                                                               | Query TrackingIndex (`trackingCode`)                        |
+| R11 | Pending reports past their SLA, not escalated | SLA watchdog every minute                  | Query StatusIndex, `createdAt <= cutoff`, filter `attribute_not_exists(slaEscalatedAt)` | Query StatusIndex                                           |
+| R10 | Report totals per status for one citizen      | Home and Profile counters                  | Counts the loaded page only                                                             | Counters on the user item, updated on each status change    |
 
 ### Users
 
@@ -49,15 +50,15 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 
 ### Tasks
 
-| #   | Pattern                                | Used by                       | Today                                  | Target                                                            |
-| --- | -------------------------------------- | ----------------------------- | -------------------------------------- | ----------------------------------------------------------------- |
-| T1  | Get a task by ID                       | Task detail, status, evidence | Get                                    | Get                                                               |
-| T2  | Tasks in one status                    | Admin list with `status`      | Query StatusIndex                      | Query StatusIndex                                                 |
-| T3  | All tasks                              | Admin list with no filter     | Query StatusIndex, each status in turn | Query StatusIndex, each status in turn                            |
-| T4  | Tasks a crew member leads              | Crew task list                | Query CrewIndex and MemberIndex        | Query MemberIndex on TaskAssignments                              |
-| T5  | Tasks a crew member belongs to         | Crew task list                | Query MemberIndex, then BatchGet       | Query MemberIndex on TaskAssignments                              |
-| T6  | Active tasks due in the next 24 h      | Reminder email every 30 min   | Query DueIndex per active status       | Query DueIndex (`status`, `dueAt`) once per active status         |
-| T7  | Active tasks past due, not yet alerted | Overdue alert                 | Query DueIndex per active status       | Query DueIndex, filter `attribute_not_exists(overdueAlertSentAt)` |
+| #   | Pattern                                | Used by                       | Today                                                                      | Target                                                    |
+| --- | -------------------------------------- | ----------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
+| T1  | Get a task by ID                       | Task detail, status, evidence | Get                                                                        | Get                                                       |
+| T2  | Tasks in one status                    | Admin list with `status`      | Query StatusIndex                                                          | Query StatusIndex                                         |
+| T3  | All tasks                              | Admin list with no filter     | Query StatusIndex, each status in turn                                     | Query StatusIndex, each status in turn                    |
+| T4  | Tasks a crew member leads              | Crew task list                | Query CrewIndex and MemberIndex                                            | Query MemberIndex on TaskAssignments                      |
+| T5  | Tasks a crew member belongs to         | Crew task list                | Query MemberIndex, then BatchGet                                           | Query MemberIndex on TaskAssignments                      |
+| T6  | Active tasks due in the next 24 h      | Reminder email every 30 min   | Query DueIndex per active status                                           | Query DueIndex (`status`, `dueAt`) once per active status |
+| T7  | Active tasks past due, not yet alerted | SLA watchdog every minute     | Query DueIndex per active status, filter `attribute_not_exists(overdueAt)` | Query DueIndex, filter `attribute_not_exists(overdueAt)`  |
 
 ### Notifications
 

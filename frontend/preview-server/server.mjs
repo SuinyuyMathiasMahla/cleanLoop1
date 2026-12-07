@@ -6,6 +6,7 @@
 
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createSeed } from './seed.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
@@ -13,6 +14,11 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_ASSIGN_KM = 25;
+// The same SLA file the backend deploys with (backend/config/sla.json)
+const SLA = JSON.parse(
+  readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
+);
+const SLA_SWEEP_MS = 60 * 1000;
 
 let db = createSeed();
 const now = () => new Date().toISOString();
@@ -764,6 +770,78 @@ function seedPhoto(n) {
 <text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
 }
 
+// ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
+const ACTIVE_TASK_STATUSES = ['assigned', 'scheduled', 'in_progress'];
+
+/** Stores an alert under a fixed ID, once, as the Lambda does. */
+function notifyOnce(notificationId, userId, type, title, body, extra = {}) {
+  if (db.notifications.some((n) => n.notificationId === notificationId)) return;
+  db.notifications.unshift({
+    notificationId,
+    userId,
+    type,
+    title,
+    body,
+    taskId: extra.taskId ?? null,
+    reportId: extra.reportId ?? null,
+    read: false,
+    createdAt: now(),
+  });
+}
+
+function waited(minutes) {
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+/** Escalates reports pending past their SLA and tasks past their due time, once each. */
+export function runSlaWatchdog(at = new Date()) {
+  const minutes = SLA.reportAssignmentMinutes;
+  const cutoff = new Date(at.getTime() - minutes * 60 * 1000).toISOString();
+  const nowIso = at.toISOString();
+  const admins = db.users.filter((u) => u.role === 'ADMIN').map((u) => u.userId);
+  let reportsEscalated = 0;
+  let tasksEscalated = 0;
+
+  for (const r of db.reports) {
+    if (r.status !== 'pending' || r.slaEscalatedAt || !(r.createdAt <= cutoff)) continue;
+    for (const userId of admins) {
+      notifyOnce(
+        `sla-report-${r.reportId}-${userId}`,
+        userId,
+        'report_overdue',
+        'Report waiting too long',
+        `Report ${r.reportId} at ${r.address ?? 'an unknown location'} has waited more than ${waited(minutes)} without a crew. Assign it by hand.`,
+        { reportId: r.reportId },
+      );
+    }
+    r.slaEscalatedAt = nowIso;
+    reportsEscalated += 1;
+  }
+
+  for (const t of db.tasks) {
+    if (!ACTIVE_TASK_STATUSES.includes(t.status) || t.overdueAt || t.overdueAlertSentAt) continue;
+    if (!(t.dueAt <= nowIso)) continue;
+    const recipients = [
+      ...new Set([t.crewLeadId, ...(t.crewIds ?? []), ...admins].filter(Boolean)),
+    ];
+    for (const userId of recipients) {
+      notifyOnce(
+        `overdue-${t.taskId}-${userId}`,
+        userId,
+        'task_overdue',
+        'Task overdue',
+        `Task "${t.title}" passed its due time without being completed.`,
+        { taskId: t.taskId },
+      );
+    }
+    t.overdueAt = nowIso;
+    t.overdueAlertSentAt = nowIso;
+    tasksEscalated += 1;
+  }
+  return { reportsEscalated, tasksEscalated };
+}
+
 // ── Server ────────────────────────────────────────────────────────────────────
 export function startPreviewServer() {
   const server = http.createServer(async (req, res) => {
@@ -788,6 +866,10 @@ export function startPreviewServer() {
         return send(res, 200, { reset: true });
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
+      // Runs the watchdog now instead of waiting for the next minute
+      if (url.pathname === '/__sla-sweep' && req.method === 'POST') {
+        return send(res, 200, runSlaWatchdog());
+      }
 
       const body = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
         ? json(await readBody(req))
@@ -830,9 +912,11 @@ export function startPreviewServer() {
     else throw e;
   });
   // Bind to this machine only
-  server.listen(PORT, '127.0.0.1', () =>
-    console.log(`[preview] API and sign-in stand-in on ${BASE}`),
-  );
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`[preview] API and sign-in stand-in on ${BASE}`);
+    // Every minute, as EventBridge runs the Lambda; unref so it never keeps Node alive
+    setInterval(() => runSlaWatchdog(), SLA_SWEEP_MS).unref();
+  });
   return server;
 }
 
