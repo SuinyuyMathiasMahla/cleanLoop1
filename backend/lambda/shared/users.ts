@@ -6,15 +6,7 @@ const USERS_TABLE = process.env.USERS_TABLE!;
 
 export type UserItem = Record<string, any>;
 
-/**
- * Roles are stored in both spellings today: the auth trigger writes `CITIZEN`, the crew
- * handler writes `crew`. Each list queries both until roles are migrated to upper case.
- */
-export const ROLE_SPELLINGS = {
-  admin: ['ADMIN', 'admin'],
-  crew: ['CREW', 'crew'],
-  citizen: ['CITIZEN', 'citizen'],
-} as const;
+export { ROLE_SPELLINGS } from './roles';
 
 export async function getUser(userId: string): Promise<UserItem | undefined> {
   return dbGet({ TableName: USERS_TABLE, Key: { userId } });
