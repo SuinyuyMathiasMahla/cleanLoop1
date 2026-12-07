@@ -111,7 +111,7 @@ paths:
       x-status: implemented
       summary: List reports for the caller's role
       description: |
-        Admin and crew: all reports, optionally by `status` or `ward`, paged.
+        Admin and crew: all reports, newest first, optionally by `status` or `ward`, paged.
         Citizen: the caller's own reports, newest first (same as `/reports/mine`).
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
@@ -164,7 +164,7 @@ paths:
       operationId: listPublicReports
       x-status: implemented
       security: []
-      summary: Community feed, newest first when filtered by status
+      summary: Community feed, newest first, optionally by status
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
         - $ref: '#/components/parameters/Limit'

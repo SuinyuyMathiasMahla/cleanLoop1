@@ -1,0 +1,255 @@
+// DynamoDB access for the reports domain. Every read is a Get or a Query on an index
+// from docs/api/access-patterns.md; there is no Scan here.
+import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+import { createTask } from '../tasks/repository';
+import { FEED_PARTITION } from './rules';
+
+export { getUser, listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
+
+const REPORTS_TABLE = process.env.REPORTS_TABLE!;
+const USERS_TABLE = process.env.USERS_TABLE!;
+const TASKS_TABLE = process.env.TASKS_TABLE!;
+const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
+
+export type Item = Record<string, any>;
+type Key = Record<string, unknown>;
+
+export interface Page {
+  items: Item[];
+  lastKey?: Key;
+}
+
+// ── Reports ─────────────────────────────────────────────────────────────────
+
+export async function getReport(reportId: string): Promise<Item | undefined> {
+  return dbGet({ TableName: REPORTS_TABLE, Key: { reportId } });
+}
+
+/** Every report is stored with `feed`, so it appears in FeedIndex. */
+export async function putReport(report: Item): Promise<void> {
+  await dbPut({ TableName: REPORTS_TABLE, Item: { ...report, feed: FEED_PARTITION } });
+}
+
+export async function deleteReport(reportId: string): Promise<void> {
+  await dbDelete({ TableName: REPORTS_TABLE, Key: { reportId } });
+}
+
+interface PageRequest {
+  limit: number;
+  startKey?: Key;
+  newestFirst?: boolean;
+}
+
+async function queryIndex(
+  indexName: string,
+  keyName: string,
+  keyValue: string,
+  { limit, startKey, newestFirst = true }: PageRequest,
+): Promise<Page> {
+  return dbQuery({
+    TableName: REPORTS_TABLE,
+    IndexName: indexName,
+    KeyConditionExpression: '#k = :k',
+    ExpressionAttributeNames: { '#k': keyName },
+    ExpressionAttributeValues: { ':k': keyValue },
+    Limit: limit,
+    ScanIndexForward: !newestFirst,
+    ...(startKey ? { ExclusiveStartKey: startKey } : {}),
+  });
+}
+
+/** R6 and R7: all reports, on FeedIndex. */
+export function listAllReports(page: PageRequest): Promise<Page> {
+  return queryIndex('FeedIndex', 'feed', FEED_PARTITION, page);
+}
+
+/** R3 and R4: reports in one status, on StatusIndex. */
+export function listReportsByStatus(status: string, page: PageRequest): Promise<Page> {
+  return queryIndex('StatusIndex', 'status', status, page);
+}
+
+/** R5: reports in one ward, on LocationIndex. */
+export function listReportsByWard(ward: string, page: PageRequest): Promise<Page> {
+  return queryIndex('LocationIndex', 'ward', ward, page);
+}
+
+/** R2: a citizen's reports, on SubmitterIndex. */
+export function listReportsBySubmitter(userId: string, page: PageRequest): Promise<Page> {
+  return queryIndex('SubmitterIndex', 'submittedBy', userId, page);
+}
+
+/** Pending reports, oldest first, for the sweep every minute. */
+export async function forEachPendingReport(visit: (reports: Item[]) => Promise<void>) {
+  let lastKey: Key | undefined;
+  do {
+    const page = await listReportsByStatus('pending', {
+      limit: 100,
+      startKey: lastKey,
+      newestFirst: false,
+    });
+    await visit(page.items);
+    lastKey = page.lastKey;
+  } while (lastKey);
+}
+
+/** Admin override; returns the report as it was, or undefined when there is none. */
+export async function setReportStatus(
+  reportId: string,
+  status: string,
+  now: string,
+): Promise<Item | undefined> {
+  try {
+    const result = await dbUpdate({
+      TableName: REPORTS_TABLE,
+      Key: { reportId },
+      UpdateExpression: 'SET #s = :s, updatedAt = :now',
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: { ':s': status, ':now': now },
+      ConditionExpression: 'attribute_exists(reportId)',
+      ReturnValues: 'ALL_OLD',
+    });
+    return result.Attributes;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+    throw error;
+  }
+}
+
+export async function setLike(reportId: string, userId: string, liked: boolean): Promise<void> {
+  await dbUpdate({
+    TableName: REPORTS_TABLE,
+    Key: { reportId },
+    UpdateExpression: liked ? 'ADD likedBy :users' : 'DELETE likedBy :users',
+    ExpressionAttributeValues: { ':users': new Set([userId]) },
+  });
+}
+
+export async function appendComment(reportId: string, comment: Item): Promise<void> {
+  await dbUpdate({
+    TableName: REPORTS_TABLE,
+    Key: { reportId },
+    UpdateExpression: 'SET comments = list_append(if_not_exists(comments, :empty), :comment)',
+    ExpressionAttributeValues: { ':empty': [], ':comment': [comment] },
+  });
+}
+
+/**
+ * Records that admins were alerted about a report nobody could be assigned to. Returns
+ * false when they were already alerted within the cooldown, so they are not alerted again.
+ */
+export async function markManualAlert(
+  reportId: string,
+  reason: string,
+  now: string,
+  cooldownSince: string,
+): Promise<boolean> {
+  try {
+    await dbUpdate({
+      TableName: REPORTS_TABLE,
+      Key: { reportId },
+      UpdateExpression:
+        'SET manualAssignmentAlertedAt = :now, manualAssignmentAlertReason = :reason',
+      ExpressionAttributeValues: { ':now': now, ':reason': reason, ':cooldown': cooldownSince },
+      ConditionExpression:
+        'attribute_exists(reportId) AND (attribute_not_exists(manualAssignmentAlertedAt) OR manualAssignmentAlertedAt < :cooldown)',
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
+}
+
+/**
+ * Creates the automatic task and assigns the report to it in one transaction, so a
+ * report that stopped being pending meanwhile gets no task at all.
+ */
+export async function assignReportToNewTask(
+  task: Item,
+  crew: { userId: string; name?: string },
+  distanceKm: number,
+): Promise<void> {
+  await createTask(task, [
+    {
+      Update: {
+        TableName: REPORTS_TABLE,
+        Key: { reportId: task.reportIds[0] },
+        UpdateExpression:
+          'SET #s = :assigned, assignedTaskId = :taskId, assignedCrewId = :crewId, assignedCrewName = :crewName, ' +
+          'assignedDistanceKm = :dist, updatedAt = :now REMOVE manualAssignmentAlertedAt, manualAssignmentAlertReason',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: {
+          ':pending': 'pending',
+          ':assigned': 'assigned',
+          ':taskId': task.taskId,
+          ':crewId': crew.userId,
+          ':crewName': crew.name ?? null,
+          ':dist': distanceKm,
+          ':now': task.createdAt,
+        },
+        ConditionExpression: 'attribute_exists(reportId) AND #s = :pending',
+      },
+    },
+  ]);
+}
+
+// ── Related items ──────────────────────────────────────────────────────────
+
+export async function getTask(taskId: string): Promise<Item | undefined> {
+  return dbGet({ TableName: TASKS_TABLE, Key: { taskId } });
+}
+
+export async function cacheCrewLocation(userId: string, lat: number, lng: number, now: string) {
+  await dbUpdate({
+    TableName: USERS_TABLE,
+    Key: { userId },
+    UpdateExpression: 'SET locationLat = :lat, locationLng = :lng, updatedAt = :now',
+    ExpressionAttributeValues: { ':lat': lat, ':lng': lng, ':now': now },
+  });
+}
+
+export async function updateProfile(userId: string, update: { name?: string; phone?: string }) {
+  const sets: string[] = [];
+  const names: Record<string, string> = {};
+  const values: Record<string, unknown> = {};
+  if (update.name !== undefined) {
+    sets.push('#n = :name');
+    names['#n'] = 'name';
+    values[':name'] = update.name;
+  }
+  if (update.phone !== undefined) {
+    sets.push('phone = :phone');
+    values[':phone'] = update.phone;
+  }
+  await dbUpdate({
+    TableName: USERS_TABLE,
+    Key: { userId },
+    UpdateExpression: `SET ${sets.join(', ')}`,
+    ...(Object.keys(names).length ? { ExpressionAttributeNames: names } : {}),
+    ExpressionAttributeValues: values,
+  });
+}
+
+export async function putNotification(
+  notification: {
+    userId: string;
+    type: string;
+    title: string;
+    body: string;
+    taskId?: string;
+    reportId?: string;
+  },
+  now: string,
+): Promise<void> {
+  await dbPut({
+    TableName: NOTIFICATIONS_TABLE,
+    Item: {
+      notificationId: crypto.randomUUID(),
+      ...notification,
+      taskId: notification.taskId ?? null,
+      reportId: notification.reportId ?? null,
+      read: false,
+      createdAt: now,
+    },
+  });
+}

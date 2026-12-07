@@ -1,4 +1,5 @@
-import { dbPut, dbQuery } from './dynamo';
+import { dbPut } from './dynamo';
+import { forEachUserWithRole, ROLE_SPELLINGS } from './users';
 
 export interface NotificationRecipient {
   userId?: string;
@@ -97,35 +98,18 @@ export async function notifyUsers(
   }
 }
 
-/**
- * Notifies every citizen. Reads RoleIndex, one page at a time; roles are stored in both
- * spellings today, so both are queried.
- */
+/** Notifies every citizen, a page at a time, through RoleIndex. */
 export async function notifyCitizenCommunity(
-  usersTable: string,
+  _usersTable: string,
   notificationsTable: string,
   details: NotificationDetails,
   excludedUserId?: string,
 ): Promise<void> {
-  for (const role of ['CITIZEN', 'citizen']) {
-    let lastKey: Record<string, unknown> | undefined;
-    do {
-      const result = await dbQuery({
-        TableName: usersTable,
-        IndexName: 'RoleIndex',
-        KeyConditionExpression: '#r = :r',
-        ExpressionAttributeNames: { '#r': 'role' },
-        ExpressionAttributeValues: { ':r': role },
-        Limit: 100,
-        ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
-      });
-
-      await notifyUsers(
-        notificationsTable,
-        result.items.filter((user) => user.userId && user.userId !== excludedUserId),
-        details,
-      );
-      lastKey = result.lastKey as Record<string, unknown> | undefined;
-    } while (lastKey);
-  }
+  await forEachUserWithRole(ROLE_SPELLINGS.citizen, (users) =>
+    notifyUsers(
+      notificationsTable,
+      users.filter((user) => user.userId && user.userId !== excludedUserId),
+      details,
+    ),
+  );
 }

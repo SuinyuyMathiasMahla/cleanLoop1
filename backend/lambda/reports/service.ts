@@ -1,0 +1,475 @@
+// Use cases for reports and profiles: what each endpoint and the pending-report sweep do,
+// in terms of the rules and the repository. Nothing here knows about HTTP events.
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
+import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
+import { notifyCitizenCommunity } from '../shared/notifications';
+import { getSecret } from '../shared/secrets';
+import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
+import * as repo from './repository';
+import type { Item } from './repository';
+import * as rules from './rules';
+
+const s3 = new S3Client({});
+const eb = new EventBridgeClient({});
+const USERS_TABLE = process.env.USERS_TABLE!;
+const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
+const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
+const GEOCODING_SECRET_NAME = process.env.GEOCODING_SECRET_NAME;
+const STAGE = process.env.STAGE ?? 'dev';
+
+export class ServiceError extends Error {
+  constructor(
+    public readonly status: 400 | 403 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The caller as the reports domain sees it; null for guests. */
+export interface Caller {
+  userId: string;
+  email: string;
+  role: string;
+  isStaff: boolean;
+  isAdmin: boolean;
+}
+
+const badRequest = (message: string) => new ServiceError(400, message);
+const forbidden = (message = 'Forbidden') => new ServiceError(403, message);
+const notFound = () => new ServiceError(404, 'Report not found');
+
+async function loadReport(reportId: string | undefined): Promise<Item> {
+  if (!reportId) throw badRequest('reportId required');
+  const report = await repo.getReport(reportId);
+  if (!report) throw notFound();
+  return report;
+}
+
+function startKeyFrom(lastKey: string | undefined) {
+  const startKey = decodeCursor<Record<string, unknown>>(lastKey);
+  if (lastKey && !startKey) throw badRequest('Invalid page token');
+  return startKey;
+}
+
+// ── Notifications ──────────────────────────────────────────────────────────
+
+async function alertAdminsForManualAssignment(report: Item, distanceKm?: number) {
+  const now = new Date();
+  const isFirstAlert = await repo.markManualAlert(
+    report.reportId,
+    rules.manualAlertReason(distanceKm),
+    now.toISOString(),
+    new Date(now.getTime() - rules.MANUAL_ALERT_COOLDOWN_MS).toISOString(),
+  );
+  if (!isFirstAlert) return;
+
+  const admins = await repo.listUsersWithRole(repo.ROLE_SPELLINGS.admin);
+  await Promise.allSettled(
+    admins.map((admin) =>
+      repo.putNotification(
+        {
+          userId: admin.userId,
+          type: 'general',
+          title: 'Manual assignment required',
+          body: rules.manualAlertBody(report as { reportId: string }, distanceKm),
+          reportId: report.reportId,
+        },
+        now.toISOString(),
+      ),
+    ),
+  );
+}
+
+function notifyCommunity(details: Parameters<typeof notifyCitizenCommunity>[2], exclude?: string) {
+  return notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, details, exclude);
+}
+
+// ── Automatic assignment ───────────────────────────────────────────────────
+
+/** Stored coordinates, or the geocoded location text, cached on the profile. */
+async function crewCandidate(profile: Item): Promise<rules.CrewCandidate | null> {
+  const stored = rules.storedCoordinates(profile);
+  if (stored) return { userId: profile.userId, name: profile.name, ...stored };
+  if (!profile.locationText) return null;
+
+  const apiKey = await getSecret(GEOCODING_SECRET_NAME).catch((e) => {
+    console.error('Could not read the geocoding key:', e);
+    return '';
+  });
+  if (!apiKey) return null;
+  try {
+    const address = encodeURIComponent(`${profile.locationText}, Buea, Cameroon`);
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${address}&key=${apiKey}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return null;
+    const result = (await response.json()) as {
+      status?: string;
+      results?: { geometry?: { location?: { lat?: unknown; lng?: unknown } } }[];
+    };
+    const point = result.status === 'OK' ? result.results?.[0]?.geometry?.location : undefined;
+    const coordinates =
+      point && rules.storedCoordinates({ locationLat: point.lat, locationLng: point.lng });
+    if (!coordinates) return null;
+    await repo
+      .cacheCrewLocation(profile.userId, coordinates.lat, coordinates.lng, new Date().toISOString())
+      .catch((error) => console.warn('Could not cache geocoded crew location:', error));
+    return { userId: profile.userId, name: profile.name, ...coordinates };
+  } catch (error) {
+    console.warn('Could not geocode crew location:', error);
+    return null;
+  }
+}
+
+/** Best effort: a failure here never undoes the report. */
+async function autoAssignReport(report: Item): Promise<void> {
+  try {
+    if (!rules.hasCoordinates(report)) {
+      await alertAdminsForManualAssignment(report);
+      return;
+    }
+    const point = { lat: Number(report.lat), lng: Number(report.lng) };
+    const activeCrew = (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
+      rules.isActiveCrew,
+    );
+    const candidates = (await Promise.all(activeCrew.map(crewCandidate))).filter(
+      (candidate): candidate is rules.CrewCandidate => candidate !== null,
+    );
+    const choice = rules.chooseNearestCrew(
+      point,
+      candidates,
+      rules.maximumAssignDistanceKm(process.env.MAX_AUTO_ASSIGN_DISTANCE_KM),
+    );
+
+    if (choice.kind === 'no_crew') {
+      console.log(`No geocoded crew available; report ${report.reportId} stays pending`);
+      await alertAdminsForManualAssignment(report);
+      return;
+    }
+    if (choice.kind === 'too_far') {
+      console.log(
+        `Nearest crew is ${choice.distanceKm.toFixed(1)} km away; report ${report.reportId} stays pending`,
+      );
+      await alertAdminsForManualAssignment(report, choice.distanceKm);
+      return;
+    }
+
+    const task = rules.autoTaskFor(
+      report as { reportId: string },
+      choice.crew.userId,
+      crypto.randomUUID(),
+      new Date(),
+    );
+    await repo.assignReportToNewTask(task, choice.crew, rules.roundDistanceKm(choice.distanceKm));
+    console.log(
+      `Auto-assigned report ${report.reportId} to crew ${choice.crew.userId}, ${choice.distanceKm.toFixed(2)} km away`,
+    );
+    await repo.putNotification(
+      {
+        userId: choice.crew.userId,
+        type: 'task_assigned',
+        title: 'New task assigned',
+        body: `You have been assigned to a report near ${report.address ?? 'your area'}. It is due ${new Date(task.dueAt).toLocaleString()}.`,
+        taskId: task.taskId,
+        reportId: report.reportId,
+      },
+      task.createdAt,
+    );
+  } catch (e) {
+    const name = (e as { name?: string }).name;
+    if (name === 'TransactionCanceledException') {
+      console.log(`Report ${report.reportId} is no longer pending; no task created`);
+      return;
+    }
+    console.error('Auto-assign error (non-fatal):', e);
+  }
+}
+
+/** Runs every minute: reads pending reports, oldest first, and tries to assign each. */
+export async function processPendingReports(): Promise<number> {
+  let processed = 0;
+  await repo.forEachPendingReport(async (reports) => {
+    await Promise.allSettled(reports.map((report) => autoAssignReport(report)));
+    processed += reports.length;
+  });
+  return processed;
+}
+
+// ── POST /reports and /reports/guest ───────────────────────────────────────
+
+export async function createReport(caller: Caller | null, body: Record<string, any>) {
+  const fields = rules.parseNewReport(body);
+  if ('error' in fields) throw badRequest(fields.error);
+
+  const userId = caller?.userId ?? null;
+  if (body.photoKey !== undefined && body.photoKey !== null) {
+    const problem =
+      rules.checkPhotoKeyOwner(body.photoKey, userId) ??
+      (await checkUploadedImage(MEDIA_BUCKET, body.photoKey));
+    if (problem) throw badRequest(problem);
+  }
+  const submitter = caller ? await repo.getUser(caller.userId) : undefined;
+  const now = new Date().toISOString();
+
+  const report = {
+    reportId: crypto.randomUUID(),
+    type: fields.type,
+    status: 'pending',
+    // Left out when unknown: LocationIndex keys on ward, and a null would break the write
+    ward: fields.ward,
+    address: fields.address,
+    lat: fields.lat,
+    lng: fields.lng,
+    photoKey: body.photoKey ?? null,
+    description: body.description ?? '',
+    // Left out for guests: a null here would break the write, since SubmitterIndex keys on it
+    submittedBy: caller?.userId,
+    submittedByName: caller ? (submitter?.name ?? caller.email.split('@')[0]) : null,
+    guestName: caller ? null : (body.guestName ?? null),
+    guestPhone: caller ? null : (body.guestPhone ?? null),
+    assignedTaskId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await repo.putReport(report);
+
+  await notifyCommunity(
+    {
+      type: 'report_new',
+      title: 'New community report',
+      body: `A ${rules.typeLabel(report.type)} issue was reported at ${report.address}.`,
+      reportId: report.reportId,
+    },
+    caller?.userId,
+  ).catch((error) => console.error('Community report notification error:', error));
+
+  eb.send(
+    new PutEventsCommand({
+      Entries: [
+        {
+          Source: 'cleanloop.reports',
+          DetailType: 'ReportCreated',
+          Detail: JSON.stringify({
+            reportId: report.reportId,
+            ward: report.ward,
+            type: report.type,
+            status: 'pending',
+          }),
+          EventBusName: `cleanloop-events-${STAGE}`,
+        },
+      ],
+    }),
+  ).catch((e) => console.error('EventBridge error:', e));
+
+  // Started without waiting; the sweep every minute retries anything it misses
+  autoAssignReport(report).catch((e) => console.error('autoAssignReport error:', e));
+  return { report };
+}
+
+// ── Listing and reading ────────────────────────────────────────────────────
+
+async function enrichReports(reports: Item[], viewerId?: string) {
+  return Promise.all(
+    reports.map(async (report) => {
+      const [author, task, photoUrl] = await Promise.all([
+        report.submittedBy ? repo.getUser(report.submittedBy) : Promise.resolve(undefined),
+        report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
+        report.photoKey ? getPresignedGetUrl(MEDIA_BUCKET, report.photoKey) : Promise.resolve(null),
+      ]);
+      const evidencePhotoUrls = task?.evidencePhotoKeys
+        ? await Promise.all(
+            (task.evidencePhotoKeys as string[]).map((key) =>
+              getPresignedGetUrl(MEDIA_BUCKET, key),
+            ),
+          )
+        : [];
+      return {
+        ...rules.publicFields(report),
+        submitterName: rules.displayName(author, report),
+        photoUrl,
+        evidencePhotoUrls,
+        completedAt: task?.completedAt ?? report.completedAt ?? null,
+        ...rules.likeSummary(report.likedBy, viewerId),
+        comments: report.comments ?? [],
+      };
+    }),
+  );
+}
+
+async function pageOf(page: repo.Page, viewerId?: string) {
+  return {
+    reports: await enrichReports(page.items, viewerId),
+    nextKey: encodeCursor(page.lastKey),
+  };
+}
+
+interface ListQuery {
+  status?: string;
+  ward?: string;
+  limit?: string;
+  lastKey?: string;
+}
+
+/** GET /reports: staff see all reports; citizens their own; guests the public feed. */
+export async function listReports(caller: Caller | null, query: ListQuery) {
+  if (caller?.isStaff) {
+    const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
+    if (query.status)
+      return pageOf(await repo.listReportsByStatus(query.status, page), caller.userId);
+    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller.userId);
+    return pageOf(await repo.listAllReports(page), caller.userId);
+  }
+  if (caller) return listMyReports(caller, { limit: query.limit ?? '50', lastKey: query.lastKey });
+  return listPublicReports(null, query);
+}
+
+/** GET /reports/mine: the caller's reports, newest first. */
+export async function listMyReports(caller: Caller | null, query: ListQuery) {
+  if (!caller) throw forbidden('Authentication required');
+  const page = await repo.listReportsBySubmitter(caller.userId, {
+    limit: clampPageLimit(query.limit, 20, 100),
+    startKey: startKeyFrom(query.lastKey),
+  });
+  return pageOf(page, caller.userId);
+}
+
+/** GET /reports/public: the community feed, newest first, by status or all of it. */
+export async function listPublicReports(caller: Caller | null, query: ListQuery) {
+  const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
+  const status = rules.isReportStatus(query.status) ? query.status : null;
+  const result = status
+    ? await repo.listReportsByStatus(status, page)
+    : await repo.listAllReports(page);
+  return pageOf(result, caller?.userId);
+}
+
+export async function getReport(caller: Caller | null, reportId: string | undefined) {
+  const report = await loadReport(reportId);
+  const [enriched] = await enrichReports([report], caller?.userId);
+  return { report: enriched };
+}
+
+/** Public, so guests can track a report by its ID. Returns no personal details. */
+export async function getReportStatus(reportId: string | undefined) {
+  const report = await loadReport(reportId);
+  return {
+    reportId: report.reportId,
+    status: report.status,
+    updatedAt: report.updatedAt ?? report.createdAt,
+  };
+}
+
+// ── Changing reports ───────────────────────────────────────────────────────
+
+export async function deleteReport(caller: Caller | null, reportId: string | undefined) {
+  if (!caller?.isAdmin) throw forbidden('Admin only');
+  const report = await loadReport(reportId);
+  if (report.photoKey) {
+    await s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key: report.photoKey }));
+  }
+  await repo.deleteReport(report.reportId);
+  return { reportId: report.reportId, deleted: true, imageDeleted: !!report.photoKey };
+}
+
+export async function toggleLike(caller: Caller | null, reportId: string | undefined) {
+  if (!caller) throw forbidden('Authentication required');
+  const report = await loadReport(reportId);
+  const { likeCount, likedByMe } = rules.likeSummary(report.likedBy, caller.userId);
+  const liked = !likedByMe;
+  await repo.setLike(report.reportId, caller.userId, liked);
+  return { reportId: report.reportId, liked, likeCount: likeCount + (liked ? 1 : -1) };
+}
+
+export async function addComment(
+  caller: Caller | null,
+  reportId: string | undefined,
+  text: unknown,
+) {
+  if (!caller) throw forbidden('Authentication required');
+  const body = rules.normalizeComment(text);
+  if (!reportId || !body) {
+    throw badRequest(
+      `reportId and a comment of 1-${rules.MAX_COMMENT_LENGTH} characters are required`,
+    );
+  }
+  const report = await loadReport(reportId);
+  const user = await repo.getUser(caller.userId);
+  const comment = {
+    commentId: crypto.randomUUID(),
+    userId: caller.userId,
+    name: user?.name ?? 'Community member',
+    text: body,
+    createdAt: new Date().toISOString(),
+  };
+  await repo.appendComment(report.reportId, comment);
+  return { comment };
+}
+
+/** Admin override. Any status from any status until SCRUM-47 switches on the target rules. */
+export async function setReportStatus(
+  caller: Caller | null,
+  reportId: string | undefined,
+  status: unknown,
+) {
+  if (!caller?.isAdmin) throw forbidden('Admin only');
+  if (!reportId) throw badRequest('reportId required');
+  if (!rules.isReportStatus(status)) {
+    throw badRequest(`status must be one of: ${rules.REPORT_STATUSES.join(', ')}`);
+  }
+  const before = await repo.setReportStatus(reportId, status, new Date().toISOString());
+  if (!before) throw notFound();
+
+  if (status === 'resolved' && before.status !== 'resolved') {
+    await notifyCommunity({
+      type: 'report_resolved',
+      title: 'Report resolved',
+      body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
+      reportId,
+    }).catch((error) => console.error('Community report-resolution notification error:', error));
+  }
+  return { reportId, status };
+}
+
+// ── Photo uploads ──────────────────────────────────────────────────────────
+
+/** The extension comes from the allowed content type, never from the client's filename. */
+export async function getPresignedUpload(
+  caller: Caller | null,
+  isGuestRoute: boolean,
+  contentType = 'image/jpeg',
+) {
+  if (!caller && !isGuestRoute) throw forbidden();
+  const ext = IMAGE_EXTENSIONS[contentType];
+  if (!ext) throw badRequest('contentType must be image/jpeg, image/png or image/webp');
+  const key = `${rules.uploadPrefixFor(caller?.userId ?? null)}${crypto.randomUUID()}.${ext}`;
+  const url = await getSignedUrl(
+    s3,
+    new PutObjectCommand({ Bucket: MEDIA_BUCKET, Key: key, ContentType: contentType }),
+    { expiresIn: 300 },
+  );
+  return { url, key };
+}
+
+// ── GET and PATCH /profile ─────────────────────────────────────────────────
+
+export async function getProfile(caller: Caller | null) {
+  if (!caller) throw forbidden();
+  const user = await repo.getUser(caller.userId);
+  return {
+    userId: caller.userId,
+    email: user?.email ?? caller.email,
+    name: user?.name ?? '',
+    phone: user?.phone ?? '',
+    role: caller.role,
+  };
+}
+
+export async function updateProfile(caller: Caller | null, body: Record<string, unknown>) {
+  if (!caller) throw forbidden();
+  const update = rules.parseProfileUpdate(body);
+  if ('error' in update) throw badRequest(update.error);
+  await repo.updateProfile(caller.userId, update);
+  return getProfile(caller);
+}
