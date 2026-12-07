@@ -3,10 +3,11 @@
 import { dbBatchGet, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { ACTIVE_TASK_STATUSES, TASK_STATUSES, TaskStatus, taskMemberIds } from './rules';
 
+export { forEachUserWithRole, getUser, getUsers, listUsersWithRole } from '../shared/users';
+
 const TASKS_TABLE = process.env.TASKS_TABLE!;
 const TASK_ASSIGNMENTS_TABLE = process.env.TASK_ASSIGNMENTS_TABLE!;
 const REPORTS_TABLE = process.env.REPORTS_TABLE!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 
 export type Item = Record<string, any>;
@@ -38,8 +39,13 @@ function assignmentItem(task: Item, userId: string) {
   };
 }
 
-/** Writes the task and one assignment item per crew member in one transaction. */
-export async function createTask(task: Item): Promise<void> {
+type TransactItem = NonNullable<Parameters<typeof dbTransactWrite>[0]['TransactItems']>[number];
+
+/**
+ * Writes the task and one assignment item per crew member in one transaction, with any
+ * extra items the caller needs to change at the same time (such as the report it serves).
+ */
+export async function createTask(task: Item, extraItems: TransactItem[] = []): Promise<void> {
   await dbTransactWrite({
     TransactItems: [
       {
@@ -52,6 +58,7 @@ export async function createTask(task: Item): Promise<void> {
       ...taskMemberIds(task).map((userId) => ({
         Put: { TableName: TASK_ASSIGNMENTS_TABLE, Item: assignmentItem(task, userId) },
       })),
+      ...extraItems,
     ],
   });
 }
@@ -353,54 +360,6 @@ export async function resolveReport(reportId: string, now: string): Promise<void
     ExpressionAttributeValues: { ':resolved': 'resolved', ':now': now },
     ConditionExpression: 'attribute_exists(reportId)',
   });
-}
-
-// ── Users ──────────────────────────────────────────────────────────────────
-
-export async function getUser(userId: string): Promise<Item | undefined> {
-  return dbGet({ TableName: USERS_TABLE, Key: { userId } });
-}
-
-export async function getUsers(userIds: string[]): Promise<Map<string, Item>> {
-  const users = await dbBatchGet(
-    USERS_TABLE,
-    [...new Set(userIds)].map((userId) => ({ userId })),
-  );
-  return new Map(users.map((user) => [user.userId as string, user as Item]));
-}
-
-/**
- * U5 and U6: users with any of the given roles, on RoleIndex, one page at a time. Roles
- * are stored in both spellings today (`CREW` and `crew`), so callers pass both.
- */
-export async function forEachUserWithRole(
-  roles: string[],
-  visit: (users: Item[]) => Promise<void>,
-): Promise<void> {
-  for (const role of roles) {
-    let lastKey: Key | undefined;
-    do {
-      const page = await dbQuery({
-        TableName: USERS_TABLE,
-        IndexName: 'RoleIndex',
-        KeyConditionExpression: '#r = :r',
-        ExpressionAttributeNames: { '#r': 'role' },
-        ExpressionAttributeValues: { ':r': role },
-        Limit: 100,
-        ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
-      });
-      if (page.items.length > 0) await visit(page.items);
-      lastKey = page.lastKey;
-    } while (lastKey);
-  }
-}
-
-export async function listUsersWithRole(roles: string[]): Promise<Item[]> {
-  const users: Item[] = [];
-  await forEachUserWithRole(roles, async (page) => {
-    users.push(...page);
-  });
-  return users;
 }
 
 // ── Notifications ──────────────────────────────────────────────────────────

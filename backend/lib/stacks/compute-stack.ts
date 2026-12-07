@@ -85,6 +85,8 @@ export class ComputeStack extends cdk.Stack {
     reportsTable.grantReadWriteData(this.reportsHandler);
     usersTable.grantReadWriteData(this.reportsHandler);
     tasksTable.grantReadWriteData(this.reportsHandler);
+    // Automatic assignment writes the task's assignment item in the same transaction
+    taskAssignmentsTable.grantReadWriteData(this.reportsHandler);
     notificationsTable.grantWriteData(this.reportsHandler);
     mediaBucket.grantPut(this.reportsHandler);
     mediaBucket.grantRead(this.reportsHandler);

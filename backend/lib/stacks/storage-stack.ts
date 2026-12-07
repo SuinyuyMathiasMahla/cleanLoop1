@@ -51,6 +51,15 @@ export class StorageStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // Every report stores feed = "REPORT", so the admin list and the public feed read all
+    // reports newest first without a scan (R6, R7). One partition is fine at pilot volume.
+    this.reportsTable.addGlobalSecondaryIndex({
+      indexName: 'FeedIndex',
+      partitionKey: { name: 'feed', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'createdAt', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
     // ── UsersTable ────────────────────────────────────────────────────────────
     this.usersTable = new dynamodb.Table(this, 'UsersTable', {
       tableName: `cleanloop-users-${stage}`,

@@ -290,22 +290,4 @@ export function reminderWindow(now: Date): { from: string; to: string } {
   };
 }
 
-export function clampPageLimit(limit: unknown, fallback = 500, maximum = 500): number {
-  const parsed = typeof limit === 'string' ? parseInt(limit, 10) : Number(limit);
-  return Math.min(Math.max(Number.isFinite(parsed) && parsed > 0 ? parsed : fallback, 1), maximum);
-}
-
-export function encodeCursor(value: unknown): string | null {
-  return value === undefined || value === null
-    ? null
-    : Buffer.from(JSON.stringify(value)).toString('base64');
-}
-
-export function decodeCursor<T>(cursor: string | undefined): T | undefined {
-  if (!cursor) return undefined;
-  try {
-    return JSON.parse(Buffer.from(cursor, 'base64').toString()) as T;
-  } catch {
-    return undefined;
-  }
-}
+export { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';

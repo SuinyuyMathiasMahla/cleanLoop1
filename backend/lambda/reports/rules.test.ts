@@ -1,0 +1,280 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import * as rules from './rules';
+
+describe('report state machine (docs/api/state-machines.md, target)', () => {
+  const allowed: [string, string][] = [
+    ['awaiting_media', 'submitted'],
+    ['awaiting_media', 'expired'],
+    ['submitted', 'pending'],
+    ['submitted', 'rejected'],
+    ['submitted', 'duplicate'],
+    ['pending', 'assigned'],
+    ['assigned', 'in_progress'],
+    ['assigned', 'pending'],
+    ['in_progress', 'resolved'],
+    ['in_progress', 'pending'],
+    ['resolved', 'pending'],
+  ];
+  const refused: [string, string][] = [
+    ['pending', 'resolved'],
+    ['pending', 'in_progress'],
+    ['assigned', 'resolved'],
+    ['resolved', 'assigned'],
+    ['awaiting_media', 'pending'],
+    ['rejected', 'pending'],
+    ['duplicate', 'pending'],
+    ['expired', 'submitted'],
+  ];
+  for (const [from, to] of allowed) {
+    it(`allows ${from} to ${to}`, () => assert.equal(rules.isTargetTransition(from, to), true));
+  }
+  for (const [from, to] of refused) {
+    it(`refuses ${from} to ${to}`, () => assert.equal(rules.isTargetTransition(from, to), false));
+  }
+
+  it('refuses unknown statuses', () => {
+    assert.equal(rules.isTargetTransition('archived', 'pending'), false);
+    assert.equal(rules.isTargetTransition('pending', undefined), false);
+  });
+
+  it('asks for a reason only to reopen a resolved report', () => {
+    assert.equal(rules.needsReason('resolved', 'pending'), true);
+    assert.equal(rules.needsReason('assigned', 'pending'), false);
+  });
+
+  it('knows the statuses an admin may set today', () => {
+    for (const status of ['pending', 'assigned', 'in_progress', 'resolved']) {
+      assert.equal(rules.isReportStatus(status), true);
+    }
+    assert.equal(rules.isReportStatus('cancelled'), false);
+  });
+});
+
+describe('new reports', () => {
+  it('maps the app type names to the stored ones', () => {
+    assert.equal(rules.normalizeType('overflow_bin'), 'overflow');
+    assert.equal(rules.normalizeType('illegal_dumping'), 'dumping');
+    assert.equal(rules.normalizeType('dumping'), 'dumping');
+    assert.equal(rules.normalizeType(undefined), '');
+  });
+
+  it('needs a known type', () => {
+    assert.deepEqual(rules.parseNewReport({ address: 'Molyko' }), { error: 'type is required' });
+    assert.deepEqual(rules.parseNewReport({ type: 'litter', address: 'Molyko' }), {
+      error: 'type must be overflow_bin or illegal_dumping',
+    });
+  });
+
+  it('needs an address or coordinates', () => {
+    assert.deepEqual(rules.parseNewReport({ type: 'overflow_bin' }), {
+      error: 'address or location coordinates are required',
+    });
+  });
+
+  it('takes lat and lng, or latitude and longitude, and derives a ward from them', () => {
+    assert.deepEqual(
+      rules.parseNewReport({ type: 'overflow_bin', latitude: 4.1527, longitude: 9.2415 }),
+      {
+        type: 'overflow',
+        lat: 4.1527,
+        lng: 9.2415,
+        ward: '4.1527,9.2415',
+        address: '4.1527,9.2415',
+      },
+    );
+  });
+
+  it('keeps a given ward and address, and leaves ward out when nothing gives one', () => {
+    const withWard = rules.parseNewReport({
+      type: 'dumping',
+      address: 'Great Soppo',
+      ward: 'Buea Town',
+      lat: 4.16,
+      lng: 9.24,
+    });
+    assert.ok(!('error' in withWard));
+    assert.equal(withWard.ward, 'Buea Town');
+    assert.equal(withWard.address, 'Great Soppo');
+
+    const noWard = rules.parseNewReport({ type: 'dumping', address: 'Great Soppo' });
+    assert.ok(!('error' in noWard));
+    assert.equal(noWard.ward, undefined);
+  });
+
+  it('tells whether a report can be placed on a map', () => {
+    assert.equal(rules.hasCoordinates({ lat: 4.1, lng: 9.2 }), true);
+    assert.equal(rules.hasCoordinates({ lat: null, lng: 9.2 }), false);
+    assert.equal(rules.hasCoordinates({}), false);
+  });
+});
+
+describe('photos', () => {
+  it('gives each uploader their own prefix', () => {
+    assert.equal(rules.uploadPrefixFor('u1'), 'reports/u1/');
+    assert.equal(rules.uploadPrefixFor(null), 'guest-uploads/');
+  });
+
+  it('accepts only keys issued to this uploader', () => {
+    assert.equal(rules.checkPhotoKeyOwner('reports/u1/a.jpg', 'u1'), null);
+    assert.equal(rules.checkPhotoKeyOwner('guest-uploads/a.jpg', null), null);
+    assert.equal(
+      rules.checkPhotoKeyOwner('reports/u2/a.jpg', 'u1'),
+      'photoKey was not issued to this uploader',
+    );
+    assert.equal(
+      rules.checkPhotoKeyOwner('guest-uploads/a.jpg', 'u1'),
+      'photoKey was not issued to this uploader',
+    );
+    assert.equal(
+      rules.checkPhotoKeyOwner('reports/u1/../u2/a.jpg', 'u1'),
+      'photoKey was not issued to this uploader',
+    );
+    assert.equal(rules.checkPhotoKeyOwner(42, 'u1'), 'photoKey must be a string');
+  });
+});
+
+describe('automatic assignment', () => {
+  const report = { lat: 4.1527, lng: 9.2415 };
+  const near = { userId: 'near', lat: 4.1537, lng: 9.2415 }; // about 110 m north
+  const far = { userId: 'far', lat: 4.4, lng: 9.2415 }; // about 27.5 km north
+
+  it('measures distance on the sphere', () => {
+    assert.equal(rules.haversineKm(4.1527, 9.2415, 4.1527, 9.2415), 0);
+    assert.ok(Math.abs(rules.haversineKm(0, 0, 1, 0) - 111.19) < 0.01);
+  });
+
+  it('picks the nearest crew member within the limit', () => {
+    const choice = rules.chooseNearestCrew(report, [far, near], 25);
+    assert.equal(choice.kind, 'assign');
+    assert.equal(choice.kind === 'assign' && choice.crew.userId, 'near');
+  });
+
+  it('keeps the report pending when the nearest is too far', () => {
+    const choice = rules.chooseNearestCrew(report, [far], 25);
+    assert.equal(choice.kind, 'too_far');
+    assert.ok(choice.kind === 'too_far' && choice.distanceKm > 25);
+  });
+
+  it('says so when there is no crew with a location', () => {
+    assert.deepEqual(rules.chooseNearestCrew(report, [], 25), { kind: 'no_crew' });
+  });
+
+  it('gives a tie to the first crew member listed', () => {
+    const twin = { ...near, userId: 'twin' };
+    const choice = rules.chooseNearestCrew(report, [near, twin], 25);
+    assert.equal(choice.kind === 'assign' && choice.crew.userId, 'near');
+  });
+
+  it('reads stored coordinates only when both are numbers', () => {
+    assert.deepEqual(rules.storedCoordinates({ locationLat: '4.1', locationLng: 9.2 }), {
+      lat: 4.1,
+      lng: 9.2,
+    });
+    assert.equal(rules.storedCoordinates({ locationLat: 4.1 }), null);
+    assert.equal(rules.storedCoordinates({ locationLat: 'x', locationLng: 9.2 }), null);
+    assert.equal(rules.storedCoordinates({ locationLat: null, locationLng: null }), null);
+  });
+
+  it('uses only active crew', () => {
+    assert.equal(rules.isActiveCrew({ status: 'active' }), true);
+    assert.equal(rules.isActiveCrew({ status: 'inactive' }), false);
+    assert.equal(rules.isActiveCrew({}), false);
+  });
+
+  it('defaults the distance limit to 25 km', () => {
+    assert.equal(rules.maximumAssignDistanceKm(undefined), 25);
+    assert.equal(rules.maximumAssignDistanceKm('abc'), 25);
+    assert.equal(rules.maximumAssignDistanceKm('10'), 10);
+  });
+
+  it('builds a task due two days later, led by the chosen crew member', () => {
+    const now = new Date('2026-12-01T08:00:00.000Z');
+    const task = rules.autoTaskFor(
+      { reportId: 'r1', type: 'overflow', description: 'Bin full' },
+      'crew1',
+      't1',
+      now,
+    );
+    assert.equal(task.title, 'Clean overflowing bin');
+    assert.deepEqual(task.reportIds, ['r1']);
+    assert.equal(task.crewLeadId, 'crew1');
+    assert.deepEqual(task.crewIds, []);
+    assert.equal(task.status, 'assigned');
+    assert.equal(task.dueAt, '2026-12-03T08:00:00.000Z');
+    assert.equal(task.createdBy, 'automatic-assignment');
+    assert.equal(
+      rules.autoTaskFor({ reportId: 'r2', type: 'dumping' }, 'c', 't', now).title,
+      'Clean illegal dumping',
+    );
+  });
+
+  it('explains to admins why a report needs manual assignment', () => {
+    assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
+    assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');
+    assert.match(
+      rules.manualAlertBody({ reportId: 'r1', address: 'Molyko' }, 30.04),
+      /30\.0 km away/,
+    );
+    assert.match(rules.manualAlertBody({ reportId: 'r1' }), /unknown location.*No active crew/);
+  });
+
+  it('rounds the stored distance to 100 m', () => {
+    assert.equal(rules.roundDistanceKm(3.14159), 3.1);
+  });
+});
+
+describe('reading reports', () => {
+  it('shows the public only fields without personal details', () => {
+    const view = rules.publicFields({
+      reportId: 'r1',
+      status: 'pending',
+      guestPhone: '+237600000000',
+      submittedBy: 'u1',
+      photoKey: 'reports/u1/a.jpg',
+    });
+    assert.equal(view.reportId, 'r1');
+    assert.ok(!('guestPhone' in view));
+    assert.ok(!('submittedBy' in view));
+    assert.ok(!('photoKey' in view));
+  });
+
+  it('counts likes from a set or an old list', () => {
+    assert.deepEqual(rules.likeSummary(new Set(['a', 'b']), 'a'), {
+      likeCount: 2,
+      likedByMe: true,
+    });
+    assert.deepEqual(rules.likeSummary(['a'], 'b'), { likeCount: 1, likedByMe: false });
+    assert.deepEqual(rules.likeSummary(undefined), { likeCount: 0, likedByMe: false });
+  });
+
+  it('names the author, then the stored name, then the guest, then a default', () => {
+    assert.equal(rules.displayName({ name: 'Ada' }, { submittedByName: 'x' }), 'Ada');
+    assert.equal(rules.displayName(undefined, { submittedByName: 'Bea' }), 'Bea');
+    assert.equal(rules.displayName(null, { guestName: 'Cy' }), 'Cy');
+    assert.equal(rules.displayName(undefined, {}), 'Community member');
+  });
+});
+
+describe('comments and profiles', () => {
+  it('accepts comments of 1 to 1000 characters, trimmed', () => {
+    assert.equal(rules.normalizeComment('  Thanks  '), 'Thanks');
+    assert.equal(rules.normalizeComment('   '), null);
+    assert.equal(rules.normalizeComment('x'.repeat(1001)), null);
+    assert.equal(rules.normalizeComment(7), null);
+  });
+
+  it('checks profile names and phone numbers', () => {
+    assert.deepEqual(rules.parseProfileUpdate({ name: ' Ada ', phone: '+237 6 70 00 00 00' }), {
+      name: 'Ada',
+      phone: '+237 6 70 00 00 00',
+    });
+    assert.deepEqual(rules.parseProfileUpdate({ name: '' }), {
+      error: 'name must be 1-80 characters',
+    });
+    assert.deepEqual(rules.parseProfileUpdate({ phone: 'call me' }), {
+      error: 'phone is not valid',
+    });
+    assert.deepEqual(rules.parseProfileUpdate({}), { error: 'Nothing to update' });
+  });
+});

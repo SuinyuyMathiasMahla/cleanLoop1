@@ -9,13 +9,13 @@ short or empty while matching items exist. A query reads only the items under on
 
 ## Tables today
 
-| Table              | Key                | Indexes (partition key, sort key)                                                                                     |
-| ------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| ReportsTable       | `reportId`         | StatusIndex (`status`, `createdAt`), SubmitterIndex (`submittedBy`, `createdAt`), LocationIndex (`ward`, `createdAt`) |
-| UsersTable         | `userId`           | EmailIndex (`email`), RoleIndex (`role`)                                                                              |
-| TasksTable         | `taskId`           | StatusIndex (`status`, `scheduledAt`), CrewIndex (`crewLeadId`, `scheduledAt`), DueIndex (`status`, `dueAt`)          |
-| TaskAssignments    | `taskId`, `userId` | MemberIndex (`userId`, `scheduledAt`), keys only                                                                      |
-| NotificationsTable | `notificationId`   | UserIndex (`userId`, `createdAt`)                                                                                     |
+| Table              | Key                | Indexes (partition key, sort key)                                                                                                                      |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ReportsTable       | `reportId`         | StatusIndex (`status`, `createdAt`), SubmitterIndex (`submittedBy`, `createdAt`), LocationIndex (`ward`, `createdAt`), FeedIndex (`feed`, `createdAt`) |
+| UsersTable         | `userId`           | EmailIndex (`email`), RoleIndex (`role`)                                                                                                               |
+| TasksTable         | `taskId`           | StatusIndex (`status`, `scheduledAt`), CrewIndex (`crewLeadId`, `scheduledAt`), DueIndex (`status`, `dueAt`)                                           |
+| TaskAssignments    | `taskId`, `userId` | MemberIndex (`userId`, `scheduledAt`), keys only                                                                                                       |
+| NotificationsTable | `notificationId`   | UserIndex (`userId`, `createdAt`)                                                                                                                      |
 
 ## Access patterns
 
@@ -23,29 +23,29 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 
 ### Reports
 
-| #   | Pattern                                   | Used by                                    | Today                                 | Target                                                      |
-| --- | ----------------------------------------- | ------------------------------------------ | ------------------------------------- | ----------------------------------------------------------- |
-| R1  | Get a report by ID                        | `GET /reports/{id}`, like, comment, status | Get                                   | Get                                                         |
-| R2  | A citizen's reports, newest first         | `/reports/mine`, citizen `GET /reports`    | Query SubmitterIndex                  | Query SubmitterIndex                                        |
-| R3  | Reports in one status, newest first       | Public feed and admin list with `status`   | Query StatusIndex                     | Query StatusIndex                                           |
-| R4  | Pending reports, oldest first             | SLA sweep every minute                     | Query StatusIndex                     | Query StatusIndex                                           |
-| R5  | Reports in one ward                       | Admin list with `ward`                     | Query LocationIndex                   | Query LocationIndex                                         |
-| R6  | All reports, newest first                 | Admin list with no filter                  | **Scan** `reports:458`                | Query FeedIndex (`feed`, `createdAt`)                       |
-| R7  | Public feed with no status filter         | `/reports/public` without `status`         | **Scan** `reports:492`, `reports:561` | Query FeedIndex                                             |
-| R8  | Open reports within 50 m in the last 72 h | Duplicate check in the new pipeline        | Not built                             | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
-| R9  | Report by tracking code                   | `/v2/reports/track/{code}` (planned)       | Not built                             | Query TrackingIndex (`trackingCode`)                        |
-| R10 | Report totals per status for one citizen  | Home and Profile counters                  | Counts the loaded page only           | Counters on the user item, updated on each status change    |
+| #   | Pattern                                   | Used by                                    | Today                       | Target                                                      |
+| --- | ----------------------------------------- | ------------------------------------------ | --------------------------- | ----------------------------------------------------------- |
+| R1  | Get a report by ID                        | `GET /reports/{id}`, like, comment, status | Get                         | Get                                                         |
+| R2  | A citizen's reports, newest first         | `/reports/mine`, citizen `GET /reports`    | Query SubmitterIndex        | Query SubmitterIndex                                        |
+| R3  | Reports in one status, newest first       | Public feed and admin list with `status`   | Query StatusIndex           | Query StatusIndex                                           |
+| R4  | Pending reports, oldest first             | SLA sweep every minute                     | Query StatusIndex           | Query StatusIndex                                           |
+| R5  | Reports in one ward                       | Admin list with `ward`                     | Query LocationIndex         | Query LocationIndex                                         |
+| R6  | All reports, newest first                 | Admin list with no filter                  | Query FeedIndex             | Query FeedIndex (`feed`, `createdAt`)                       |
+| R7  | Public feed with no status filter         | `/reports/public` without `status`         | Query FeedIndex             | Query FeedIndex                                             |
+| R8  | Open reports within 50 m in the last 72 h | Duplicate check in the new pipeline        | Not built                   | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
+| R9  | Report by tracking code                   | `/v2/reports/track/{code}` (planned)       | Not built                   | Query TrackingIndex (`trackingCode`)                        |
+| R10 | Report totals per status for one citizen  | Home and Profile counters                  | Counts the loaded page only | Counters on the user item, updated on each status change    |
 
 ### Users
 
-| #   | Pattern                     | Used by                              | Today                                                                             | Target                                                                   |
-| --- | --------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| U1  | Get a user by ID            | Profile, names on reports, roster    | Get                                                                               | Get                                                                      |
-| U2  | Find a user by email        | Sign-up triggers                     | Query EmailIndex                                                                  | Query EmailIndex                                                         |
-| U3  | Active crew with a location | Automatic assignment                 | **Scan** `reports:103`                                                            | Query RoleIndex (`role`, `status`) with `role = CREW`, `status = active` |
-| U4  | All crew profiles           | `GET /crew`                          | **Scan** `crew:251`                                                               | Query RoleIndex                                                          |
-| U5  | All admins                  | Manual-assignment and overdue alerts | **Scan** `reports:229`; Query RoleIndex in the overdue alert                      | Query RoleIndex                                                          |
-| U6  | All citizens (and crew)     | Community notifications, broadcasts  | **Scan** `notifications:144`; Query RoleIndex in `shared/notifications` and tasks | Query RoleIndex per role; later an Expo push topic per area              |
+| #   | Pattern                     | Used by                              | Today                                                                             | Target                                                       |
+| --- | --------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| U1  | Get a user by ID            | Profile, names on reports, roster    | Get                                                                               | Get                                                          |
+| U2  | Find a user by email        | Sign-up triggers                     | Query EmailIndex                                                                  | Query EmailIndex                                             |
+| U3  | Active crew with a location | Automatic assignment                 | Query RoleIndex, filter `status = active`                                         | Query RoleIndex with `role = CREW`, filter `status = active` |
+| U4  | All crew profiles           | `GET /crew`                          | **Scan** `crew:251`                                                               | Query RoleIndex                                              |
+| U5  | All admins                  | Manual-assignment and overdue alerts | Query RoleIndex                                                                   | Query RoleIndex                                              |
+| U6  | All citizens (and crew)     | Community notifications, broadcasts  | **Scan** `notifications:144`; Query RoleIndex in `shared/notifications` and tasks | Query RoleIndex per role; later an Expo push topic per area  |
 
 ### Tasks
 
@@ -69,11 +69,12 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 ## Index changes
 
 Fourteen scans remained on main when this table was written (ADR 0001 counted 24).
-The tasks domain (SCRUM-60) removed six of them; the changes below remove the rest:
+The tasks domain (SCRUM-60) removed six of them and reports (SCRUM-61) five more; the
+changes below remove the rest:
 
 | Change                                                                                                           | Serves   | Notes                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ReportsTable **FeedIndex** (`feed`, `createdAt`)                                                                 | R6, R7   | Every report stores `feed = "REPORT"`. One partition is fine at pilot volume (well under 1,000 writes a second); split by month if it grows.                                                                                                                                                                                                                                            |
+| ReportsTable **FeedIndex** (`feed`, `createdAt`), added in SCRUM-61                                              | R6, R7   | Every report stores `feed = "REPORT"`. One partition is fine at pilot volume (well under 1,000 writes a second); split by month if it grows. Existing reports need `backend/scripts/backfill-report-feed.ts` run once after deploy.                                                                                                                                                     |
 | ReportsTable **GeohashIndex** (`geohash6`, `createdAt`)                                                          | R8       | A 6-character geohash cell is about 1.2 km by 0.6 km. Query the cell and its 8 neighbours for the last 72 h, then keep reports within 50 m.                                                                                                                                                                                                                                             |
 | ReportsTable **TrackingIndex** (`trackingCode`), keys only                                                       | R9       | Short code shown to guests instead of the UUID.                                                                                                                                                                                                                                                                                                                                         |
 | UsersTable **RoleIndex** (`role`), added in SCRUM-60                                                             | U3 to U6 | Keyed on `role` alone: citizens and admins are stored without `status`, and a missing sort key would leave them out of the index. U3 filters on `status` (about 50 crew). The auth trigger writes `CITIZEN` and the crew handler writes `crew`, so callers query both spellings until roles are stored upper case and migrated.                                                         |
@@ -84,7 +85,8 @@ The tasks domain (SCRUM-60) removed six of them; the changes below remove the re
 
 DynamoDB allows one new index per table per update, and each backfills before the next.
 Roll them out one per deploy: RoleIndex and DueIndex (on different tables) went out
-together with SCRUM-60; the report indexes follow with the new pipeline.
+together with SCRUM-60, and FeedIndex with SCRUM-61. GeohashIndex and TrackingIndex
+follow with the new report pipeline, one deploy apart.
 
 ## Rules for new code
 
