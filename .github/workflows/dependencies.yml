@@ -1,0 +1,65 @@
+# Pipeline 1 of 3: install every project from its lockfile and prove that all packages
+# are present and consistent, by auditing them and compiling or building each project.
+# Pipeline 2 (smoke-sanity.yml) and pipeline 3 (regression.yml) run the tests.
+name: Dependencies and build
+
+on:
+  pull_request:
+  push:
+    branches: [development, testing, main]
+  workflow_dispatch:
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Shared tooling, lint and format
+            dir: .
+            check: pnpm format:check && pnpm lint
+          - name: Backend typecheck and synth
+            dir: backend
+            check: pnpm typecheck && pnpm synth
+          - name: Admin portal typecheck and build
+            dir: frontend/web
+            check: pnpm build
+          - name: Mobile app typecheck
+            dir: frontend/mobile
+            check: pnpm typecheck
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    env:
+      CDK_DEFAULT_ACCOUNT: '000000000000'
+      CDK_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ${{ matrix.dir }}/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.dir }}/pnpm-lock.yaml
+      # Fails when package.json and the lockfile disagree, so nothing installs unpinned.
+      - name: Install from the lockfile
+        run: pnpm install --frozen-lockfile
+      # Fails when a dependency is missing or at a version the lockfile does not allow.
+      - name: Check the installed packages
+        run: pnpm list --depth 0 > /dev/null
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level critical
+      # Compiling and building fails on any import of a package that is not installed.
+      - name: Compile and build
+        run: ${{ matrix.check }}
