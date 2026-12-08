@@ -10,7 +10,15 @@ import { ReportSocial } from '@/components/ReportSocial';
 import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
 import { formatDuration, formatTime, timeAgo, typeLabel, useT, dayLabel } from '@/i18n';
-import { AnyReport, afterPhoto, isCleaned, reportIdOf, wardOf } from '@/utils/reports';
+import {
+  AnyReport,
+  afterPhoto,
+  isCleaned,
+  reportIdOf,
+  statusSentence,
+  stepRows,
+  wardOf,
+} from '@/utils/reports';
 
 /** Report detail, "headline first": the status as a sentence, then the tracker. */
 export default function ReportDetail() {
@@ -75,7 +83,7 @@ export default function ReportDetail() {
         <View style={{ gap: space.xl }}>
           <View>
             <T v="h1" style={{ fontSize: 38, lineHeight: 40 }} accessibilityRole="header">
-              {done ? tr.detail.cleanedThanks : tr.status.sentence[status]}
+              {done ? tr.detail.cleanedThanks : statusSentence(tr, status, report.crewName)}
             </T>
             <T v="body" muted style={{ marginTop: 8 }}>
               {done && report.completedAt && report.createdAt
@@ -117,7 +125,25 @@ export default function ReportDetail() {
           <Group>
             {hasPlace ? <Row icon="map" label={tr.detail.openMaps} onPress={openMaps} /> : null}
             <Row icon="reports" label={tr.detail.steps} onPress={() => setSteps((s) => !s)} />
-            {steps ? (
+            {steps && report.steps
+              ? stepRows(tr, report.steps).map((row) => (
+                  <Row
+                    key={row.key}
+                    label={row.label}
+                    value={
+                      row.at
+                        ? `${dayLabel(tr, row.at)} ${formatTime(tr, row.at)}`
+                        : tr.detail.notYet
+                    }
+                    chevron={false}
+                  />
+                ))
+              : null}
+            {steps && report.trackingCode ? (
+              <Row label={tr.detail.code} value={report.trackingCode} chevron={false} />
+            ) : null}
+            {/* Older API versions send no step times: show what the report itself has */}
+            {steps && !report.steps ? (
               <Row
                 label={tr.detail.sent}
                 value={
@@ -128,14 +154,14 @@ export default function ReportDetail() {
                 chevron={false}
               />
             ) : null}
-            {steps && report.updatedAt ? (
+            {steps && !report.steps && report.updatedAt ? (
               <Row
                 label={tr.detail.lastUpdate}
                 value={`${dayLabel(tr, report.updatedAt as string)} ${formatTime(tr, report.updatedAt as string)}`}
                 chevron={false}
               />
             ) : null}
-            {steps && report.completedAt ? (
+            {steps && !report.steps && report.completedAt ? (
               <Row
                 label={tr.detail.cleaned}
                 value={`${dayLabel(tr, report.completedAt as string)} ${formatTime(tr, report.completedAt as string)}`}

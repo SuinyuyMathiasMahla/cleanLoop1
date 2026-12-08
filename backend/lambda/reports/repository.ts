@@ -3,6 +3,7 @@
 import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
 import { createTask } from '../tasks/repository';
 import { FEED_PARTITION } from './rules';
+import type { ProfileUpdate } from './rules';
 
 export { getUser, listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
 
@@ -76,6 +77,59 @@ export function listReportsByWard(ward: string, page: PageRequest): Promise<Page
 /** R2: a citizen's reports, on SubmitterIndex. */
 export function listReportsBySubmitter(userId: string, page: PageRequest): Promise<Page> {
   return queryIndex('SubmitterIndex', 'submittedBy', userId, page);
+}
+
+/** R9: the report with a tracking code, on TrackingIndex (keys only, so read it after). */
+export async function getReportByCode(code: string): Promise<Item | undefined> {
+  const page = await queryIndex('TrackingIndex', 'trackingCode', code, { limit: 1 });
+  const reportId = page.items[0]?.reportId as string | undefined;
+  return reportId ? getReport(reportId) : undefined;
+}
+
+/** For a deleted account: the reports stay for the council, without the person on them. */
+export async function detachReportsOf(userId: string, now: string): Promise<number> {
+  let detached = 0;
+  let lastKey: Key | undefined;
+  do {
+    const page = await listReportsBySubmitter(userId, { limit: 100, startKey: lastKey });
+    await Promise.all(
+      page.items.map((report) =>
+        dbUpdate({
+          TableName: REPORTS_TABLE,
+          Key: { reportId: report.reportId },
+          UpdateExpression: 'SET submittedByName = :none, updatedAt = :now REMOVE submittedBy',
+          ExpressionAttributeValues: { ':none': null, ':now': now },
+        }),
+      ),
+    );
+    detached += page.items.length;
+    lastKey = page.lastKey;
+  } while (lastKey);
+  return detached;
+}
+
+export async function deleteNotificationsOf(userId: string): Promise<void> {
+  let lastKey: Key | undefined;
+  do {
+    const page = await dbQuery({
+      TableName: NOTIFICATIONS_TABLE,
+      IndexName: 'UserIndex',
+      KeyConditionExpression: 'userId = :u',
+      ExpressionAttributeValues: { ':u': userId },
+      Limit: 100,
+      ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
+    });
+    await Promise.all(
+      page.items.map((n) =>
+        dbDelete({ TableName: NOTIFICATIONS_TABLE, Key: { notificationId: n.notificationId } }),
+      ),
+    );
+    lastKey = page.lastKey;
+  } while (lastKey);
+}
+
+export async function deleteUser(userId: string): Promise<void> {
+  await dbDelete({ TableName: USERS_TABLE, Key: { userId } });
 }
 
 /** Pending reports, oldest first, for the sweep every minute. */
@@ -176,7 +230,7 @@ export async function assignReportToNewTask(
         Key: { reportId: task.reportIds[0] },
         UpdateExpression:
           'SET #s = :assigned, assignedTaskId = :taskId, assignedCrewId = :crewId, assignedCrewName = :crewName, ' +
-          'assignedDistanceKm = :dist, updatedAt = :now REMOVE manualAssignmentAlertedAt, manualAssignmentAlertReason',
+          'assignedDistanceKm = :dist, assignedAt = :now, updatedAt = :now REMOVE manualAssignmentAlertedAt, manualAssignmentAlertReason',
         ExpressionAttributeNames: { '#s': 'status' },
         ExpressionAttributeValues: {
           ':pending': 'pending',
@@ -208,10 +262,19 @@ export async function cacheCrewLocation(userId: string, lat: number, lng: number
   });
 }
 
-export async function updateProfile(userId: string, update: { name?: string; phone?: string }) {
+export async function updateProfile(userId: string, update: ProfileUpdate) {
   const sets: string[] = [];
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
+  if (update.language !== undefined) {
+    sets.push('#lang = :lang');
+    names['#lang'] = 'language';
+    values[':lang'] = update.language;
+  }
+  if (update.alerts !== undefined) {
+    sets.push('alerts = :alerts');
+    values[':alerts'] = update.alerts;
+  }
   if (update.name !== undefined) {
     sets.push('#n = :name');
     names['#n'] = 'name';

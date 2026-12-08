@@ -135,6 +135,7 @@ export class ApiStack extends cdk.Stack {
     // ── /profile ──────────────────────────────────────────────────────────────
     route('GET', '/profile', reports);
     route('PATCH', '/profile', reports);
+    route('DELETE', '/profile', reports);
 
     // ── Stage ─────────────────────────────────────────────────────────────────
     const apiStage = new apigwv2.HttpStage(this, 'Stage', {

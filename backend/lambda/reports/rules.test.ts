@@ -72,17 +72,25 @@ describe('new reports', () => {
     });
   });
 
-  it('takes lat and lng, or latitude and longitude, and derives a ward from them', () => {
+  it('takes lat and lng, or latitude and longitude, and never stores coordinates as a ward', () => {
     assert.deepEqual(
       rules.parseNewReport({ type: 'overflow_bin', latitude: 4.1527, longitude: 9.2415 }),
       {
         type: 'overflow',
         lat: 4.1527,
         lng: 9.2415,
-        ward: '4.1527,9.2415',
+        ward: undefined,
         address: '4.1527,9.2415',
       },
     );
+    const sentAsWard = rules.parseNewReport({
+      type: 'overflow_bin',
+      ward: '4.1527, 9.2415',
+      lat: 4.1527,
+      lng: 9.2415,
+    });
+    assert.ok(!('error' in sentAsWard));
+    assert.equal(sentAsWard.ward, undefined);
   });
 
   it('keeps a given ward and address, and leaves ward out when nothing gives one', () => {
@@ -239,6 +247,12 @@ describe('reading reports', () => {
     assert.ok(!('photoKey' in view));
   });
 
+  it('hides coordinates stored as a ward by older apps', () => {
+    assert.equal(rules.publicFields({ ward: '4.1527,9.2415' }).ward, null);
+    assert.equal(rules.publicFields({ ward: ' Molyko ' }).ward, 'Molyko');
+    assert.equal(rules.publicFields({}).ward, null);
+  });
+
   it('counts likes from a set or an old list', () => {
     assert.deepEqual(rules.likeSummary(new Set(['a', 'b']), 'a'), {
       likeCount: 2,
@@ -276,5 +290,121 @@ describe('comments and profiles', () => {
       error: 'phone is not valid',
     });
     assert.deepEqual(rules.parseProfileUpdate({}), { error: 'Nothing to update' });
+  });
+});
+
+describe('wards from reverse geocoding', () => {
+  it('takes the most local named area', () => {
+    const components = [
+      { long_name: '7GC6+X2', types: ['plus_code'] },
+      { long_name: 'Buea', types: ['locality', 'political'] },
+      { long_name: 'Molyko', types: ['neighborhood', 'political'] },
+    ];
+    assert.equal(rules.wardFromGeocode(components), 'Molyko');
+  });
+
+  it('falls back to the sublocality, then the town', () => {
+    assert.equal(
+      rules.wardFromGeocode([
+        { long_name: 'Buea', types: ['locality'] },
+        { long_name: 'Great Soppo', types: ['sublocality_level_1', 'sublocality'] },
+      ]),
+      'Great Soppo',
+    );
+    assert.equal(rules.wardFromGeocode([{ long_name: 'Buea', types: ['locality'] }]), 'Buea');
+  });
+
+  it('gives nothing when there is no named area', () => {
+    assert.equal(rules.wardFromGeocode([{ long_name: '12', types: ['street_number'] }]), undefined);
+    assert.equal(rules.wardFromGeocode(undefined), undefined);
+  });
+});
+
+describe('short report codes', () => {
+  it('makes six characters from the unambiguous alphabet', () => {
+    const code = rules.reportCode(new Uint8Array([0, 1, 2, 28, 29, 255]));
+    assert.equal(code.length, rules.CODE_LENGTH);
+    assert.match(code, /^[ABCDEFGHJKMNPQRTUVWXYZ2346789]{6}$/);
+    assert.equal(code.slice(0, 4), 'ABC9');
+  });
+
+  it('reads what a person typed, forgiving case, spaces, dashes and a CL prefix', () => {
+    assert.equal(rules.normalizeCode('k7q-2mx'), 'K7Q2MX');
+    assert.equal(rules.normalizeCode(' CL-K7Q2MX '), 'K7Q2MX');
+    assert.equal(rules.normalizeCode('cl k7q 2mx'), 'K7Q2MX');
+  });
+
+  it('refuses anything that cannot be a code', () => {
+    assert.equal(rules.normalizeCode('K7Q2M'), null);
+    assert.equal(rules.normalizeCode('K7Q2MO'), null);
+    assert.equal(rules.normalizeCode('3f2a9c1e-0000-4000-8000-000000000000'), null);
+    assert.equal(rules.normalizeCode(42), null);
+  });
+});
+
+describe('report tracker steps', () => {
+  const report = {
+    status: 'in_progress',
+    createdAt: '2026-03-01T08:00:00Z',
+    assignedAt: '2026-03-01T08:01:00Z',
+    startedAt: '2026-03-01T10:00:00Z',
+  };
+
+  it('gives the time of each step reached and null for the rest', () => {
+    assert.deepEqual(rules.reportSteps(report), {
+      reported: '2026-03-01T08:00:00Z',
+      assigned: '2026-03-01T08:01:00Z',
+      onSite: '2026-03-01T10:00:00Z',
+      cleaned: null,
+    });
+  });
+
+  it("falls back to the task's times for older reports", () => {
+    const steps = rules.reportSteps(
+      { status: 'resolved', createdAt: '2026-03-01T08:00:00Z' },
+      { createdAt: '2026-03-01T09:00:00Z', completedAt: '2026-03-02T09:00:00Z' },
+    );
+    assert.equal(steps.assigned, '2026-03-01T09:00:00Z');
+    assert.equal(steps.onSite, null);
+    assert.equal(steps.cleaned, '2026-03-02T09:00:00Z');
+  });
+
+  it('shows no later steps for a report sent back to pending', () => {
+    const steps = rules.reportSteps({ ...report, status: 'pending' });
+    assert.equal(steps.assigned, null);
+    assert.equal(steps.onSite, null);
+  });
+
+  it('names the crew by first name only', () => {
+    assert.equal(rules.crewFirstName('  Ngwa Peter Tabi '), 'Ngwa');
+    assert.equal(rules.crewFirstName(''), null);
+    assert.equal(rules.crewFirstName(undefined), null);
+  });
+});
+
+describe('language and alert choices', () => {
+  it('saves a language from the list only', () => {
+    assert.deepEqual(rules.parseProfileUpdate({ language: 'fr' }), { language: 'fr' });
+    assert.deepEqual(rules.parseProfileUpdate({ language: 'de' }), {
+      error: 'language must be one of: en, fr',
+    });
+    assert.equal(rules.languageOf(undefined), 'en');
+  });
+
+  it('treats a missing alert choice as on, and merges a change into the saved ones', () => {
+    assert.deepEqual(rules.alertPrefs(undefined), { community: true, tasks: true });
+    assert.deepEqual(
+      rules.parseProfileUpdate(
+        { alerts: { community: false } },
+        { alerts: { community: true, tasks: false } },
+      ),
+      { alerts: { community: false, tasks: false } },
+    );
+  });
+
+  it('refuses unknown alerts and values that are not true or false', () => {
+    assert.ok('error' in rules.parseProfileUpdate({ alerts: { marketing: false } }));
+    assert.ok('error' in rules.parseProfileUpdate({ alerts: { community: 'no' } }));
+    assert.ok('error' in rules.parseProfileUpdate({ alerts: [] }));
   });
 });

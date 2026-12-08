@@ -1,4 +1,5 @@
-import type { Report } from '@/services/api';
+import type { Report, ReportSteps } from '@/services/api';
+import type { Dict } from '@/i18n/en';
 
 // Report helpers shared by the citizen, guest and crew screens. Every figure shown on a
 // screen comes from these rules, so the thresholds live in one place.
@@ -9,7 +10,10 @@ export interface AnyReport {
   status?: string;
   type?: string;
   address?: string;
-  ward?: string;
+  ward?: string | null;
+  trackingCode?: string | null;
+  steps?: ReportSteps;
+  crewName?: string | null;
   description?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -46,6 +50,23 @@ const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
 export function wardOf(r: AnyReport): string | undefined {
   const w = typeof r.ward === 'string' ? r.ward.trim() : '';
   return w && !COORDS.test(w) ? w : undefined;
+}
+
+/** The status as a sentence, naming the crew lead once the API gives a name. */
+export function statusSentence(tr: Dict, status: string, crewName?: string | null): string {
+  if (crewName && status === 'assigned') return tr.status.crewComing(crewName);
+  if (crewName && status === 'in_progress') return tr.status.crewHere(crewName);
+  return tr.status.sentence[status] ?? status;
+}
+
+/** The four steps with their times; a step without a time is shown as not yet. */
+export function stepRows(tr: Dict, steps: ReportSteps) {
+  return [
+    { key: 'reported', label: tr.detail.sent, at: steps.reported },
+    { key: 'assigned', label: tr.detail.crewAssigned, at: steps.assigned },
+    { key: 'onSite', label: tr.detail.onSite, at: steps.onSite },
+    { key: 'cleaned', label: tr.detail.cleaned, at: steps.cleaned },
+  ] as const;
 }
 
 /** The ward a citizen reports in most; used to say "near you" without location tracking. */

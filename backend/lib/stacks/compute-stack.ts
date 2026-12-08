@@ -94,7 +94,8 @@ export class ComputeStack extends cdk.Stack {
     tasksTable.grantReadWriteData(this.reportsHandler);
     // Automatic assignment writes the task's assignment item in the same transaction
     taskAssignmentsTable.grantReadWriteData(this.reportsHandler);
-    notificationsTable.grantWriteData(this.reportsHandler);
+    // Read and delete too: deleting an account removes the person's notifications
+    notificationsTable.grantReadWriteData(this.reportsHandler);
     mediaBucket.grantPut(this.reportsHandler);
     mediaBucket.grantRead(this.reportsHandler);
     mediaBucket.grantDelete(this.reportsHandler);
@@ -102,6 +103,13 @@ export class ComputeStack extends cdk.Stack {
       new iam.PolicyStatement({
         actions: ['events:PutEvents'],
         resources: ['*'],
+      }),
+    );
+    // DELETE /profile removes the citizen's own sign-in
+    this.reportsHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['cognito-idp:AdminDeleteUser'],
+        resources: [userPool.userPoolArn],
       }),
     );
 

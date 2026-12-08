@@ -161,7 +161,8 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         guestName: data.guestName,
         guestPhone: data.guestPhone,
       });
-      return response.data.report.reportId;
+      // Guests keep the short tracking code; older API versions only give the ID
+      return response.data.report.trackingCode ?? response.data.report.reportId;
     } catch (err: any) {
       set({ error: err.message ?? 'Failed to submit report' });
       throw err;

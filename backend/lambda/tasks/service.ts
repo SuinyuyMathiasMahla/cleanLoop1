@@ -78,12 +78,24 @@ async function notifyAssignment(userId: string, task: Item) {
   if (user.email) await sendTaskAssignmentEmail(user.email, user.name, task);
 
   const scheduled = new Date(task.scheduledAt).toLocaleDateString();
-  await notifyUsers(NOTIFICATIONS_TABLE, [{ userId, expoPushToken: user.expoPushToken }], {
+  // With task alerts off the message is still kept in the app, just not pushed.
+  const recipient = {
+    userId,
+    expoPushToken: user.alerts?.tasks === false ? undefined : user.expoPushToken,
+    language: user.language,
+  };
+  await notifyUsers(NOTIFICATIONS_TABLE, [recipient], {
     type: 'task_assigned',
     title: isCompanion ? 'Assigned as a task companion' : 'New task assigned',
     body: isCompanion
       ? `You have been assigned to accompany ${lead?.name ?? 'the crew head'} on "${task.title}" scheduled for ${scheduled}.`
       : `You are the crew head for "${task.title}" scheduled for ${scheduled}.`,
+    fr: {
+      title: isCompanion ? 'Vous accompagnez une tâche' : 'Nouvelle tâche',
+      body: isCompanion
+        ? `Vous accompagnez ${lead?.name ?? "le chef d'équipe"} pour « ${task.title} », prévue le ${scheduled}.`
+        : `Vous êtes chef d'équipe pour « ${task.title} », prévue le ${scheduled}.`,
+    },
     taskId: task.taskId,
   });
 }
@@ -108,6 +120,10 @@ async function notifyCommunityTaskCompleted(task: Item, resolvedReports: Item[])
           type: 'report_resolved',
           title: 'Report resolved',
           body: `The waste issue reported at ${report.address ?? 'the reported location'} has been resolved.`,
+          fr: {
+            title: 'Signalement réglé',
+            body: `Le problème de déchets signalé à ${report.address ?? "l'endroit indiqué"} a été réglé.`,
+          },
           reportId: report.reportId,
           taskId: task.taskId,
         }),

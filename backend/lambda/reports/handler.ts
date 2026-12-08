@@ -31,6 +31,7 @@ const routes: Record<string, Route> = {
   'GET /profile': async (caller) => ok(await service.getProfile(caller)),
   'PATCH /profile': async (caller, request) =>
     ok(await service.updateProfile(caller, bodyOf(request, schemas.profileBody))),
+  'DELETE /profile': async (caller) => ok(await service.deleteAccount(caller)),
   'POST /reports': async (caller, request) =>
     created(await service.createReport(caller, bodyOf(request, schemas.createReportBody))),
   'POST /reports/guest': async (caller, request) =>

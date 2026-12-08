@@ -9,13 +9,13 @@ short or empty while matching items exist. A query reads only the items under on
 
 ## Tables today
 
-| Table              | Key                | Indexes (partition key, sort key)                                                                                                                      |
-| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ReportsTable       | `reportId`         | StatusIndex (`status`, `createdAt`), SubmitterIndex (`submittedBy`, `createdAt`), LocationIndex (`ward`, `createdAt`), FeedIndex (`feed`, `createdAt`) |
-| UsersTable         | `userId`           | EmailIndex (`email`), RoleIndex (`role`)                                                                                                               |
-| TasksTable         | `taskId`           | StatusIndex (`status`, `scheduledAt`), CrewIndex (`crewLeadId`, `scheduledAt`), DueIndex (`status`, `dueAt`)                                           |
-| TaskAssignments    | `taskId`, `userId` | MemberIndex (`userId`, `scheduledAt`), keys only                                                                                                       |
-| NotificationsTable | `notificationId`   | UserIndex (`userId`, `createdAt`)                                                                                                                      |
+| Table              | Key                | Indexes (partition key, sort key)                                                                                                                                                                 |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ReportsTable       | `reportId`         | StatusIndex (`status`, `createdAt`), SubmitterIndex (`submittedBy`, `createdAt`), LocationIndex (`ward`, `createdAt`), FeedIndex (`feed`, `createdAt`), TrackingIndex (`trackingCode`, keys only) |
+| UsersTable         | `userId`           | EmailIndex (`email`), RoleIndex (`role`)                                                                                                                                                          |
+| TasksTable         | `taskId`           | StatusIndex (`status`, `scheduledAt`), CrewIndex (`crewLeadId`, `scheduledAt`), DueIndex (`status`, `dueAt`)                                                                                      |
+| TaskAssignments    | `taskId`, `userId` | MemberIndex (`userId`, `scheduledAt`), keys only                                                                                                                                                  |
+| NotificationsTable | `notificationId`   | UserIndex (`userId`, `createdAt`)                                                                                                                                                                 |
 
 ## Access patterns
 
@@ -23,19 +23,19 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 
 ### Reports
 
-| #   | Pattern                                       | Used by                                    | Today                                                                                   | Target                                                      |
-| --- | --------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| R1  | Get a report by ID                            | `GET /reports/{id}`, like, comment, status | Get                                                                                     | Get                                                         |
-| R2  | A citizen's reports, newest first             | `/reports/mine`, citizen `GET /reports`    | Query SubmitterIndex                                                                    | Query SubmitterIndex                                        |
-| R3  | Reports in one status, newest first           | Public feed and admin list with `status`   | Query StatusIndex                                                                       | Query StatusIndex                                           |
-| R4  | Pending reports, oldest first                 | SLA sweep every minute                     | Query StatusIndex                                                                       | Query StatusIndex                                           |
-| R5  | Reports in one ward                           | Admin list with `ward`                     | Query LocationIndex                                                                     | Query LocationIndex                                         |
-| R6  | All reports, newest first                     | Admin list with no filter                  | Query FeedIndex                                                                         | Query FeedIndex (`feed`, `createdAt`)                       |
-| R7  | Public feed with no status filter             | `/reports/public` without `status`         | Query FeedIndex                                                                         | Query FeedIndex                                             |
-| R8  | Open reports within 50 m in the last 72 h     | Duplicate check in the new pipeline        | Not built                                                                               | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
-| R9  | Report by tracking code                       | `/v2/reports/track/{code}` (planned)       | Not built                                                                               | Query TrackingIndex (`trackingCode`)                        |
-| R11 | Pending reports past their SLA, not escalated | SLA watchdog every minute                  | Query StatusIndex, `createdAt <= cutoff`, filter `attribute_not_exists(slaEscalatedAt)` | Query StatusIndex                                           |
-| R10 | Report totals per status for one citizen      | Home and Profile counters                  | Counts the loaded page only                                                             | Counters on the user item, updated on each status change    |
+| #   | Pattern                                       | Used by                                            | Today                                                                                   | Target                                                      |
+| --- | --------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| R1  | Get a report by ID                            | `GET /reports/{id}`, like, comment, status         | Get                                                                                     | Get                                                         |
+| R2  | A citizen's reports, newest first             | `/reports/mine`, citizen `GET /reports`            | Query SubmitterIndex                                                                    | Query SubmitterIndex                                        |
+| R3  | Reports in one status, newest first           | Public feed and admin list with `status`           | Query StatusIndex                                                                       | Query StatusIndex                                           |
+| R4  | Pending reports, oldest first                 | SLA sweep every minute                             | Query StatusIndex                                                                       | Query StatusIndex                                           |
+| R5  | Reports in one ward                           | Admin list with `ward`                             | Query LocationIndex                                                                     | Query LocationIndex                                         |
+| R6  | All reports, newest first                     | Admin list with no filter                          | Query FeedIndex                                                                         | Query FeedIndex (`feed`, `createdAt`)                       |
+| R7  | Public feed with no status filter             | `/reports/public` without `status`                 | Query FeedIndex                                                                         | Query FeedIndex                                             |
+| R8  | Open reports within 50 m in the last 72 h     | Duplicate check in the new pipeline                | Not built                                                                               | Query GeohashIndex (`geohash6`, `createdAt`), then distance |
+| R9  | Report by tracking code                       | `GET /reports/{code}/status`, new-code clash check | Query TrackingIndex (`trackingCode`, keys only), then Get                               | Query TrackingIndex (`trackingCode`)                        |
+| R11 | Pending reports past their SLA, not escalated | SLA watchdog every minute                          | Query StatusIndex, `createdAt <= cutoff`, filter `attribute_not_exists(slaEscalatedAt)` | Query StatusIndex                                           |
+| R10 | Report totals per status for one citizen      | Home and Profile counters                          | Counts the loaded page only                                                             | Counters on the user item, updated on each status change    |
 
 ### Users
 

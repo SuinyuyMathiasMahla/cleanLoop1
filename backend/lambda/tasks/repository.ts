@@ -284,7 +284,8 @@ export async function assignReport(reportId: string, taskId: string, now: string
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :s, assignedTaskId = :tid, updatedAt = :now',
+    UpdateExpression:
+      'SET #s = :s, assignedTaskId = :tid, assignedAt = :now, updatedAt = :now REMOVE startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: { ':s': 'assigned', ':tid': taskId, ':now': now },
   });
@@ -295,7 +296,7 @@ export async function startReport(reportId: string, taskId: string, now: string)
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :inProgress, updatedAt = :now',
+    UpdateExpression: 'SET #s = :inProgress, startedAt = :now, updatedAt = :now',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: {
       ':inProgress': 'in_progress',
@@ -311,7 +312,8 @@ export async function releaseReport(reportId: string, taskId: string, now: strin
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :pending, updatedAt = :now REMOVE assignedTaskId',
+    UpdateExpression:
+      'SET #s = :pending, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: {
       ':pending': 'pending',
@@ -328,7 +330,7 @@ export async function unlinkReport(reportId: string, now: string): Promise<void>
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :s, updatedAt = :now REMOVE assignedTaskId',
+    UpdateExpression: 'SET #s = :s, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: { ':s': 'pending', ':now': now },
   });

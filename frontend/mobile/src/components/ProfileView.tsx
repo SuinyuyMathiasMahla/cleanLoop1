@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { profileApi, getApiErrorMessage } from '@/services/api';
+import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
-import { Banner, Group, Row, Segmented, Sheet } from '@/ui/blocks';
+import { Banner, Group, Row, Segmented, Sheet, ToggleRow } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, T } from '@/ui/core';
 import { HowCard } from './home';
@@ -38,7 +38,13 @@ export function ProfileView({
   const pref = useThemeStore((s) => s.pref);
   const cycleTheme = useThemeStore((s) => s.cycle);
   const [phone, setPhone] = useState('');
-  const [sheet, setSheet] = useState<'edit' | 'how' | 'privacy' | 'council' | 'out' | null>(null);
+  const [sheet, setSheet] = useState<
+    'edit' | 'how' | 'privacy' | 'council' | 'out' | 'delete' | null
+  >(null);
+  const [alerts, setAlerts] = useState<AlertPrefs>({ community: true, tasks: true });
+  const [alertError, setAlertError] = useState('');
+  const [deleteState, setDeleteState] = useState<'idle' | 'loading' | 'done'>('idle');
+  const [deleteError, setDeleteError] = useState('');
   const [nameDraft, setNameDraft] = useState('');
   const [phoneDraft, setPhoneDraft] = useState('');
   const [tried, setTried] = useState(false);
@@ -55,8 +61,13 @@ export function ProfileView({
         .then(({ data }) => {
           if (!live) return;
           setPhone(data.phone ?? '');
+          if (data.alerts) setAlerts(data.alerts);
           if (data.name && data.name !== useAuthStore.getState().user?.name)
             updateUser({ name: data.name });
+          // The phone's choice wins, so push messages follow the language on screen
+          const onScreen = useLangStore.getState().lang;
+          if (data.language && data.language !== onScreen)
+            profileApi.update({ language: onScreen }).catch(() => {});
         })
         .catch(() => {
           // The token already carries the name and email; the phone is optional.
@@ -68,6 +79,40 @@ export function ProfileView({
   );
 
   if (!user) return null;
+
+  function chooseLang(next: 'en' | 'fr') {
+    setLang(next);
+    // Best effort: the screen changes at once; the saved choice only steers push messages
+    profileApi.update({ language: next }).catch(() => {});
+  }
+
+  async function setAlert(kind: keyof AlertPrefs, on: boolean) {
+    const before = alerts;
+    setAlerts({ ...alerts, [kind]: on });
+    setAlertError('');
+    try {
+      await profileApi.update({ alerts: { [kind]: on } });
+    } catch {
+      setAlerts(before);
+      setAlertError(tr.profile.alertFailed);
+    }
+  }
+
+  async function deleteAccount() {
+    setDeleteState('loading');
+    setDeleteError('');
+    try {
+      await profileApi.remove();
+      setDeleteState('done');
+      setTimeout(() => {
+        setSheet(null);
+        logout();
+      }, 700);
+    } catch (err) {
+      setDeleteState('idle');
+      setDeleteError(getApiErrorMessage(err));
+    }
+  }
 
   const nameErr = nameDraft.trim() ? undefined : tr.profile.nameNeeded;
   const phoneErr =
@@ -161,7 +206,7 @@ export function ProfileView({
         <Segmented
           label={tr.profile.language}
           value={lang}
-          onChange={setLang}
+          onChange={chooseLang}
           options={[
             { key: 'en', label: 'English', icon: 'language' },
             { key: 'fr', label: 'Français' },
@@ -196,6 +241,27 @@ export function ProfileView({
           />
         </Group>
 
+        <Group title={tr.profile.alerts}>
+          {citizen ? (
+            <ToggleRow
+              icon="bell"
+              label={tr.profile.alertCommunity}
+              hint={tr.profile.alertCommunityHint}
+              value={alerts.community}
+              onChange={(on) => setAlert('community', on)}
+            />
+          ) : (
+            <ToggleRow
+              icon="tasks"
+              label={tr.profile.alertTasks}
+              hint={tr.profile.alertTasksHint}
+              value={alerts.tasks}
+              onChange={(on) => setAlert('tasks', on)}
+            />
+          )}
+        </Group>
+        {alertError ? <Banner icon="danger" text={alertError} /> : null}
+
         <Group title={tr.profile.help}>
           {citizen ? (
             <Row icon="info" label={tr.profile.how} onPress={() => setSheet('how')} />
@@ -211,6 +277,19 @@ export function ProfileView({
           onPress={() => setSheet('out')}
           full
         />
+        {citizen ? (
+          <Button
+            label={tr.profile.deleteAccount}
+            icon="trash"
+            variant="tonal"
+            onPress={() => {
+              setDeleteError('');
+              setDeleteState('idle');
+              setSheet('delete');
+            }}
+            full
+          />
+        ) : null}
         <T v="caption" muted center>
           {tr.profile.version}
         </T>
@@ -249,6 +328,20 @@ export function ProfileView({
       </Sheet>
       <Sheet open={sheet === 'council'} onClose={() => setSheet(null)} title={tr.profile.council}>
         <T v="body">{tr.profile.councilBody}</T>
+      </Sheet>
+      <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title={tr.profile.deleteQ}>
+        <View style={{ gap: space.md }}>
+          <T v="body">{tr.profile.deleteBody}</T>
+          {deleteError ? <Banner icon="danger" text={deleteError} /> : null}
+          <Button
+            label={tr.profile.deleteConfirm}
+            icon="trash"
+            onPress={deleteAccount}
+            state={deleteState}
+            full
+          />
+          <Button label={tr.common.cancel} variant="tonal" onPress={() => setSheet(null)} full />
+        </View>
       </Sheet>
       <Sheet open={sheet === 'out'} onClose={() => setSheet(null)} title={tr.profile.signOutQ}>
         <View style={{ gap: space.md }}>
