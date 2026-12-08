@@ -69,7 +69,8 @@ test.describe('citizen', () => {
   test('thanks the crew and comments on a report', async ({ page }) => {
     await page.getByRole('tab', { name: 'Reports' }).click();
     await page.getByRole('button', { name: /^Checkpoint, along the stream/ }).click();
-    await expect(page.getByRole('heading', { name: 'Crew on site' })).toBeVisible();
+    // The heading names the crew lead (Chi Fieldlead) once a crew is on site
+    await expect(page.getByRole('heading', { name: 'Chi is on site' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Thank the crew, 1 thank' }).click();
     await expect(page.getByRole('button', { name: 'Thank the crew, 2 thanks' })).toBeVisible();
