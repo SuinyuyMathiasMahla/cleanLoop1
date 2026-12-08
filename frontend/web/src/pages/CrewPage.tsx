@@ -5,7 +5,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { Avatar, Banner, NumberTile, Page, PageHead } from '../ui/blocks';
 import { Icon, useShake } from '../ui/core';
 import { ago, Dict, useT } from '../i18n';
@@ -231,29 +231,35 @@ export function CrewPage() {
         }
       />
 
-      {error && <Banner tone="error">{error}</Banner>}
+      {error && crew.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <NumberTile label={tr.crew.members} value={total || crew.length} loading={isLoading} />
-        <NumberTile label={tr.status.active} value={activeCount} loading={isLoading} />
-        <NumberTile
-          label={tr.status.inactive}
-          value={Math.max(0, crew.length - activeCount)}
-          loading={isLoading}
-        />
-        <NumberTile
-          label={tr.crew.openTasks}
-          value={openTasks}
-          loading={isLoading}
-          strong={openTasks > 0}
-        />
-      </div>
+      {(isLoading || crew.length > 0) && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <NumberTile label={tr.crew.members} value={total || crew.length} loading={isLoading} />
+          <NumberTile label={tr.status.active} value={activeCount} loading={isLoading} />
+          <NumberTile
+            label={tr.status.inactive}
+            value={Math.max(0, crew.length - activeCount)}
+            loading={isLoading}
+          />
+          <NumberTile
+            label={tr.crew.openTasks}
+            value={openTasks}
+            loading={isLoading}
+            strong={openTasks > 0}
+          />
+        </div>
+      )}
 
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="skeleton h-56 rounded-card" />
           ))}
+        </div>
+      ) : error && crew.length === 0 ? (
+        <div className="rounded-card bg-surface">
+          <LoadError onRetry={() => void fetchCrew()} />
         </div>
       ) : crew.length === 0 ? (
         <div className="rounded-card bg-surface">

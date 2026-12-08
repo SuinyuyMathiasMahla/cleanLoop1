@@ -64,32 +64,36 @@ export default function TasksList() {
           <T v="h1" accessibilityRole="header">
             {tr.crew.tasksTitle}
           </T>
-          <T v="small" muted>
-            {tr.crew.tasksSub(mine.length, groups.todo.length + groups.in_progress.length)}
-          </T>
+          {mine.length > 0 ? (
+            <T v="small" muted>
+              {tr.crew.tasksSub(mine.length, groups.todo.length + groups.in_progress.length)}
+            </T>
+          ) : null}
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {(Object.keys(groups) as Filter[]).map((k) => (
-            <Chip
-              key={k}
-              label={tr.crew.filters[k]}
-              on={filter === k}
-              count={groups[k].length}
-              onPress={() => setFilter(k)}
-            />
-          ))}
-        </ScrollView>
+        {mine.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8 }}
+          >
+            {(Object.keys(groups) as Filter[]).map((k) => (
+              <Chip
+                key={k}
+                label={tr.crew.filters[k]}
+                on={filter === k}
+                count={groups[k].length}
+                onPress={() => setFilter(k)}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
         {!loaded && loading ? (
           [0, 1, 2].map((i) => <Skeleton key={i} height={130} r={24} />)
         ) : visible.length === 0 ? (
           <Empty
             icon={error ? 'offline' : 'tasks'}
-            title={error ? tr.crew.loadFailed : tr.crew.noTasks}
-            body={error || tr.crew.noTasksBody}
+            title={error ? tr.crew.loadFailed : mine.length ? tr.crew.noTasks : tr.crew.freshTitle}
+            body={error || (mine.length ? tr.crew.noTasksBody : tr.crew.freshSub)}
             action={error ? tr.common.retry : undefined}
             onAction={load}
           />

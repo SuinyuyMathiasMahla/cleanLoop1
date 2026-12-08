@@ -5,7 +5,9 @@
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const hoursAhead = (h) => new Date(Date.now() + h * 3600_000).toISOString();
 
-export function createSeed() {
+// `empty: true` keeps the accounts but no reports, tasks or alerts, to see every screen
+// as a brand-new council and brand-new users would.
+export function createSeed({ empty = false } = {}) {
   const users = [
     {
       userId: 'u-citizen-1',
@@ -291,5 +293,6 @@ export function createSeed() {
     ),
   ];
 
+  if (empty) return { users, reports: [], tasks: [], notifications: [], uploads: new Map() };
   return { users, reports, tasks, notifications, uploads: new Map() };
 }

@@ -182,7 +182,9 @@ export const fr: Dict = {
     reports: (n: number) => plural(n, 'signalement,', 'signalements,'),
     cleaned: (n: number) => `${n} ${n <= 1 ? 'nettoyé' : 'nettoyés'}`,
     onTheirWay: (n: number) => `Encore ${n} en cours. Merci de garder Buea propre.`,
-    none: 'Votre premier signalement apparaîtra ici.',
+    newHere: 'Nouveau sur CleanLoop',
+    freshHeadline: ['Votre impact', 'commence ici'] as [string, string],
+    none: 'Signalez une fois et cette carte compte chaque signalement envoyé et chaque rue nettoyée.',
     you: 'Vous',
     name: 'Nom',
     phone: 'Téléphone',
@@ -212,6 +214,7 @@ export const fr: Dict = {
     version: 'CleanLoop pour Buea',
     nameNeeded: 'Entrez votre nom',
     phoneBad: 'Entrez un numéro avec l’indicatif, par exemple +237 6XX XXX XXX',
+    crewFreshHeadline: ['Votre bilan', 'commence avec une tâche'] as [string, string],
     tasksDone: (n: number) => plural(n, 'tâche faite,', 'tâches faites,'),
     onTime: (n: string) => `${n} à l’heure`,
   },
@@ -281,6 +284,15 @@ export const fr: Dict = {
   },
   crew: {
     waiting: (n: number) => (n === 1 ? 'Une tâche vous attend.' : `${n} tâches vous attendent.`),
+    freshTitle: 'Aucune tâche pour l’instant',
+    freshSub:
+      'Quand la commune vous confie une tâche, elle apparaît ici et vous recevez une alerte.',
+    recordFresh: 'Votre mois commence avec votre première tâche',
+    recordFreshBody:
+      'Chaque tâche terminée ce mois-ci apparaît ici, avec ses photos et ses horaires.',
+    profileFresh: 'Vos tâches terminées et votre ponctualité apparaîtront ici.',
+    noReportsCity:
+      'Aucun signalement à Buea pour l’instant. Ils apparaissent ici dès que des citoyens en envoient.',
     caughtUp: 'Tout est à jour.',
     waitingSub: 'Ouvrez une tâche, nettoyez le lieu et ajoutez des photos pour finir.',
     caughtUpSub: 'Le nouveau travail apparaît ici et dans vos alertes.',

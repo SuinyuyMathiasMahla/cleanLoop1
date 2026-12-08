@@ -77,9 +77,11 @@ export default function ReportsScreen() {
             <T v="h1" accessibilityRole="header">
               {tr.reports.title}
             </T>
-            <T v="small" muted>
-              {tr.reports.count(source.length)}
-            </T>
+            {source.length > 0 ? (
+              <T v="small" muted>
+                {tr.reports.count(source.length)}
+              </T>
+            ) : null}
           </View>
           <View
             style={[styles.views, { backgroundColor: c.surface }]}

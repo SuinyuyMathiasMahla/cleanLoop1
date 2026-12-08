@@ -1,5 +1,7 @@
 import React from 'react';
 import { Icon, IconName } from '../../ui/core';
+import { Button } from './Button';
+import { useT } from '../../i18n';
 
 interface Props {
   title: string;
@@ -21,5 +23,22 @@ export function EmptyState({ title, description, icon = 'box', action }: Props) 
       )}
       {action && <div className="mt-6">{action}</div>}
     </div>
+  );
+}
+
+/** When the list could not load: say so and offer a retry, never "nothing here yet". */
+export function LoadError({ onRetry }: { onRetry: () => void }) {
+  const tr = useT();
+  return (
+    <EmptyState
+      icon="offline"
+      title={tr.common.loadFailed}
+      description={tr.common.error}
+      action={
+        <Button variant="tonal" icon="refresh" onClick={onRetry}>
+          {tr.common.retry}
+        </Button>
+      }
+    />
   );
 }

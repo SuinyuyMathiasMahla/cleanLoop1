@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { notificationsApi } from '../services/api';
 import { Button, ButtonState } from '../components/common/Button';
 import { Input, Textarea } from '../components/common/Input';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Banner, Card, CardHead, Page, PageHead, Segmented } from '../ui/blocks';
 import { Icon, useShake } from '../ui/core';
@@ -35,16 +35,18 @@ export function NotificationsPage() {
   const [sentTo, setSentTo] = useState<number | null>(null);
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const { shakeClass, onAnimationEnd, shake } = useShake();
 
   const load = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await notificationsApi.list();
       // The API has returned this list under several keys over time.
       setItems(res.data?.data ?? res.data?.notifications ?? res.data?.items ?? []);
     } catch {
-      setItems([]);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -204,6 +206,8 @@ export function NotificationsPage() {
           />
           {loading ? (
             <TableSkeleton rows={5} cols={3} />
+          ) : loadFailed && items.length === 0 ? (
+            <LoadError onRetry={() => void load()} />
           ) : items.length === 0 ? (
             <EmptyState
               icon="megaphone"

@@ -8,7 +8,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select, Textarea } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Avatar, Banner, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId, useShake } from '../ui/core';
@@ -280,23 +280,28 @@ export function TasksPage() {
         }
       />
 
-      {error && <Banner tone="error">{error}</Banner>}
+      {error && tasks.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {summary.map((s) => (
-          <NumberTile
-            key={s.label}
-            label={s.label}
-            value={s.value}
-            loading={isLoading}
-            strong={s.strong && s.value > 0}
-          />
-        ))}
-      </div>
+      {/* No tiles of zeros on a fresh council: the empty state below says what to do. */}
+      {(isLoading || tasks.length > 0) && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {summary.map((s) => (
+            <NumberTile
+              key={s.label}
+              label={s.label}
+              value={s.value}
+              loading={isLoading}
+              strong={s.strong && s.value > 0}
+            />
+          ))}
+        </div>
+      )}
 
       <Card flush className="overflow-hidden">
         {isLoading ? (
           <TableSkeleton rows={6} cols={6} />
+        ) : error && tasks.length === 0 ? (
+          <LoadError onRetry={() => void fetchTasks()} />
         ) : tasks.length === 0 ? (
           <EmptyState
             icon="tasks"

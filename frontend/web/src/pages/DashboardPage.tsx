@@ -70,7 +70,7 @@ export function DashboardPage() {
     navigate('/reports');
   };
 
-  const fresh = !isLoading && reports.length === 0;
+  const fresh = !isLoading && !error && reports.length === 0;
 
   return (
     <Page>
@@ -80,11 +80,13 @@ export function DashboardPage() {
         sub={
           isLoading
             ? tr.common.loading
-            : fresh
-              ? tr.board.subFresh
-              : waiting
-                ? tr.board.subWaiting(waiting)
-                : tr.board.subClear
+            : error && reports.length === 0
+              ? tr.common.loadFailed
+              : fresh
+                ? tr.board.subFresh
+                : waiting
+                  ? tr.board.subWaiting(waiting)
+                  : tr.board.subClear
         }
         actions={
           <>
@@ -149,43 +151,60 @@ export function DashboardPage() {
       )}
 
       {/* Hero: the one number that matters, then the four steps. */}
-      <section className="overflow-hidden rounded-hero bg-hero p-6 text-hero-on sm:p-8">
-        <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-end">
-          <div>
-            <p className="text-sm font-semibold text-white/75">
-              {ward ? tr.board.cleanedIn(ward) : tr.board.cleanedAll}
-            </p>
-            {isLoading ? (
-              <div className="mt-3 h-16 w-40 animate-pulse rounded-field bg-white/15" />
+      {!(error && reports.length === 0) && (
+        <section className="overflow-hidden rounded-hero bg-hero p-6 text-hero-on sm:p-8">
+          <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-end">
+            {fresh ? (
+              // A fresh council: how a report will travel, instead of a row of zeros.
+              <div>
+                <p className="text-sm font-semibold text-white/75">{tr.board.heroFreshOver}</p>
+                <p className="mt-2 text-[40px] font-extrabold leading-[1.02] tracking-display sm:text-[48px]">
+                  {tr.board.heroFreshTitle}
+                </p>
+                <p className="mt-3 text-base text-white/80">{tr.board.heroFresh}</p>
+              </div>
             ) : (
-              <p className="mt-2 text-[64px] font-extrabold leading-none tracking-display tabular-nums sm:text-[80px]">
-                {fresh ? '0' : `${cleanedPct}%`}
-              </p>
+              <div>
+                <p className="text-sm font-semibold text-white/75">
+                  {ward ? tr.board.cleanedIn(ward) : tr.board.cleanedAll}
+                </p>
+                {isLoading ? (
+                  <div className="mt-3 h-16 w-40 animate-pulse rounded-field bg-white/15" />
+                ) : (
+                  <p className="mt-2 text-[64px] font-extrabold leading-none tracking-display tabular-nums sm:text-[80px]">
+                    {`${cleanedPct}%`}
+                  </p>
+                )}
+                <p className="mt-3 text-base text-white/80">{tr.board.heroOf(cleaned, total)}</p>
+                <Bar value={cleanedPct} tone="light" className="mt-5 max-w-sm" />
+              </div>
             )}
-            <p className="mt-3 text-base text-white/80">
-              {fresh ? tr.board.heroFresh : tr.board.heroOf(cleaned, total)}
-            </p>
-            <Bar value={cleanedPct} tone="light" className="mt-5 max-w-sm" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {COLUMNS.map((s, i) => (
+                <Tip key={s} label={tr.board.stepTip[s]} className="block">
+                  <a
+                    href={`#col-${s}`}
+                    className="press block w-full rounded-card bg-white/10 p-4 text-left hover:bg-white/15"
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/70">
+                      {i + 1}. {tr.status[s]}
+                    </p>
+                    {fresh ? (
+                      <p className="mt-2 text-sm leading-snug text-white/85">
+                        {tr.board.stepTip[s]}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[32px] font-extrabold leading-none tabular-nums">
+                        {isLoading ? '–' : byStatus(s).length}
+                      </p>
+                    )}
+                  </a>
+                </Tip>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {COLUMNS.map((s, i) => (
-              <Tip key={s} label={tr.board.stepTip[s]} className="block">
-                <a
-                  href={`#col-${s}`}
-                  className="press block w-full rounded-card bg-white/10 p-4 text-left hover:bg-white/15"
-                >
-                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/70">
-                    {i + 1}. {tr.status[s]}
-                  </p>
-                  <p className="mt-2 text-[32px] font-extrabold leading-none tabular-nums">
-                    {isLoading ? '–' : byStatus(s).length}
-                  </p>
-                </a>
-              </Tip>
-            ))}
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {fresh ? (
         <Card>
@@ -304,7 +323,14 @@ export function DashboardPage() {
             ) : (
               <>
                 <ReportMap reports={shown} onViewReport={open} />
-                <MapLegend />
+                {shown.some((r) => r.lat && r.lng) ? (
+                  <MapLegend />
+                ) : (
+                  <div className="absolute inset-x-3 bottom-3 z-[402] flex items-center gap-3 rounded-field bg-white/95 px-4 py-3 text-sm font-semibold text-black shadow-float">
+                    <Icon name="pin" size={20} />
+                    {tr.board.mapEmpty}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -333,6 +359,12 @@ export function DashboardPage() {
               icon="group"
               title={tr.board.crewEmpty}
               description={tr.board.crewEmptyBody}
+            />
+          ) : crew.every((m) => m.completed === 0) ? (
+            <EmptyState
+              icon="medal"
+              title={tr.board.crewQuiet}
+              description={tr.board.crewQuietBody(crew.length)}
             />
           ) : (
             <ul className="space-y-1 p-3">

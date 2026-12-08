@@ -28,6 +28,7 @@ export const fr: Dict = {
     show: 'Afficher le mot de passe',
     hide: 'Masquer le mot de passe',
     community: 'Membre de la communauté',
+    loadFailed: 'Le chargement a échoué',
     error: 'Un problème est survenu. Vérifiez votre connexion et réessayez.',
     actions: 'Actions',
     seeAll: 'Tout voir',
@@ -125,7 +126,10 @@ export const fr: Dict = {
     cleanedIn: (w: string) => `Signalements nettoyés à ${w}`,
     heroOf: (done: number, total: number) =>
       `${done} sur ${n(total, 'signalement', 'signalements')} sont propres.`,
-    heroFresh: 'Votre premier signalement nettoyé apparaîtra ici.',
+    heroFreshOver: 'Le parcours d’un signalement',
+    heroFreshTitle: 'Prêt pour le premier signalement',
+    heroFresh:
+      'Chaque signalement passe par quatre étapes, de la photo d’un citoyen à une rue propre.',
     stepTip: {
       pending: 'Envoyé par un citoyen, pas encore d’équipe',
       assigned: 'Une équipe a la tâche',
@@ -149,6 +153,10 @@ export const fr: Dict = {
     crewSub: (month: string) => `Tâches terminées en ${month}`,
     crewEmpty: 'Aucune équipe',
     crewEmptyBody: 'Les tâches terminées de chaque membre apparaissent ici.',
+    mapEmpty: 'Les repères apparaissent ici à l’arrivée des signalements.',
+    crewQuiet: 'Aucune tâche terminée ce mois-ci',
+    crewQuietBody: (c: number) =>
+      `${n(c, 'membre est prêt', 'membres sont prêts')}. Leurs tâches terminées apparaissent ici.`,
     done: 'terminées',
     noTasks: 'Aucune tâche terminée ce mois-ci',
     onTime: (r: number) => `${r} % à l’heure`,
@@ -359,6 +367,8 @@ export const fr: Dict = {
     rateTip: 'Part des tâches terminées avant leur échéance',
     noneYet: 'Aucune tâche terminée',
     ranked: 'Classés par tâches terminées',
+    quietTitle: (month: string) => `Rien de terminé en ${month}`,
+    quietBody: 'Les tâches terminées ce mois-ci apparaissent ici, classées par membre.',
     emptyTitle: 'Aucune équipe',
     emptyBody: 'Ajoutez des membres et leur travail terminé apparaîtra ici chaque mois.',
     colMember: 'Membre',

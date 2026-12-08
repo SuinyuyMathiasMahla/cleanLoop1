@@ -29,8 +29,12 @@ export default function CrewProfile() {
       role="crew"
       since={tr.profile.crewSince}
       impact={{
-        headline: [tr.profile.tasksDone(done), rate === null ? '' : tr.profile.onTime(`${rate}%`)],
-        sub: mine.length ? tr.crew.tasksSub(mine.length, mine.length - done) : tr.crew.noTasksBody,
+        // No "0 tasks done" for a new crew member: the record starts with the first task.
+        headline:
+          done === 0
+            ? tr.profile.crewFreshHeadline
+            : [tr.profile.tasksDone(done), rate === null ? '' : tr.profile.onTime(`${rate}%`)],
+        sub: mine.length ? tr.crew.tasksSub(mine.length, mine.length - done) : tr.crew.profileFresh,
       }}
     />
   );

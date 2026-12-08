@@ -149,11 +149,13 @@ export default function CrewRecord() {
             {now.toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' })}
           </T>
         </View>
-        <View style={{ flexDirection: 'row', gap: space.md }}>
-          <NumberTile tone="hero" value={completed.length} label={tr.crew.completed} />
-          <NumberTile value={assigned.length} label={tr.crew.assigned} />
-          <NumberTile value={rate === null ? '–' : `${rate}%`} label={tr.crew.onTime} />
-        </View>
+        {completed.length > 0 || assigned.length > 0 ? (
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <NumberTile tone="hero" value={completed.length} label={tr.crew.completed} />
+            <NumberTile value={assigned.length} label={tr.crew.assigned} />
+            <NumberTile value={rate === null ? '–' : `${rate}%`} label={tr.crew.onTime} />
+          </View>
+        ) : null}
         {!loaded && loading ? (
           <Skeleton height={160} r={24} />
         ) : error ? (
@@ -165,7 +167,11 @@ export default function CrewRecord() {
             onAction={load}
           />
         ) : completed.length === 0 ? (
-          <Empty title={tr.crew.recordEmpty} />
+          <Empty
+            icon="medal"
+            title={assigned.length ? tr.crew.recordEmpty : tr.crew.recordFresh}
+            body={assigned.length ? undefined : tr.crew.recordFreshBody}
+          />
         ) : (
           completed.map((task) => {
             const crew = participantsOf(task, directory, me);

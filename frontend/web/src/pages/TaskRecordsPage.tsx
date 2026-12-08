@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { crewApi, reportsApi, tasksApi } from '../services/api';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
-import { Avatar, Banner, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId } from '../ui/core';
 import { fmtDateTime, typeLabel, useT } from '../i18n';
 
@@ -147,54 +147,47 @@ export function TaskRecordsPage() {
         }
       />
 
-      {error && (
-        <Banner
-          tone="error"
-          action={
-            <Button variant="tonal" size="sm" onClick={() => void load()}>
-              {tr.common.retry}
-            </Button>
-          }
-        >
-          {error}
-        </Banner>
+      {(loading || tasks.length > 0) && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <NumberTile label={tr.records.tasks} value={tasks.length} loading={loading} />
+          <NumberTile label={tr.records.linked} value={linkedCount} loading={loading} />
+          <NumberTile label={tr.records.completed} value={completed} loading={loading} strong />
+        </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <NumberTile label={tr.records.tasks} value={tasks.length} loading={loading} />
-        <NumberTile label={tr.records.linked} value={linkedCount} loading={loading} />
-        <NumberTile label={tr.records.completed} value={completed} loading={loading} strong />
-      </div>
-
       <Card flush className="overflow-hidden">
-        <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold tracking-head">{tr.records.activity}</h2>
-            <p className="text-sm text-muted">{tr.records.shown(rows.length)}</p>
+        {(loading || tasks.length > 0) && (
+          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold tracking-head">{tr.records.activity}</h2>
+              <p className="text-sm text-muted">{tr.records.shown(rows.length)}</p>
+            </div>
+            <div className="grid gap-3 sm:w-[520px] sm:grid-cols-[3fr_2fr]">
+              <Input
+                label={tr.records.search}
+                icon="search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <Select
+                label={tr.records.status}
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                placeholder={tr.common.all}
+                options={STATUSES.map((s) => ({
+                  value: s,
+                  label: (tr.status as Record<string, string>)[s],
+                }))}
+              />
+            </div>
           </div>
-          <div className="grid gap-3 sm:w-[520px] sm:grid-cols-[3fr_2fr]">
-            <Input
-              label={tr.records.search}
-              icon="search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <Select
-              label={tr.records.status}
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              placeholder={tr.common.all}
-              options={STATUSES.map((s) => ({
-                value: s,
-                label: (tr.status as Record<string, string>)[s],
-              }))}
-            />
-          </div>
-        </div>
+        )}
 
         {loading ? (
           <TableSkeleton rows={6} cols={6} />
+        ) : error ? (
+          <LoadError onRetry={() => void load()} />
         ) : rows.length === 0 ? (
           <EmptyState
             icon="document"

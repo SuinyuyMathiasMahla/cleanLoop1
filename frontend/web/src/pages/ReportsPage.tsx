@@ -4,7 +4,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
@@ -26,6 +26,7 @@ export function ReportsPage() {
     reports,
     total,
     isLoading,
+    error: loadError,
     filters,
     fetchReports,
     updateStatus,
@@ -145,73 +146,80 @@ export function ReportsPage() {
         }
       />
 
-      <div
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
-        role="group"
-        aria-label={tr.reports.byStatus}
-      >
-        <Chip
-          label={tr.common.all}
-          on={!filters.status}
-          onClick={() => setFilters({ status: undefined, page: 1 })}
-        />
-        {STATUSES.map((s) => (
-          <Chip
-            key={s}
-            label={tr.status[s]}
-            on={filters.status === s}
-            onClick={() => setFilters({ status: s, page: 1 })}
-          />
-        ))}
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-start">
-        <Input
-          label={tr.reports.search}
-          icon="search"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="col-span-2 lg:col-span-1"
-        />
-        <Select
-          label={tr.reports.type}
-          value={filters.type || ''}
-          onChange={(e) => setFilters({ type: e.target.value || undefined, page: 1 })}
-          placeholder={tr.reports.allTypes}
-          options={TYPES.map((t) => ({ value: t, label: typeLabel(tr, t) }))}
-          className="col-span-2 lg:col-span-1"
-        />
-        <Input
-          label={tr.reports.from}
-          type="date"
-          value={filters.dateFrom || ''}
-          onChange={(e) => setFilters({ dateFrom: e.target.value || undefined, page: 1 })}
-        />
-        <Input
-          label={tr.reports.to}
-          type="date"
-          value={filters.dateTo || ''}
-          onChange={(e) => setFilters({ dateTo: e.target.value || undefined, page: 1 })}
-        />
-        {filtered && (
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="close"
-            onClick={clear}
-            className="col-span-2 h-14 lg:col-span-1"
+      {/* Filters only once there is something to filter. */}
+      {(isLoading || reports.length > 0 || filtered) && (
+        <>
+          <div
+            className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+            role="group"
+            aria-label={tr.reports.byStatus}
           >
-            {tr.common.clear}
-          </Button>
-        )}
-      </div>
+            <Chip
+              label={tr.common.all}
+              on={!filters.status}
+              onClick={() => setFilters({ status: undefined, page: 1 })}
+            />
+            {STATUSES.map((s) => (
+              <Chip
+                key={s}
+                label={tr.status[s]}
+                on={filters.status === s}
+                onClick={() => setFilters({ status: s, page: 1 })}
+              />
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-start">
+            <Input
+              label={tr.reports.search}
+              icon="search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="col-span-2 lg:col-span-1"
+            />
+            <Select
+              label={tr.reports.type}
+              value={filters.type || ''}
+              onChange={(e) => setFilters({ type: e.target.value || undefined, page: 1 })}
+              placeholder={tr.reports.allTypes}
+              options={TYPES.map((t) => ({ value: t, label: typeLabel(tr, t) }))}
+              className="col-span-2 lg:col-span-1"
+            />
+            <Input
+              label={tr.reports.from}
+              type="date"
+              value={filters.dateFrom || ''}
+              onChange={(e) => setFilters({ dateFrom: e.target.value || undefined, page: 1 })}
+            />
+            <Input
+              label={tr.reports.to}
+              type="date"
+              value={filters.dateTo || ''}
+              onChange={(e) => setFilters({ dateTo: e.target.value || undefined, page: 1 })}
+            />
+            {filtered && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="close"
+                onClick={clear}
+                className="col-span-2 h-14 lg:col-span-1"
+              >
+                {tr.common.clear}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
 
       {error && <Banner tone="error">{error}</Banner>}
 
       <Card flush className="overflow-hidden">
         {isLoading ? (
           <TableSkeleton rows={8} cols={5} />
+        ) : loadError && reports.length === 0 ? (
+          <LoadError onRetry={() => void fetchReports()} />
         ) : reports.length === 0 ? (
           filtered ? (
             <EmptyState
