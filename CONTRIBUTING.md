@@ -124,8 +124,29 @@ No spaces, capitals or underscores in file names except where a tool requires th
 
 ## 4. Git workflow
 
-- `main` is always deployable. Nobody pushes to it directly; changes arrive by pull request.
-- One short-lived branch per Jira story: `feat/CL-12-duplicate-check`, `fix/CL-31-sms-language`.
+Three long-lived branches, each promoted into the next by pull request:
+
+| Branch        | Holds                                | Changes arrive from            |
+| ------------- | ------------------------------------ | ------------------------------ |
+| `development` | integrated work for the next release | feature and fix branches       |
+| `testing`     | the release candidate being tested   | `development`, by promotion PR |
+| `main`        | the released, deployable code        | `testing`, by promotion PR     |
+
+- Nobody pushes to the three branches directly; changes arrive by pull request.
+- One short-lived branch per Jira story, cut from `development` and merged back into it:
+  `feat/CL-12-duplicate-check`, `fix/CL-31-sms-language`.
+- A fix found in `testing` goes into `development` first and is promoted again.
+
+Three GitHub Actions pipelines guard the branches:
+
+| Pipeline                                    | Checks                                                                                         | Runs on                                                                                |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Dependencies and build (`dependencies.yml`) | Frozen install of every project, installed-package check, audit, lint, typecheck, synth, build | Every pull request; pushes to all three branches                                       |
+| Smoke and sanity (`smoke-sanity.yml`)       | The apps and the preview API start and answer; core flows and unit tests pass                  | Pull requests into all three branches; pushes to `development` and `testing`           |
+| Regression, Playwright (`regression.yml`)   | The full browser suite on the admin portal and the mobile web app, on preview data             | Pull requests into `testing` and `main`; pushes to `testing`; nightly on `development` |
+
+A promotion PR merges only when every pipeline that runs on it is green.
+
 - Commit messages: `type(scope): what changed`, lowercase, present tense, no trailing period, Jira key at
   the end. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, `chore`, `ci`, `infra`.
   Example: `feat(reports): link duplicate reports within 50 m and 72 h (CL-12)`.
