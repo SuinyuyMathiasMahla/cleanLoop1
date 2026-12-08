@@ -1,0 +1,130 @@
+name: Smoke and sanity
+
+# Pipeline 2 of 3. Smoke: does each part start at all (preview stand-in and its routes,
+# admin portal build, mobile web export). Sanity: do the core report rules hold end to
+# end against the stand-in, plus the backend unit tests. Everything runs on fictional
+# sample data in memory; nothing here touches AWS.
+
+on:
+  pull_request:
+    branches: [development, testing, main]
+  push:
+    branches: [development, testing]
+  workflow_dispatch:
+
+concurrency:
+  group: smoke-sanity-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-api:
+    name: Smoke - preview stand-in and API routes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: node --test --test-reporter=spec tests/smoke/api.test.mjs
+        timeout-minutes: 2
+
+  smoke-web:
+    name: Smoke - admin portal build is served
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend/web
+      # Built with preview settings so no real API or user pool address is baked in
+      - run: pnpm build
+        working-directory: frontend/web
+        env:
+          VITE_PREVIEW: 'true'
+          VITE_API_URL: http://127.0.0.1:4010
+          VITE_COGNITO_ENDPOINT: http://127.0.0.1:4010/cognito/
+          VITE_COGNITO_REGION: preview
+          VITE_COGNITO_CLIENT_ID: preview
+      - run: node --test --test-reporter=spec tests/smoke/web.test.mjs
+        timeout-minutes: 2
+
+  smoke-mobile:
+    name: Smoke - mobile web export loads
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/mobile/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend/mobile
+      - run: pnpm exec expo export --platform web
+        working-directory: frontend/mobile
+        env:
+          CI: '1'
+          EXPO_PUBLIC_PREVIEW: 'true'
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:4010
+          EXPO_PUBLIC_COGNITO_ENDPOINT: http://127.0.0.1:4010/cognito/
+          EXPO_PUBLIC_COGNITO_REGION: preview
+          EXPO_PUBLIC_COGNITO_CLIENT_ID: preview
+          EXPO_PUBLIC_COGNITO_DOMAIN: preview
+      - run: node --test --test-reporter=spec tests/smoke/mobile.test.mjs
+        timeout-minutes: 2
+
+  sanity:
+    name: Sanity - core report rules end to end
+    needs: smoke-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:sanity
+
+  backend-unit:
+    name: Sanity - backend unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: backend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
