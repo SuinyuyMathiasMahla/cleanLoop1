@@ -133,8 +133,15 @@ Three long-lived branches, each promoted into the next by pull request:
 | `main`        | the released, deployable code        | `testing`, by promotion PR     |
 
 - Nobody pushes to the three branches directly; changes arrive by pull request.
-- One short-lived branch per Jira story, cut from `development` and merged back into it:
-  `feat/CL-12-duplicate-check`, `fix/CL-31-sms-language`.
+- Work is tracked in GitHub Issues (Jira was retired on 2026-12-08; see
+  [docs/jira-migration.md](docs/jira-migration.md)). Every story, task and bug is an issue
+  with a type label (`story`, `task`, `bug`), area labels and a release milestone. Epics
+  are issues labelled `epic` that list their stories and tasks.
+- One short-lived branch per issue, cut from `development` and merged back into it, with
+  the issue number in the name: `feat/38-report-photos`, `fix/63-ward-names`.
+- The pull request says `Closes #38`. Pull requests merge into `development`, not the
+  default branch, so GitHub does not close the issue by itself: close it when the pull
+  request merges.
 - A fix found in `testing` goes into `development` first and is promoted again.
 
 Three GitHub Actions pipelines guard the branches:
@@ -147,9 +154,9 @@ Three GitHub Actions pipelines guard the branches:
 
 A promotion PR merges only when every pipeline that runs on it is green.
 
-- Commit messages: `type(scope): what changed`, lowercase, present tense, no trailing period, Jira key at
-  the end. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, `chore`, `ci`, `infra`.
-  Example: `feat(reports): link duplicate reports within 50 m and 72 h (CL-12)`.
+- Commit messages: `type(scope): what changed`, lowercase, present tense, no trailing period, issue
+  number at the end. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, `chore`, `ci`, `infra`.
+  Example: `feat(reports): link duplicate reports within 50 m and 72 h (#43)`.
 - One logical change per commit; the pull request title matches its main commit.
 - Every pull request is reviewed by one other team member and has green CI before merge.
 - Never commit build output (`dist/`), `cdk-outputs.json`, `.env` files or credentials.
@@ -171,6 +178,6 @@ the logic changes.
 
 ## 6. Definition of Done
 
-A story is done when its pull request is merged with green CI, its acceptance criteria are shown working
+A story is done when its pull request is merged with green CI, its issue is closed, its acceptance criteria are shown working
 in dev, every new text exists in French and English, and any API, diagram or decision it changed is
 updated in `docs/`.

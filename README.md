@@ -22,7 +22,8 @@ holds the shared lint and format tooling.
 ## Status
 
 Release 1 (the core reporting loop) is being built in two-week Scrum sprints and
-tracked in Jira (project key `CL`). The requirements live in the Agile SRS. Requirement
+tracked in [GitHub Issues](https://github.com/SuinyuyMathiasMahla/cleanLoop1/issues), with
+one milestone per release. The requirements live in the Agile SRS. Requirement
 documents and slide decks are kept in the team's private document space, not in this
 public repository. Release 2 adds the AI Intelligence Module
 for image analysis; later releases add insight dashboards and an assistant.
@@ -162,8 +163,8 @@ and `pnpm typecheck` inside each project (`backend` also has `pnpm synth`).
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first pull request. In short: one
-branch per Jira story (`feat/CL-12-duplicate-check`) cut from `development`, commits
-written as `type(scope): what changed (CL-12)`, and every change goes through
+branch per GitHub issue (`feat/38-report-photos`) cut from `development`, commits
+written as `type(scope): what changed (#38)`, and every change goes through
 `development`, then `testing`, then `main`, by reviewed pull requests.
 
 ## Team
