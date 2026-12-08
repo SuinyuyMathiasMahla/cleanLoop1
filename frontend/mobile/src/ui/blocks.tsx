@@ -16,7 +16,7 @@ import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
 import { RingMark } from './Logo';
 import { useTheme } from '@/theme/theme';
-import { brand, maxContentWidth, radius, space } from '@/theme/tokens';
+import { brand, maxContentWidth, motion, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 
 // ---------- Card ----------
@@ -420,6 +420,72 @@ export function Row({
   );
 }
 
+/** A list row with an on/off switch; the whole row toggles it. */
+export function ToggleRow({
+  icon,
+  label,
+  hint,
+  value,
+  onChange,
+  disabled,
+}: {
+  icon?: IconName;
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  const c = useTheme();
+  const reduce = useReducedMotion();
+  const knob = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduce) knob.setValue(value ? 1 : 0);
+    else
+      Animated.spring(knob, {
+        toValue: value ? 1 : 0,
+        useNativeDriver: true,
+        ...motion.spring,
+      }).start();
+  }, [value, reduce, knob]);
+  return (
+    <Press
+      onPress={() => !disabled && onChange(!value)}
+      style={[styles.row, disabled && { opacity: 0.5 }]}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled }}
+      // The web build reads ARIA, not accessibilityState, for a switch's state
+      aria-checked={value}
+      accessibilityLabel={hint ? `${label}, ${hint}` : label}
+    >
+      {icon ? <Icon name={icon} size={22} color={c.muted} /> : null}
+      <View style={{ flex: 1 }}>
+        <T v="label" numberOfLines={2}>
+          {label}
+        </T>
+        {hint ? (
+          <T v="small" muted numberOfLines={3}>
+            {hint}
+          </T>
+        ) : null}
+      </View>
+      <View style={[styles.track, { backgroundColor: value ? c.primary : c.line }]}>
+        <Animated.View
+          style={[
+            styles.knob,
+            {
+              backgroundColor: value ? c.onPrimary : c.bg,
+              transform: [
+                { translateX: knob.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) },
+              ],
+            },
+          ]}
+        />
+      </View>
+    </Press>
+  );
+}
+
 // ---------- Segmented switch and filter chips ----------
 
 export function Segmented<K extends string>({
@@ -586,6 +652,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   seg2: { flexDirection: 'row', padding: 4, borderRadius: radius.pill, gap: 4 },
+  track: { width: 52, height: 32, borderRadius: 16, padding: 4, justifyContent: 'center' },
+  knob: { width: 24, height: 24, borderRadius: 12 },
   segBtn: {
     flex: 1,
     height: 44,

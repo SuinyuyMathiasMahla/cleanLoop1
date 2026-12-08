@@ -63,6 +63,8 @@ export const fr: Dict = {
     step: (n: number) => `Étape ${n} sur 4`,
     next: 'Ensuite :',
     done: 'Les quatre étapes sont faites',
+    crewComing: (name: string) => `${name} arrive`,
+    crewHere: (name: string) => `${name} est sur place`,
   },
   types: {
     overflow: 'Poubelle pleine',
@@ -159,6 +161,11 @@ export const fr: Dict = {
     sent: 'Envoyé',
     lastUpdate: 'Dernière mise à jour',
     cleaned: 'Nettoyé',
+    crewAssigned: 'Équipe désignée',
+    onSite: 'Équipe sur place',
+    notYet: 'Pas encore',
+    noTime: 'Heure non enregistrée',
+    code: 'Code de suivi',
   },
   alerts: {
     title: 'Vos alertes',
@@ -211,6 +218,16 @@ export const fr: Dict = {
     adminMade:
       'Votre compte a été créé par la mairie. Demandez à votre responsable de le modifier.',
     signOutQ: 'Se déconnecter de CleanLoop ?',
+    alertCommunity: 'Signalements et nettoyages en ville',
+    alertCommunityHint: 'Nouveaux signalements et nettoyages terminés à Buea',
+    alertTasks: 'Messages de tâches sur ce téléphone',
+    alertTasksHint: 'Désactivés, les nouvelles tâches restent dans Alertes',
+    alertFailed: 'Choix non enregistré. Vérifiez votre connexion et réessayez.',
+    deleteAccount: 'Supprimer le compte',
+    deleteQ: 'Supprimer votre compte ?',
+    deleteBody:
+      'Votre connexion, votre profil et vos alertes sont supprimés. Vos signalements restent, sans votre nom, pour que la mairie puisse les nettoyer. Cette action est définitive.',
+    deleteConfirm: 'Supprimer mon compte',
     version: 'CleanLoop pour Buea',
     nameNeeded: 'Entrez votre nom',
     phoneBad: 'Entrez un numéro avec l’indicatif, par exemple +237 6XX XXX XXX',

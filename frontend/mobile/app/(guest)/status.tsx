@@ -9,11 +9,10 @@ import { Field, useShake } from '@/ui/Field';
 import { T } from '@/ui/core';
 import { space } from '@/theme/tokens';
 import { timeAgo, useT } from '@/i18n';
+import type { ReportStatusView } from '@/services/api';
+import { statusSentence, stepRows } from '@/utils/reports';
 
-interface StatusResult {
-  status: string;
-  updatedAt: string;
-}
+type StatusResult = ReportStatusView;
 
 export default function StatusScreen() {
   const tr = useT();
@@ -68,7 +67,7 @@ export default function StatusScreen() {
             onChangeText={setCode}
             error={codeErr}
             showError={tried}
-            autoCapitalize="none"
+            autoCapitalize="characters"
             autoCorrect={false}
             returnKeyType="search"
             onSubmitEditing={() => check()}
@@ -85,10 +84,27 @@ export default function StatusScreen() {
         {result ? (
           <Card style={{ gap: space.lg }}>
             <T v="h2" accessibilityLiveRegion="polite">
-              {tr.status.sentence[result.status] ?? result.status}
+              {statusSentence(tr, result.status, result.crewName)}
             </T>
             <Tracker status={result.status} />
             <T v="body">{tr.guest.message[result.status] ?? ''}</T>
+            {result.steps ? (
+              <View style={{ gap: 8 }}>
+                {stepRows(tr, result.steps, result.status).map((row) => (
+                  <View
+                    key={row.key}
+                    style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
+                  >
+                    <T v="small" muted={!row.reached}>
+                      {row.label}
+                    </T>
+                    <T v="small" muted>
+                      {row.value}
+                    </T>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <T v="small" muted>
               {tr.guest.updated(timeAgo(tr, result.updatedAt))}
             </T>

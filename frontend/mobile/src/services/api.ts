@@ -176,16 +176,38 @@ export interface ReportPayload {
   guestPhone?: string;
 }
 
+/** When the report reached each step; null for a step not reached or not known. */
+export interface ReportSteps {
+  reported: string | null;
+  assigned: string | null;
+  onSite: string | null;
+  cleaned: string | null;
+}
+
+export interface ReportStatusView {
+  reportId: string;
+  trackingCode?: string | null;
+  status: Report['status'];
+  steps?: ReportSteps;
+  crewName?: string | null;
+  updatedAt: string;
+}
+
 export interface Report {
   reportId: string;
   type: 'overflow' | 'dumping';
   address: string;
   lat: number;
   lng: number;
-  ward?: string;
+  ward?: string | null;
+  /** Six characters guests type to check a report; null for older reports. */
+  trackingCode?: string | null;
   description?: string;
   photoKey?: string;
   status: 'pending' | 'assigned' | 'in_progress' | 'resolved';
+  steps?: ReportSteps;
+  /** The crew lead's first name, once someone is on the way. */
+  crewName?: string | null;
   createdAt: string;
   updatedAt: string;
   submittedBy?: string;
@@ -226,8 +248,9 @@ export const reportsApi = {
     return api.get<{ reports: Report[] }>(`/reports?${params}`);
   },
 
-  checkStatus: (id: string) =>
-    api.get<{ status: string; updatedAt: string }>(`/reports/${id}/status`),
+  /** By report ID or tracking code. */
+  checkStatus: (idOrCode: string) =>
+    api.get<ReportStatusView>(`/reports/${encodeURIComponent(idOrCode.trim())}/status`),
 
   getPresignedUpload: (contentType = 'image/jpeg') =>
     api.get<{ url: string; key: string }>(
@@ -333,15 +356,32 @@ export const notificationsApi = {
 
 // ---------- Profile ----------
 
+/** Missing means on. community: city reports and cleanups. tasks: crew task pushes. */
+export interface AlertPrefs {
+  community: boolean;
+  tasks: boolean;
+}
+
+export interface Profile {
+  userId: string;
+  email: string;
+  name: string;
+  phone: string;
+  role: string;
+  language?: 'en' | 'fr';
+  alerts?: AlertPrefs;
+}
+
 export interface ProfileUpdatePayload {
   name?: string;
   phone?: string;
+  language?: 'en' | 'fr';
+  alerts?: Partial<AlertPrefs>;
 }
 
 export const profileApi = {
-  get: () =>
-    api.get<{ userId: string; email: string; name: string; phone: string; role: string }>(
-      '/profile',
-    ),
-  update: (payload: ProfileUpdatePayload) => api.patch('/profile', payload),
+  get: () => api.get<Profile>('/profile'),
+  update: (payload: ProfileUpdatePayload) => api.patch<Profile>('/profile', payload),
+  /** Citizens only: removes the sign-in and profile; reports stay without the name. */
+  remove: () => api.delete<{ deleted: boolean; reportsKept: number }>('/profile'),
 };

@@ -5,7 +5,7 @@
 // Run through `node frontend/preview-server/start.mjs` (see README.md in this folder).
 
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createSeed } from './seed.mjs';
 
@@ -185,14 +185,44 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+// Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
+// normalizeCode.
+const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
+const cleanWard = (w) => (typeof w === 'string' && w.trim() && !COORDS.test(w) ? w.trim() : null);
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRTUVWXYZ2346789';
+const newCode = () =>
+  Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+function normalizeCode(input) {
+  if (typeof input !== 'string') return null;
+  const code = input
+    .toUpperCase()
+    .replace(/[\s-]/g, '')
+    .replace(/^CL(?=.{6}$)/, '');
+  return new RegExp(`^[${CODE_ALPHABET}]{6}$`).test(code) ? code : null;
+}
+const ORDER = ['pending', 'assigned', 'in_progress', 'resolved'];
+function stepsOf(r, task) {
+  const reached = (s) => ORDER.indexOf(r.status) >= ORDER.indexOf(s);
+  return {
+    reported: r.createdAt ?? null,
+    assigned: reached('assigned') ? (r.assignedAt ?? task?.createdAt ?? null) : null,
+    onSite: reached('in_progress') ? (r.startedAt ?? task?.startedAt ?? null) : null,
+    cleaned: reached('resolved') ? (r.completedAt ?? task?.completedAt ?? null) : null,
+  };
+}
+const firstName = (name) => (typeof name === 'string' && name.trim().split(/\s+/)[0]) || null;
+
 function presentReport(r, viewerId) {
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
-  const { reportId, type, status, ward, address, lat, lng, description, createdAt } = r;
+  const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
     reportId,
+    trackingCode: r.trackingCode ?? null,
     type,
     status,
-    ward,
+    ward: cleanWard(r.ward),
+    steps: stepsOf(r, task),
+    crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
     address,
     lat,
     lng,
@@ -265,7 +295,12 @@ function autoAssign(report) {
     updatedAt: now(),
   };
   db.tasks.unshift(task);
-  Object.assign(report, { status: 'assigned', assignedTaskId: task.taskId, updatedAt: now() });
+  Object.assign(report, {
+    status: 'assigned',
+    assignedTaskId: task.taskId,
+    assignedAt: now(),
+    updatedAt: now(),
+  });
   notify(
     c.userId,
     'task_assigned',
@@ -297,17 +332,51 @@ const routes = [];
 const route = (method, pattern, fn) =>
   routes.push({ method, re: new RegExp(`^${pattern.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`), fn });
 
+const ALERT_KINDS = ['community', 'tasks'];
+const profileOf = (u) => ({
+  userId: u.userId,
+  email: u.email,
+  name: u.name,
+  phone: u.phone,
+  role: u.role,
+  language: u.language === 'fr' ? 'fr' : 'en',
+  alerts: Object.fromEntries(ALERT_KINDS.map((k) => [k, u.alerts?.[k] !== false])),
+});
 route('GET', '/profile', ({ caller }) => {
   if (!caller) fail(403, 'Forbidden');
-  const u = db.users.find((x) => x.userId === caller.userId);
-  return { userId: u.userId, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  return profileOf(db.users.find((x) => x.userId === caller.userId));
 });
 route('PATCH', '/profile', ({ caller, body }) => {
   if (!caller) fail(403, 'Forbidden');
   const u = db.users.find((x) => x.userId === caller.userId);
+  if (body.language !== undefined && !['en', 'fr'].includes(body.language))
+    fail(400, 'language must be one of: en, fr');
+  if (body.alerts !== undefined) {
+    const a = body.alerts;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) fail(400, 'alerts must be an object');
+    for (const [k, v] of Object.entries(a))
+      if (!ALERT_KINDS.includes(k) || typeof v !== 'boolean')
+        fail(400, `alerts takes true or false for: ${ALERT_KINDS.join(', ')}`);
+    u.alerts = { ...profileOf(u).alerts, ...a };
+  }
   if (typeof body.name === 'string') u.name = body.name.trim().slice(0, 80) || u.name;
   if (typeof body.phone === 'string') u.phone = body.phone.trim();
-  return { userId: u.userId, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  if (body.language) u.language = body.language;
+  return profileOf(u);
+});
+route('DELETE', '/profile', ({ caller }) => {
+  if (!caller) fail(403, 'Forbidden');
+  if (isAdmin(caller) || isCrew(caller)) fail(403, 'Staff accounts are removed by an admin');
+  let reportsKept = 0;
+  for (const r of db.reports) {
+    if (r.submittedBy !== caller.userId) continue;
+    delete r.submittedBy;
+    r.submittedByName = null;
+    reportsKept++;
+  }
+  db.notifications = db.notifications.filter((n) => n.userId !== caller.userId);
+  db.users = db.users.filter((u) => u.userId !== caller.userId);
+  return { deleted: true, reportsKept };
 });
 
 function createReport({ caller, body }) {
@@ -327,7 +396,9 @@ async function saveReport({ caller, body }) {
     reportId: `r-${randomUUID().slice(0, 8)}`,
     type,
     status: 'pending',
-    ...(lat != null ? { ward: `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}` } : {}),
+    trackingCode: newCode(),
+    // The real API names the ward from the coordinates with Google; here only a sent ward
+    ...(cleanWard(body.ward) ? { ward: cleanWard(body.ward) } : {}),
     address: body.address ?? `${lat},${lng}`,
     lat,
     lng,
@@ -439,8 +510,19 @@ route('POST', '/reports/{reportId}/comments', ({ caller, params, body }) => {
   return [201, { comment }];
 });
 route('GET', '/reports/{reportId}/status', ({ params }) => {
-  const r = findReport(params.reportId);
-  return { reportId: r.reportId, status: r.status, updatedAt: r.updatedAt };
+  const code = normalizeCode(decodeURIComponent(params.reportId));
+  const r = code
+    ? (db.reports.find((x) => x.trackingCode === code) ?? fail(404, 'Report not found'))
+    : findReport(params.reportId);
+  const view = presentReport(r);
+  return {
+    reportId: r.reportId,
+    trackingCode: view.trackingCode,
+    status: r.status,
+    steps: view.steps,
+    crewName: view.crewName,
+    updatedAt: r.updatedAt,
+  };
 });
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -469,7 +551,12 @@ function setReports(task, from, to) {
     if (!from.includes(r.status)) continue;
     r.status = to;
     r.updatedAt = now();
-    if (to === 'pending') r.assignedTaskId = null;
+    if (to === 'in_progress') r.startedAt = now();
+    if (to === 'pending') {
+      r.assignedTaskId = null;
+      delete r.assignedAt;
+      delete r.startedAt;
+    }
     if (to === 'resolved') r.completedAt = now();
   }
 }
@@ -496,8 +583,14 @@ route('POST', '/tasks', ({ caller, body }) => {
   };
   db.tasks.unshift(task);
   for (const r of db.reports) {
-    if (task.reportIds.includes(r.reportId))
-      Object.assign(r, { status: 'assigned', assignedTaskId: task.taskId, updatedAt: now() });
+    if (!task.reportIds.includes(r.reportId)) continue;
+    Object.assign(r, {
+      status: 'assigned',
+      assignedTaskId: task.taskId,
+      assignedAt: now(),
+      updatedAt: now(),
+    });
+    delete r.startedAt;
   }
   [...new Set([task.crewLeadId, ...task.crewIds].filter(Boolean))].forEach((id) =>
     notify(id, 'task_assigned', 'New task assigned', `You have been assigned to "${task.title}".`, {
