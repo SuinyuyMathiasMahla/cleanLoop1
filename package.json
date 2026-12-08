@@ -12,10 +12,12 @@
     "preview:mobile": "node frontend/preview-server/start.mjs mobile",
     "test:smoke": "node --test --test-reporter=spec \"tests/smoke/*.test.mjs\"",
     "test:sanity": "node --test --test-reporter=spec \"tests/sanity/*.test.mjs\"",
-    "preview:empty": "node frontend/preview-server/start.mjs --empty"
+    "preview:empty": "node frontend/preview-server/start.mjs --empty",
+    "test:regression": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
