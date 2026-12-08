@@ -1,0 +1,33 @@
+// Request shapes for /reports and /profile, checked at the edge (see shared/validation.ts).
+// Required fields and business rules stay in service.ts and rules.ts.
+import { body, coordinate, cursorParam, limitParam, query, text } from '../shared/validation';
+
+export const createReportBody = body({
+  type: text(40).optional(),
+  address: text(500).optional(),
+  ward: text(120).optional(),
+  lat: coordinate.optional(),
+  lng: coordinate.optional(),
+  latitude: coordinate.optional(),
+  longitude: coordinate.optional(),
+  description: text(2000).optional(),
+  guestName: text(120).nullable().optional(),
+  guestPhone: text(40).nullable().optional(),
+  photoKey: text(500).nullable().optional(),
+});
+
+export const listReportsQuery = query({
+  status: text(40).optional(),
+  ward: text(120).optional(),
+  limit: limitParam.optional(),
+  lastKey: cursorParam.optional(),
+});
+
+export const uploadQuery = query({
+  contentType: text(100).optional(),
+  filename: text(300).optional(),
+});
+
+export const commentBody = body({ text: text(5000).optional() });
+export const setStatusBody = body({ status: text(40).optional() });
+export const profileBody = body({ name: text(200).optional(), phone: text(40).optional() });
