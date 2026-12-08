@@ -4,14 +4,25 @@ import { forEachUserWithRole, ROLE_SPELLINGS } from './users';
 export interface NotificationRecipient {
   userId?: string;
   expoPushToken?: string;
+  /** The saved app language; French speakers get `fr` when the message has it. */
+  language?: string;
 }
 
 export interface NotificationDetails {
   type: string;
   title: string;
   body: string;
+  /** The same message in French, sent to people who chose French in the app. */
+  fr?: { title: string; body: string };
   reportId?: string;
   taskId?: string;
+}
+
+/** The title and body for one person, in their language when the message has it. */
+export function textFor(recipient: NotificationRecipient, details: NotificationDetails) {
+  return recipient.language === 'fr' && details.fr
+    ? details.fr
+    : { title: details.title, body: details.body };
 }
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -32,7 +43,8 @@ export async function notifyUsers(
         Item: {
           notificationId: crypto.randomUUID(),
           userId: recipient.userId,
-          ...details,
+          type: details.type,
+          ...textFor(recipient, details),
           reportId: details.reportId ?? null,
           taskId: details.taskId ?? null,
           read: false,
@@ -56,8 +68,7 @@ export async function notifyUsers(
 
   const messages = pushTargets.map((recipient) => ({
     to: recipient.expoPushToken,
-    title: details.title,
-    body: details.body,
+    ...textFor(recipient, details),
     sound: 'default',
     channelId: 'default',
     data: {
@@ -98,7 +109,7 @@ export async function notifyUsers(
   }
 }
 
-/** Notifies every citizen, a page at a time, through RoleIndex. */
+/** Notifies every citizen who has not turned community alerts off, a page at a time. */
 export async function notifyCitizenCommunity(
   _usersTable: string,
   notificationsTable: string,
@@ -108,7 +119,9 @@ export async function notifyCitizenCommunity(
   await forEachUserWithRole(ROLE_SPELLINGS.citizen, (users) =>
     notifyUsers(
       notificationsTable,
-      users.filter((user) => user.userId && user.userId !== excludedUserId),
+      users.filter(
+        (user) => user.userId && user.userId !== excludedUserId && user.alerts?.community !== false,
+      ),
       details,
     ),
   );

@@ -1,0 +1,134 @@
+import { test, expect } from '../fixtures';
+import { nav, signInAdmin } from './helpers';
+
+// Admin portal flows against the preview seed: 7 reports (3 waiting, 1 crew assigned,
+// 1 on site, 2 cleaned), 3 tasks and 3 crew members.
+
+test.describe('admin portal', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAdmin(page);
+  });
+
+  test('board shows the report counts for each step', async ({ page }) => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Today in Buea' })).toBeVisible();
+    await expect(page.getByText('3 reports are waiting for a crew.')).toBeVisible();
+    await expect(page.getByRole('link', { name: '1. Waiting 3' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '2. Crew assigned 1' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '3. On site 1' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '4. Cleaned 2' })).toBeVisible();
+    await expect(page.getByText('2 of 7 reports are clean.')).toBeVisible();
+  });
+
+  test('reports list filters by step', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
+    const rows = page.getByRole('table').getByRole('rowgroup').nth(1).getByRole('row');
+    await expect(rows).toHaveCount(7);
+
+    const steps = page.getByRole('group', { name: 'Filter by step' });
+    await steps.getByRole('button', { name: 'Waiting' }).click();
+    await expect(rows).toHaveCount(3);
+    await steps.getByRole('button', { name: 'Cleaned' }).click();
+    await expect(rows).toHaveCount(2);
+    await steps.getByRole('button', { name: 'All' }).click();
+    await expect(rows).toHaveCount(7);
+  });
+
+  // Bug https://github.com/SuinyuyMathiasMahla/cleanLoop1/issues/78: the portal sends type
+  // and search to GET /reports, but neither the reports Lambda nor the stand-in reads them,
+  // and the portal's type values
+  // (illegal_dumping) differ from the stored ones (dumping), so the list never narrows.
+  test.fixme('reports list filters by type and search', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const rows = page.getByRole('table').getByRole('rowgroup').nth(1).getByRole('row');
+    await expect(rows).toHaveCount(7);
+    await page.getByRole('combobox', { name: 'Type' }).selectOption({ label: 'Illegal dumping' });
+    await expect(rows).toHaveCount(3);
+    await page.getByRole('combobox', { name: 'Type' }).selectOption({ label: 'All types' });
+
+    await page.getByRole('searchbox', { name: 'Search place or code' }).fill('Soppo');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Great Soppo roundabout');
+  });
+
+  test('report details show the submitter and no raw coordinates', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const row = page.getByRole('row', { name: /#R-001/ });
+    await row.getByRole('button', { name: 'Open report' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Report #R-001' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('definition').filter({ hasText: 'Ada Preview' })).toBeVisible();
+    await expect(dialog).toContainText('Molyko market, near the taxi park');
+    // The seed stores the ward as "lat,lng"; it must never reach the admin as-is.
+    await expect(dialog).not.toContainText(/-?\d+\.\d{3,},\s?-?\d+\.\d{3,}/);
+
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('task status menu saves through PATCH /tasks/{id}/status and updates the counts', async ({
+    page,
+  }) => {
+    await nav(page, 'Tasks').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Tasks' })).toBeVisible();
+    await expect(page.getByText('3 tasks', { exact: true })).toBeVisible();
+
+    const row = page.getByRole('row', { name: /Great Soppo roundabout/ });
+    const saved = page.waitForRequest(
+      (r) => r.method() === 'PATCH' && /\/tasks\/t-001\/status$/.test(new URL(r.url()).pathname),
+    );
+    await row.getByRole('combobox', { name: 'Change status' }).selectOption({ label: 'On site' });
+    const req = await saved;
+    expect(req.postDataJSON()).toMatchObject({ status: 'in_progress' });
+    expect((await req.response())?.status()).toBe(200);
+
+    await expect(row.getByRole('combobox', { name: 'Change status' })).toHaveValue('in_progress');
+    await expect(page.getByText('3 tasks', { exact: true })).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByText(/^s*Crew assigneds*0s*$/)).toBeVisible();
+    await expect(main.getByText(/^s*On sites*2s*$/)).toBeVisible();
+
+    // The change is stored, not only shown
+    await page.reload();
+    await expect(
+      page.getByRole('row', { name: /Great Soppo roundabout/ }).getByRole('combobox', {
+        name: 'Change status',
+      }),
+    ).toHaveValue('in_progress');
+  });
+
+  test('crew page lists the sample crew', async ({ page }) => {
+    await nav(page, /^Crew$/).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Crew' })).toBeVisible();
+    await expect(page.getByText('3 crew members')).toBeVisible();
+    const members = page.getByRole('main').getByRole('listitem');
+    await expect(members).toHaveCount(3);
+    for (const name of ['Chi Fieldlead', 'Dan Collector', 'Eve Sweeper']) {
+      await expect(members.filter({ hasText: name })).toBeVisible();
+    }
+    await expect(members.filter({ hasText: 'Chi Fieldlead' })).toContainText('crew@preview.test');
+  });
+
+  test('an announcement is sent and listed', async ({ page }) => {
+    await nav(page, 'Announcements').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Announcements' })).toBeVisible();
+    await page.getByRole('radio', { name: 'Crew' }).check();
+    await page.getByRole('textbox', { name: 'Title' }).fill('No collection on Friday');
+    await page.getByRole('textbox', { name: 'Message' }).fill('Trucks are in for service.');
+    const sent = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && /\/notifications/.test(r.url()),
+    );
+    await page.getByRole('button', { name: 'Send announcement' }).click();
+    expect((await sent).ok()).toBe(true);
+    const list = page.getByRole('main').getByRole('listitem');
+    await expect(list.filter({ hasText: 'No collection on Friday' }).first()).toBeVisible();
+  });
+
+  test('sign out returns to the sign-in page', async ({ page }) => {
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  });
+});

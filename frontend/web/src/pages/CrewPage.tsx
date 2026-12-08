@@ -1,26 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Plus,
-  Trash2,
-  AlertCircle,
-  Phone,
-  Mail,
-  Clock,
-  CheckSquare,
-  Eye,
-  EyeOff,
-  MapPin,
-} from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
-import { useCrewStore, CreateCrewInput } from '../store/crewStore';
+import clsx from 'clsx';
+import { useCrewStore, CreateCrewInput, CrewMember } from '../store/crewStore';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { Button } from '../components/common/Button';
+import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input } from '../components/common/Input';
-import { Modal } from '../components/common/Modal';
-import { EmptyState } from '../components/common/EmptyState';
-import { TableSkeleton } from '../components/common/LoadingSpinner';
+import { Confirm, Modal } from '../components/common/Modal';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
+import { Avatar, Banner, NumberTile, Page, PageHead } from '../ui/blocks';
+import { Icon, useShake } from '../ui/core';
+import { ago, Dict, useT } from '../i18n';
 
-interface FormData {
+interface CrewForm {
   name: string;
   email: string;
   phone: string;
@@ -28,9 +18,10 @@ interface FormData {
   locationLat: string;
   locationLng: string;
   temporaryPassword: string;
+  confirm: string;
 }
 
-const EMPTY_FORM: FormData = {
+const EMPTY: CrewForm = {
   name: '',
   email: '',
   phone: '',
@@ -38,48 +29,37 @@ const EMPTY_FORM: FormData = {
   locationLat: '',
   locationLng: '',
   temporaryPassword: '',
+  confirm: '',
 };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function friendlyError(err: unknown): string {
+/** Turn API and network failures into a sentence a council officer can act on. */
+function friendlyError(tr: Dict, err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
-
-  if (
-    msg.includes('409') ||
-    msg.toLowerCase().includes('already exists') ||
-    msg.toLowerCase().includes('usernameexists')
-  ) {
-    return 'A crew member with this email address already exists.';
-  }
+  const low = msg.toLowerCase();
+  if (msg.includes('409') || low.includes('already exists') || low.includes('usernameexists'))
+    return tr.crew.errExists;
   if (
     msg.includes('401') ||
     msg.includes('403') ||
-    msg.toLowerCase().includes('unauthorized') ||
-    msg.toLowerCase().includes('forbidden')
-  ) {
-    return 'You do not have permission to perform this action.';
-  }
-  if (msg.includes('500') || msg.includes('502') || msg.includes('503')) {
-    return 'Something went wrong on our end. Please try again in a moment.';
-  }
-  if (
-    msg.toLowerCase().includes('network') ||
-    msg.toLowerCase().includes('fetch') ||
-    msg.toLowerCase().includes('failed to fetch')
-  ) {
-    return 'Unable to connect. Please check your internet connection and try again.';
-  }
+    low.includes('unauthorized') ||
+    low.includes('forbidden')
+  )
+    return tr.crew.errPermission;
+  if (msg.includes('500') || msg.includes('502') || msg.includes('503')) return tr.crew.errServer;
+  if (low.includes('network') || low.includes('fetch')) return tr.crew.errNetwork;
   if (
     msg.length < 120 &&
     !msg.includes('at ') &&
     !msg.includes('Exception') &&
     !msg.includes('arn:aws')
-  ) {
+  )
     return msg;
-  }
-  return 'Failed to create crew member. Please check your inputs and try again.';
+  return tr.crew.errGeneric;
 }
 
 export function CrewPage() {
+  const tr = useT();
   const {
     crew,
     total,
@@ -91,524 +71,485 @@ export function CrewPage() {
     deactivateCrew,
     clearError,
   } = useCrewStore();
-
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [form, setForm] = useState<FormData>(EMPTY_FORM);
-  const [formErrors, setFormErrors] = useState<Partial<FormData>>({});
-  const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<CrewForm>(EMPTY);
+  const [tried, setTried] = useState(false);
+  const [createState, setCreateState] = useState<ButtonState>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [editingMember, setEditingMember] = useState<(typeof crew)[number] | null>(null);
-  const [locationDraft, setLocationDraft] = useState('');
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [savingLocation, setSavingLocation] = useState(false);
+  const [show, setShow] = useState(false);
+  const [toDeactivate, setToDeactivate] = useState<CrewMember | null>(null);
+  const [deactivating, setDeactivating] = useState(false);
+  const [editing, setEditing] = useState<CrewMember | null>(null);
+  const [base, setBase] = useState('');
+  const [baseTried, setBaseTried] = useState(false);
+  const [baseError, setBaseError] = useState<string | null>(null);
+  const [baseState, setBaseState] = useState<ButtonState>('idle');
+  const { shakeClass, onAnimationEnd, shake } = useShake();
 
   useEffect(() => {
-    fetchCrew();
+    void fetchCrew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const validate = (): boolean => {
-    const errs: Partial<FormData> = {};
-
-    if (!form.name.trim()) {
-      errs.name = 'Full name is required.';
-    } else if (form.name.trim().length < 2) {
-      errs.name = 'Name must be at least 2 characters.';
-    }
-
-    if (!form.email.trim()) {
-      errs.email = 'Email address is required.';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      errs.email = 'Please enter a valid email address (e.g. name@example.com).';
-    }
-
-    if (form.phone.trim()) {
-      const cleaned = form.phone.replace(/[\s\-().]/g, '');
-      if (!cleaned.startsWith('+')) {
-        errs.phone =
-          'Phone number must include a country code starting with + (e.g. +27 82 000 0000).';
-      } else if (!/^\+\d{7,15}$/.test(cleaned)) {
-        errs.phone = 'Please enter a valid international phone number (e.g. +27 82 000 0000).';
-      }
-    }
-
-    if (!form.location.trim()) {
-      errs.location = 'A Buea location is required for automatic task assignment.';
-    }
-    if (
-      (form.locationLat.trim() && !form.locationLng.trim()) ||
-      (!form.locationLat.trim() && form.locationLng.trim())
-    ) {
-      errs.locationLat = 'Enter both latitude and longitude, or leave both blank to use geocoding.';
-    }
-
-    if (!form.temporaryPassword) {
-      errs.temporaryPassword = 'A temporary password is required.';
-    } else if (form.temporaryPassword.length < 8) {
-      errs.temporaryPassword = 'Password must be at least 8 characters long.';
-    } else if (!/[A-Z]/.test(form.temporaryPassword)) {
-      errs.temporaryPassword = 'Password must contain at least one uppercase letter.';
-    } else if (!/[0-9]/.test(form.temporaryPassword)) {
-      errs.temporaryPassword = 'Password must contain at least one number.';
-    }
-
-    setFormErrors(errs);
-    return Object.keys(errs).length === 0;
+  const phone = form.phone.replace(/[\s\-().]/g, '');
+  const pw = form.temporaryPassword;
+  const oneCoord = !!form.locationLat.trim() !== !!form.locationLng.trim();
+  const errs = {
+    name: !form.name.trim()
+      ? tr.crew.errName
+      : form.name.trim().length < 2
+        ? tr.crew.errNameShort
+        : undefined,
+    email: !form.email.trim()
+      ? tr.crew.errEmail
+      : !EMAIL.test(form.email.trim())
+        ? tr.crew.errEmailBad
+        : undefined,
+    phone: !phone
+      ? undefined
+      : !phone.startsWith('+')
+        ? tr.crew.errPhoneCode
+        : !/^\+\d{7,15}$/.test(phone)
+          ? tr.crew.errPhoneBad
+          : undefined,
+    location: form.location.trim() ? undefined : tr.crew.errLocation,
+    locationLat: oneCoord ? tr.crew.errCoords : undefined,
+    temporaryPassword: !pw
+      ? tr.crew.errPw
+      : pw.length < 8
+        ? tr.crew.errPwShort
+        : !/[A-Z]/.test(pw)
+          ? tr.crew.errPwUpper
+          : !/[0-9]/.test(pw)
+            ? tr.crew.errPwNumber
+            : undefined,
+    confirm: form.confirm && form.confirm === pw ? undefined : tr.crew.errConfirm,
   };
 
-  const handleSubmit = async () => {
-    if (!validate()) return;
-    setSubmitting(true);
+  const set = (key: keyof CrewForm) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((p) => ({ ...p, [key]: e.target.value }));
+
+  const closeAdd = () => {
+    setAdding(false);
+    setForm(EMPTY);
+    setTried(false);
+    setSubmitError(null);
+    setCreateState('idle');
+  };
+
+  const submit = async () => {
+    setTried(true);
+    if (Object.values(errs).some(Boolean)) return shake();
+    setCreateState('loading');
     setSubmitError(null);
     try {
-      const cleaned = form.phone.trim().replace(/[\s\-().]/g, '');
       const input: CreateCrewInput = {
         name: form.name.trim(),
         email: form.email.trim().toLowerCase(),
-        phone: cleaned || undefined,
+        phone: phone || undefined,
         location: form.location.trim() || undefined,
         locationLat: form.locationLat.trim() ? Number(form.locationLat) : undefined,
         locationLng: form.locationLng.trim() ? Number(form.locationLng) : undefined,
-        temporaryPassword: form.temporaryPassword,
+        temporaryPassword: pw,
       };
       await createCrew(input);
-      setShowCreateModal(false);
-      setForm(EMPTY_FORM);
+      setCreateState('done');
+      setTimeout(closeAdd, 700);
     } catch (err) {
-      setSubmitError(friendlyError(err));
-    } finally {
-      setSubmitting(false);
+      setCreateState('idle');
+      setSubmitError(friendlyError(tr, err));
+      shake();
     }
   };
 
-  const handleDeactivate = async (id: string) => {
-    setDeleting(true);
-    try {
-      await deactivateCrew(id);
-      setConfirmDelete(null);
-    } catch {
-      // error handled in store
-    } finally {
-      setDeleting(false);
-    }
+  const openBase = (m: CrewMember) => {
+    setEditing(m);
+    setBase(m.location ?? '');
+    setForm((f) => ({
+      ...f,
+      locationLat: m.locationLat?.toString() ?? '',
+      locationLng: m.locationLng?.toString() ?? '',
+    }));
+    setBaseError(null);
+    setBaseTried(false);
+    setBaseState('idle');
   };
 
-  const handleLocationUpdate = async () => {
-    if (!editingMember || !locationDraft.trim()) {
-      setLocationError('Enter a crew location in Buea.');
-      return;
-    }
-    setSavingLocation(true);
-    setLocationError(null);
+  const saveBase = async () => {
+    setBaseTried(true);
+    if (!editing || !base.trim()) return shake();
+    setBaseState('loading');
+    setBaseError(null);
     try {
-      const latitude = form.locationLat.trim()
+      const lat = form.locationLat.trim()
         ? Number(form.locationLat)
-        : (editingMember.locationLat ?? undefined);
-      const longitude = form.locationLng.trim()
+        : (editing.locationLat ?? undefined);
+      const lng = form.locationLng.trim()
         ? Number(form.locationLng)
-        : (editingMember.locationLng ?? undefined);
-      await updateLocation(editingMember.crewId, locationDraft.trim(), latitude, longitude);
-      setEditingMember(null);
+        : (editing.locationLng ?? undefined);
+      await updateLocation(editing.crewId, base.trim(), lat, lng);
+      setBaseState('done');
+      setTimeout(() => setEditing(null), 700);
     } catch (err) {
-      setLocationError(friendlyError(err));
-    } finally {
-      setSavingLocation(false);
+      setBaseState('idle');
+      setBaseError(friendlyError(tr, err));
     }
   };
 
-  const f = (key: keyof FormData) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((p) => ({ ...p, [key]: e.target.value }));
-    if (formErrors[key]) setFormErrors((p) => ({ ...p, [key]: undefined }));
+  const confirmDeactivate = async () => {
+    if (!toDeactivate) return;
+    setDeactivating(true);
+    try {
+      await deactivateCrew(toDeactivate.crewId);
+      setToDeactivate(null);
+    } catch {
+      // The store keeps the error and the page shows it.
+    } finally {
+      setDeactivating(false);
+    }
   };
 
-  const closeModal = () => {
-    setShowCreateModal(false);
-    setForm(EMPTY_FORM);
-    setFormErrors({});
-    setSubmitError(null);
-  };
-
-  const activeMembers = crew.filter((c) => c.status === 'active').length;
-  const openTasks = crew.reduce((sum, c) => sum + (c.activeTasks ?? 0), 0);
-  const summary = [
-    { label: 'Crew members', value: total || crew.length, tone: 'text-gray-900' },
-    { label: 'Active', value: activeMembers, tone: 'text-emerald-600' },
-    { label: 'Inactive', value: Math.max(0, crew.length - activeMembers), tone: 'text-gray-500' },
-    { label: 'Open tasks', value: openTasks, tone: 'text-orange-600' },
-  ];
+  const activeCount = crew.filter((c) => c.status === 'active').length;
+  const openTasks = crew.reduce((n, c) => n + (c.activeTasks ?? 0), 0);
 
   return (
-    <div className="p-6 space-y-6 max-w-[1400px]">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Crew</h1>
-          <p className="text-sm text-gray-500 mt-1">{total} crew members</p>
-        </div>
-        <Button
-          variant="primary"
-          size="sm"
-          leftIcon={<Plus className="w-4 h-4" />}
-          onClick={() => {
-            clearError();
-            setShowCreateModal(true);
-          }}
-        >
-          Add Crew Member
-        </Button>
-      </div>
+    <Page>
+      <PageHead
+        title={tr.crew.title}
+        sub={tr.crew.sub(total || crew.length)}
+        actions={
+          <Button
+            size="sm"
+            icon="userPlus"
+            onClick={() => {
+              clearError();
+              setAdding(true);
+            }}
+          >
+            {tr.crew.add}
+          </Button>
+        }
+      />
 
-      {error && (
-        <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-sm text-red-700">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" /> {error}
+      {error && crew.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
+
+      {(isLoading || crew.length > 0) && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <NumberTile label={tr.crew.members} value={total || crew.length} loading={isLoading} />
+          <NumberTile label={tr.status.active} value={activeCount} loading={isLoading} />
+          <NumberTile
+            label={tr.status.inactive}
+            value={Math.max(0, crew.length - activeCount)}
+            loading={isLoading}
+          />
+          <NumberTile
+            label={tr.crew.openTasks}
+            value={openTasks}
+            loading={isLoading}
+            strong={openTasks > 0}
+          />
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {summary.map((item) => (
-          <div
-            key={item.label}
-            className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-          >
-            <p className="text-xs font-medium text-gray-500">{item.label}</p>
-            <p className={`mt-2 text-3xl font-bold tracking-tight tabular-nums ${item.tone}`}>
-              {isLoading ? '-' : item.value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50/80">
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Member
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Contact
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Location
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Active Tasks
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Last Login
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7}>
-                    <TableSkeleton rows={5} cols={7} />
-                  </td>
-                </tr>
-              ) : crew.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <EmptyState
-                      title="No crew members yet"
-                      description="Add crew members to assign them to waste collection tasks."
-                      action={
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Plus className="w-4 h-4" />}
-                          onClick={() => setShowCreateModal(true)}
-                        >
-                          Add Crew Member
-                        </Button>
-                      }
-                    />
-                  </td>
-                </tr>
-              ) : (
-                crew.map((member) => (
-                  <tr key={member.crewId} className="table-row-hover hover:bg-gray-50/70">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-primary-50 ring-1 ring-primary-100 flex items-center justify-center flex-shrink-0">
-                          <span className="text-sm font-bold text-primary-700">
-                            {member.name[0]?.toUpperCase()}
-                          </span>
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">{member.name}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <p className="flex items-center gap-1.5 text-gray-700 text-xs">
-                        <Mail className="w-3.5 h-3.5 text-gray-400" /> {member.email}
-                      </p>
-                      {member.phone && (
-                        <p className="flex items-center gap-1.5 text-gray-500 text-xs mt-0.5">
-                          <Phone className="w-3.5 h-3.5 text-gray-400" /> {member.phone}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      {(member as any).location ? (
-                        <p className="flex items-center gap-1.5 text-gray-700 text-xs">
-                          <MapPin className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                          {(member as any).location}
-                        </p>
-                      ) : (
-                        <span className="text-gray-400 italic text-xs">Not set</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
-                          member.activeTasks > 0
-                            ? 'bg-orange-50 text-orange-700'
-                            : 'bg-gray-100 text-gray-500'
-                        }`}
-                      >
-                        <CheckSquare className="w-3.5 h-3.5" />
-                        {member.activeTasks}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-gray-500 text-xs">
-                      {member.lastLogin ? (
-                        <span className="flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-gray-400" />
-                          {formatDistanceToNow(new Date(member.lastLogin), { addSuffix: true })}
-                        </span>
-                      ) : (
-                        <span className="text-gray-400 italic">Never</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <StatusBadge status={member.status} />
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <button
-                        onClick={() => {
-                          setEditingMember(member);
-                          setLocationDraft(member.location ?? '');
-                          setForm((current) => ({
-                            ...current,
-                            locationLat: member.locationLat?.toString() ?? '',
-                            locationLng: member.locationLng?.toString() ?? '',
-                          }));
-                          setLocationError(null);
-                        }}
-                        className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors mr-1"
-                        title="Edit assignment location"
-                        aria-label={`Edit assignment location for ${member.name}`}
-                      >
-                        <MapPin className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => setConfirmDelete(member.crewId)}
-                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                        title="Deactivate member"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      {isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="skeleton h-56 rounded-card" />
+          ))}
         </div>
-      </div>
+      ) : error && crew.length === 0 ? (
+        <div className="rounded-card bg-surface">
+          <LoadError onRetry={() => void fetchCrew()} />
+        </div>
+      ) : crew.length === 0 ? (
+        <div className="rounded-card bg-surface">
+          <EmptyState
+            icon="group"
+            title={tr.crew.emptyTitle}
+            description={tr.crew.emptyBody}
+            action={
+              <Button icon="userPlus" onClick={() => setAdding(true)}>
+                {tr.crew.add}
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {crew.map((m) => (
+            <li key={m.crewId} className="flex flex-col rounded-card bg-surface p-5">
+              <div className="flex items-start gap-3">
+                <Avatar name={m.name} size={48} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-lg font-bold leading-tight">{m.name}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {m.lastLogin ? tr.crew.lastSeen(ago(tr, m.lastLogin)) : tr.crew.never}
+                  </p>
+                </div>
+                <StatusBadge status={m.status} />
+              </div>
+
+              <dl className="mt-4 space-y-2 text-sm">
+                <Line icon="mail" value={m.email} />
+                {m.phone && <Line icon="phone" value={m.phone} />}
+                <Line icon="pin" value={m.location || tr.crew.noBase} muted={!m.location} />
+              </dl>
+
+              <div className="mt-auto flex items-end justify-between gap-3 pt-5">
+                <div>
+                  <p
+                    className={clsx(
+                      'text-[32px] font-extrabold leading-none tabular-nums',
+                      !m.activeTasks && 'text-muted',
+                    )}
+                  >
+                    {m.activeTasks ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-muted">{tr.crew.tasksOpen}</p>
+                </div>
+                <div className="flex gap-1">
+                  <IconButton
+                    icon="map"
+                    label={tr.crew.editBase}
+                    variant="tonal"
+                    size="sm"
+                    tipSide="top"
+                    onClick={() => openBase(m)}
+                  />
+                  {m.status === 'active' && (
+                    <IconButton
+                      icon="close"
+                      label={tr.crew.deactivate}
+                      variant="tonal"
+                      size="sm"
+                      tipSide="top"
+                      onClick={() => setToDeactivate(m)}
+                    />
+                  )}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <Modal
-        isOpen={showCreateModal}
-        onClose={closeModal}
-        title="Add Crew Member"
+        isOpen={adding}
+        onClose={closeAdd}
+        title={tr.crew.addTitle}
         size="md"
         footer={
           <>
-            <Button variant="secondary" onClick={closeModal}>
-              Cancel
+            <Button variant="tonal" onClick={closeAdd}>
+              {tr.common.cancel}
             </Button>
-            <Button variant="primary" isLoading={submitting} onClick={handleSubmit}>
-              Create Account
+            <Button state={createState} onClick={() => void submit()}>
+              {tr.crew.createBtn}
             </Button>
           </>
         }
       >
-        <div className="space-y-4">
-          {submitError && (
-            <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm text-red-700">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>{submitError}</span>
-            </div>
-          )}
-
+        <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
+          {submitError && <Banner tone="error">{submitError}</Banner>}
+          <p className="overline">{tr.crew.secWho}</p>
           <Input
-            label="Full Name"
+            label={tr.crew.fName}
+            icon="user"
             value={form.name}
-            onChange={f('name')}
-            placeholder="e.g. Thabo Nkosi"
-            error={formErrors.name}
+            onChange={set('name')}
+            error={errs.name}
+            showError={tried}
+            autoComplete="off"
             required
           />
           <Input
-            label="Email Address"
+            label={tr.crew.fEmail}
+            icon="mail"
             type="email"
             value={form.email}
-            onChange={f('email')}
-            placeholder="thabo@cleanloop.co.za"
-            error={formErrors.email}
+            onChange={set('email')}
+            error={errs.email}
+            showError={tried}
+            autoComplete="off"
             required
           />
           <Input
-            label="Phone Number"
+            label={tr.crew.fPhone}
+            icon="phone"
             type="tel"
             value={form.phone}
-            onChange={f('phone')}
-            placeholder="+27 82 000 0000"
-            error={formErrors.phone}
-            hint="Optional. Must include country code, e.g. +27 for South Africa."
+            onChange={set('phone')}
+            error={errs.phone}
+            showError={tried}
+            hint={tr.crew.fPhoneHint}
+          />
+
+          <p className="overline pt-2">{tr.crew.secBase}</p>
+          <Input
+            label={tr.crew.fBase}
+            icon="pin"
+            value={form.location}
+            onChange={set('location')}
+            error={errs.location}
+            showError={tried}
+            hint={tr.crew.fBaseHint}
+            required
+          />
+          <Coords
+            tr={tr}
+            lat={form.locationLat}
+            lng={form.locationLng}
+            onLat={set('locationLat')}
+            onLng={set('locationLng')}
+            error={errs.locationLat}
+            showError={tried}
+          />
+
+          <p className="overline pt-2">{tr.crew.secSignIn}</p>
+          <Input
+            label={tr.crew.fPw}
+            icon="lock"
+            type={show ? 'text' : 'password'}
+            value={pw}
+            onChange={set('temporaryPassword')}
+            error={errs.temporaryPassword}
+            showError={tried}
+            hint={tr.crew.fPwHint}
+            autoComplete="new-password"
+            required
+            right={
+              <IconButton
+                icon={show ? 'eyeOff' : 'eye'}
+                label={show ? tr.common.hide : tr.common.show}
+                size="sm"
+                onClick={() => setShow(!show)}
+              />
+            }
           />
           <Input
-            label="Location"
-            value={form.location}
-            onChange={f('location')}
-            placeholder="e.g. Molyko, Buea"
-            error={formErrors.location}
+            label={tr.crew.fConfirm}
+            icon="lock"
+            type={show ? 'text' : 'password'}
+            value={form.confirm}
+            onChange={set('confirm')}
+            error={errs.confirm}
+            showError={tried}
+            autoComplete="new-password"
             required
-            hint="Used to find the nearest crew member for each report."
           />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Latitude (optional)"
-              type="number"
-              value={form.locationLat}
-              onChange={f('locationLat')}
-              placeholder="4.15"
-              error={formErrors.locationLat}
-            />
-            <Input
-              label="Longitude (optional)"
-              type="number"
-              value={form.locationLng}
-              onChange={f('locationLng')}
-              placeholder="9.24"
-            />
-          </div>
-          <p className="-mt-2 text-xs text-gray-500">
-            If geocoding is unavailable, right-click the crew base in Google Maps and copy its
-            coordinates.
-          </p>
-          <div className="relative">
-            <Input
-              label="Temporary Password"
-              type={showPassword ? 'text' : 'password'}
-              value={form.temporaryPassword}
-              onChange={f('temporaryPassword')}
-              placeholder="Min. 8 characters, 1 uppercase, 1 number"
-              error={formErrors.temporaryPassword}
-              required
-              hint="The crew member will be asked to change this on first login."
-              rightIcon={
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              }
-            />
-          </div>
         </div>
       </Modal>
 
-      {editingMember && (
+      {editing && (
         <Modal
-          isOpen={!!editingMember}
-          onClose={() => setEditingMember(null)}
-          title={`Assignment location: ${editingMember.name}`}
+          isOpen
+          onClose={() => setEditing(null)}
+          title={tr.crew.baseTitle(editing.name)}
           size="sm"
           footer={
             <>
-              <Button variant="secondary" onClick={() => setEditingMember(null)}>
-                Cancel
+              <Button variant="tonal" onClick={() => setEditing(null)}>
+                {tr.common.cancel}
               </Button>
-              <Button variant="primary" isLoading={savingLocation} onClick={handleLocationUpdate}>
-                Save location
+              <Button state={baseState} onClick={() => void saveBase()}>
+                {tr.crew.saveBase}
               </Button>
             </>
           }
         >
-          <div className="space-y-3">
-            {locationError && <p className="text-sm text-red-700">{locationError}</p>}
+          <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
+            {baseError && <Banner tone="error">{baseError}</Banner>}
             <Input
-              label="Crew base location"
-              value={locationDraft}
-              onChange={(event) => setLocationDraft(event.target.value)}
-              placeholder="e.g. Molyko, Buea"
+              label={tr.crew.fBase}
+              icon="pin"
+              value={base}
+              onChange={(e) => setBase(e.target.value)}
+              error={base.trim() ? undefined : tr.crew.errBase}
+              showError={baseTried}
+              hint={tr.crew.baseHint}
               required
-              hint="The address is geocoded within Buea and used for nearest-crew assignment."
             />
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Latitude (optional)"
-                type="number"
-                value={form.locationLat}
-                onChange={f('locationLat')}
-                placeholder={editingMember.locationLat?.toString() ?? '4.15'}
-              />
-              <Input
-                label="Longitude (optional)"
-                type="number"
-                value={form.locationLng}
-                onChange={f('locationLng')}
-                placeholder={editingMember.locationLng?.toString() ?? '9.24'}
-              />
-            </div>
-            <p className="text-xs text-gray-500">
-              If geocoding is unavailable, right-click the crew base in Google Maps and copy its
-              coordinates.
-            </p>
+            <Coords
+              tr={tr}
+              lat={form.locationLat}
+              lng={form.locationLng}
+              onLat={set('locationLat')}
+              onLng={set('locationLng')}
+            />
           </div>
         </Modal>
       )}
 
-      {confirmDelete && (
-        <Modal
-          isOpen={!!confirmDelete}
-          onClose={() => setConfirmDelete(null)}
-          title="Deactivate Crew Member"
-          size="sm"
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setConfirmDelete(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                isLoading={deleting}
-                onClick={() => handleDeactivate(confirmDelete)}
-              >
-                Deactivate
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm text-gray-600">
-            Are you sure you want to deactivate this crew member? They will lose access to the
-            CleanLoop app.
-          </p>
-        </Modal>
-      )}
+      <Confirm
+        isOpen={!!toDeactivate}
+        title={tr.crew.deTitle}
+        body={tr.crew.deBody(toDeactivate?.name ?? '')}
+        action={tr.crew.deactivate}
+        busy={deactivating}
+        onConfirm={() => void confirmDeactivate()}
+        onClose={() => setToDeactivate(null)}
+      />
+    </Page>
+  );
+}
+
+function Line({
+  icon,
+  value,
+  muted,
+}: {
+  icon: 'mail' | 'phone' | 'pin';
+  value: string;
+  muted?: boolean;
+}) {
+  return (
+    <div className={clsx('flex items-center gap-2', muted && 'text-muted')}>
+      <Icon name={icon} size={16} className="text-muted" />
+      <span className="min-w-0 truncate">{value}</span>
+    </div>
+  );
+}
+
+function Coords({
+  tr,
+  lat,
+  lng,
+  onLat,
+  onLng,
+  error,
+  showError,
+}: {
+  tr: Dict;
+  lat: string;
+  lng: string;
+  onLat: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onLng: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  error?: string;
+  showError?: boolean;
+}) {
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-3">
+        <Input
+          label={tr.crew.fLat}
+          type="number"
+          inputMode="decimal"
+          step="any"
+          value={lat}
+          onChange={onLat}
+          error={error}
+          showError={showError}
+        />
+        <Input
+          label={tr.crew.fLng}
+          type="number"
+          inputMode="decimal"
+          step="any"
+          value={lng}
+          onChange={onLng}
+        />
+      </div>
+      <p className="mt-2 px-4 text-xs text-muted">{tr.crew.coordsHelp}</p>
     </div>
   );
 }

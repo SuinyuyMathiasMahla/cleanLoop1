@@ -1,19 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  CalendarDays,
-  CheckCircle2,
-  ClipboardList,
-  Clock3,
-  FileText,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
-import { format, isValid } from 'date-fns';
+import clsx from 'clsx';
 import { crewApi, reportsApi, tasksApi } from '../services/api';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { EmptyState } from '../components/common/EmptyState';
-import { PageLoader } from '../components/common/LoadingSpinner';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
+import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Button } from '../components/common/Button';
+import { Input, Select } from '../components/common/Input';
+import { Avatar, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Icon, shortId } from '../ui/core';
+import { fmtDateTime, typeLabel, useT } from '../i18n';
 
 type TaskRecord = {
   taskId: string;
@@ -40,427 +35,305 @@ type ReportRecord = {
   createdAt?: string;
 };
 
-type CrewRecord = {
-  crewId: string;
-  name: string;
-  email?: string;
-};
+type CrewRecord = { crewId: string; name: string; email?: string };
 
-function formatDate(value?: string) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return isValid(date) ? format(date, 'MMM d, yyyy · HH:mm') : '—';
-}
+const STATUSES = ['scheduled', 'assigned', 'in_progress', 'completed', 'cancelled'];
 
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('') || '?'
-  );
-}
-
-async function fetchAllTasks() {
-  const tasks: TaskRecord[] = [];
-  const seenCursors = new Set<string>();
+/** Follow the API's cursor until every page is loaded, stopping on a repeated cursor. */
+async function fetchAll<T>(
+  list: (p: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>,
+  key: string,
+): Promise<T[]> {
+  const items: T[] = [];
+  const seen = new Set<string>();
   let lastKey: string | undefined;
-
   do {
-    const { data } = await tasksApi.list({ limit: 500, ...(lastKey ? { lastKey } : {}) });
-    tasks.push(...(data.tasks ?? []));
-    const nextKey = data.nextKey as string | null | undefined;
-    if (nextKey && seenCursors.has(nextKey))
-      throw new Error('Task pagination returned a repeated cursor.');
-    if (nextKey) seenCursors.add(nextKey);
-    lastKey = nextKey ?? undefined;
+    const { data } = await list({ limit: 500, ...(lastKey ? { lastKey } : {}) });
+    items.push(...((data[key] as T[] | undefined) ?? []));
+    const next = data.nextKey as string | null | undefined;
+    if (next && seen.has(next))
+      throw new Error(`Pagination for ${key} returned a repeated cursor.`);
+    if (next) seen.add(next);
+    lastKey = next ?? undefined;
   } while (lastKey);
-
-  return tasks;
-}
-
-async function fetchAllReports() {
-  const reports: ReportRecord[] = [];
-  const seenCursors = new Set<string>();
-  let lastKey: string | undefined;
-
-  do {
-    const { data } = await reportsApi.list({ limit: 500, ...(lastKey ? { lastKey } : {}) });
-    reports.push(...(data.reports ?? []));
-    const nextKey = data.nextKey as string | null | undefined;
-    if (nextKey && seenCursors.has(nextKey))
-      throw new Error('Report pagination returned a repeated cursor.');
-    if (nextKey) seenCursors.add(nextKey);
-    lastKey = nextKey ?? undefined;
-  } while (lastKey);
-
-  return reports;
+  return items;
 }
 
 export function TaskRecordsPage() {
+  const tr = useT();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [crew, setCrew] = useState<CrewRecord[]>([]);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadData() {
-    setIsLoading(true);
+  async function load() {
+    setLoading(true);
     setError(null);
     try {
-      const [taskItems, reportItems, crewResponse] = await Promise.all([
-        fetchAllTasks(),
-        fetchAllReports(),
+      const [t, r, c] = await Promise.all([
+        fetchAll<TaskRecord>(tasksApi.list, 'tasks'),
+        fetchAll<ReportRecord>(reportsApi.list, 'reports'),
         crewApi.list(),
       ]);
-      setTasks(taskItems);
-      setReports(reportItems);
-      setCrew(crewResponse.data.crew ?? []);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load task records.');
+      setTasks(t);
+      setReports(r);
+      setCrew(c.data.crew ?? []);
+    } catch {
+      setError(tr.records.errLoad);
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadData();
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const reportsById = useMemo(
-    () => new Map(reports.map((report) => [report.reportId, report])),
-    [reports],
-  );
-  const crewById = useMemo(() => new Map(crew.map((member) => [member.crewId, member])), [crew]);
+  const reportsById = useMemo(() => new Map(reports.map((r) => [r.reportId, r])), [reports]);
+  const crewById = useMemo(() => new Map(crew.map((m) => [m.crewId, m])), [crew]);
 
   const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     return [...tasks]
       .sort(
         (a, b) =>
           new Date(b.createdAt ?? b.scheduledAt ?? 0).getTime() -
           new Date(a.createdAt ?? a.scheduledAt ?? 0).getTime(),
       )
-      .filter((task) => statusFilter === 'all' || task.status === statusFilter)
-      .filter((task) => {
-        if (!query) return true;
-        const linkedReports = (task.reportIds ?? [])
+      .filter((t) => !status || t.status === status)
+      .filter((t) => {
+        if (!q) return true;
+        const linked = (t.reportIds ?? [])
           .map((id) => reportsById.get(id))
           .filter(Boolean) as ReportRecord[];
-        const companionNames = [...(task.crewIds ?? task.crewMemberIds ?? [])]
+        const names = (t.crewIds ?? t.crewMemberIds ?? [])
           .map((id) => crewById.get(id)?.name ?? id)
           .join(' ');
-        const leadName = task.crewLeadId
-          ? (crewById.get(task.crewLeadId)?.name ?? task.crewLeadId)
-          : '';
+        const lead = t.crewLeadId ? (crewById.get(t.crewLeadId)?.name ?? t.crewLeadId) : '';
         return [
-          task.title,
-          task.description,
-          task.taskId,
-          leadName,
-          companionNames,
-          ...linkedReports.flatMap((report) => [
-            report.address,
-            report.submitterName,
-            report.type,
-            report.reportId,
-          ]),
-        ].some((value) => value?.toLowerCase().includes(query));
+          t.title,
+          t.description,
+          t.taskId,
+          lead,
+          names,
+          ...linked.flatMap((r) => [r.address, r.submitterName, r.type, r.reportId]),
+        ].some((v) => v?.toLowerCase().includes(q));
       });
-  }, [tasks, reportsById, crewById, statusFilter, search]);
+  }, [tasks, reportsById, crewById, status, search]);
 
-  const completedCount = tasks.filter((task) => task.status === 'completed').length;
-  const linkedReportCount = tasks.reduce((count, task) => count + (task.reportIds?.length ?? 0), 0);
+  const completed = tasks.filter((t) => t.status === 'completed').length;
+  const linkedCount = tasks.reduce((n, t) => n + (t.reportIds?.length ?? 0), 0);
+  const filtered = !!(search || status);
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-6 p-4 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Task Records</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Review submitted reports, task timing, and the crew assigned to each cleanup.
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<RefreshCw className="h-4 w-4" />}
-          onClick={() => void loadData()}
-          disabled={isLoading}
-        >
-          Refresh
-        </Button>
-      </div>
-
-      {error && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void loadData()}>
-            Try again
+    <Page>
+      <PageHead
+        title={tr.records.title}
+        sub={tr.records.sub}
+        actions={
+          <Button
+            variant="tonal"
+            size="sm"
+            icon="refresh"
+            isLoading={loading}
+            onClick={() => void load()}
+          >
+            {tr.common.refresh}
           </Button>
+        }
+      />
+
+      {(loading || tasks.length > 0) && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <NumberTile label={tr.records.tasks} value={tasks.length} loading={loading} />
+          <NumberTile label={tr.records.linked} value={linkedCount} loading={loading} />
+          <NumberTile label={tr.records.completed} value={completed} loading={loading} strong />
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <SummaryCard
-          icon={<ClipboardList className="h-5 w-5" />}
-          label="Tasks"
-          value={tasks.length}
-        />
-        <SummaryCard
-          icon={<FileText className="h-5 w-5" />}
-          label="Linked reports"
-          value={linkedReportCount}
-        />
-        <SummaryCard
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          label="Completed tasks"
-          value={completedCount}
-        />
-      </div>
-
-      <section className="overflow-hidden border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-semibold text-gray-900">Cleanup activity</h2>
-            <p className="mt-0.5 text-xs text-gray-500">
-              {rows.length} task{rows.length === 1 ? '' : 's'} shown
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input
+      <Card flush className="overflow-hidden">
+        {(loading || tasks.length > 0) && (
+          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold tracking-head">{tr.records.activity}</h2>
+              <p className="text-sm text-muted">{tr.records.shown(rows.length)}</p>
+            </div>
+            <div className="grid gap-3 sm:w-[520px] sm:grid-cols-[3fr_2fr]">
+              <Input
+                label={tr.records.search}
+                icon="search"
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search reports, people, tasks"
-                aria-label="Search task records"
-                className="w-full border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 sm:w-64"
+                onChange={(e) => setSearch(e.target.value)}
               />
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              aria-label="Filter task status"
-              className="border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
-            >
-              <option value="all">All statuses</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="assigned">Assigned</option>
-              <option value="in_progress">In progress</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </div>
-        </div>
-
-        {isLoading ? (
-          <PageLoader />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            icon={<ClipboardList className="h-8 w-8" />}
-            title={
-              search || statusFilter !== 'all' ? 'No matching task records' : 'No task records yet'
-            }
-            description={
-              search || statusFilter !== 'all'
-                ? 'Try another search or status filter.'
-                : 'Created tasks and their linked report details will appear here.'
-            }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 bg-gray-50/80">
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Task
-                  </th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Submitted report(s)
-                  </th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Crew head
-                  </th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Companions
-                  </th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Schedule
-                  </th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                    Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {rows.map((task) => {
-                  const linkedReports = (task.reportIds ?? [])
-                    .map((reportId) => reportsById.get(reportId))
-                    .filter(Boolean) as ReportRecord[];
-                  const companionIds = [
-                    ...new Set(task.crewIds ?? task.crewMemberIds ?? []),
-                  ].filter((id) => id !== task.crewLeadId);
-                  const lead = task.crewLeadId ? crewById.get(task.crewLeadId) : undefined;
-                  const attendanceById = new Map(
-                    (task.companionAttendance ?? []).map((item) => [item.userId, item]),
-                  );
-
-                  return (
-                    <tr key={task.taskId} className="align-top hover:bg-gray-50/60">
-                      <td className="px-5 py-4">
-                        <p className="font-semibold text-gray-900">
-                          {task.title || 'Cleanup task'}
-                        </p>
-                        {task.description && (
-                          <p className="mt-1 max-w-[220px] truncate text-xs text-gray-500">
-                            {task.description}
-                          </p>
-                        )}
-                        <p className="mt-1 font-mono text-[10px] text-gray-400">
-                          #{task.taskId.slice(-8).toUpperCase()}
-                        </p>
-                      </td>
-                      <td className="max-w-[360px] px-5 py-4">
-                        {linkedReports.length ? (
-                          <div className="space-y-3">
-                            {linkedReports.map((report) => (
-                              <div
-                                key={report.reportId}
-                                className="border-l-2 border-primary-200 pl-3"
-                              >
-                                <p className="truncate font-medium text-gray-800">
-                                  {report.address ||
-                                    report.type?.replace(/_/g, ' ') ||
-                                    `Report #${report.reportId.slice(-6)}`}
-                                </p>
-                                <p className="mt-0.5 text-xs text-gray-500">
-                                  Submitted by{' '}
-                                  <span className="font-medium text-gray-700">
-                                    {report.submitterName || 'Community member'}
-                                  </span>
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-gray-400">
-                                  {formatDate(report.createdAt)}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400">No linked report</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4">
-                        {lead ? (
-                          <CrewPerson
-                            name={lead.name || lead.email || task.crewLeadId || 'Crew member'}
-                            email={lead.email}
-                            label="Lead"
-                          />
-                        ) : (
-                          <span className="text-xs text-gray-400">
-                            {task.crewLeadId || 'Not assigned'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4">
-                        {companionIds.length ? (
-                          <div className="space-y-2">
-                            {companionIds.map((id) => {
-                              const member = crewById.get(id);
-                              const attendance = attendanceById.get(id);
-                              return (
-                                <div key={id}>
-                                  <CrewPerson
-                                    name={attendance?.name || member?.name || member?.email || id}
-                                    email={member?.email}
-                                  />
-                                  <span
-                                    className={`ml-10 mt-0.5 inline-block text-[10px] font-semibold ${attendance ? (attendance.present ? 'text-emerald-700' : 'text-red-600') : 'text-gray-400'}`}
-                                  >
-                                    {attendance
-                                      ? attendance.present
-                                        ? 'Present'
-                                        : 'Absent'
-                                      : task.status === 'completed'
-                                        ? 'Attendance not recorded'
-                                        : 'Attendance pending'}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400">No companions recorded</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4 text-xs text-gray-600">
-                        <p className="flex items-center gap-1.5 whitespace-nowrap">
-                          <CalendarDays className="h-3.5 w-3.5 text-gray-400" />
-                          {formatDate(task.scheduledAt)}
-                        </p>
-                        <p className="mt-2 flex items-center gap-1.5 whitespace-nowrap">
-                          <Clock3 className="h-3.5 w-3.5 text-gray-400" />
-                          Due {formatDate(task.dueAt)}
-                        </p>
-                      </td>
-                      <td className="px-5 py-4">
-                        <StatusBadge status={task.status} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+              <Select
+                label={tr.records.status}
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                placeholder={tr.common.all}
+                options={STATUSES.map((s) => ({
+                  value: s,
+                  label: (tr.status as Record<string, string>)[s],
+                }))}
+              />
+            </div>
           </div>
         )}
-      </section>
-    </div>
+
+        {loading ? (
+          <TableSkeleton rows={6} cols={6} />
+        ) : error ? (
+          <LoadError onRetry={() => void load()} />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon="document"
+            title={filtered ? tr.records.noMatch : tr.records.emptyTitle}
+            description={filtered ? tr.records.noMatchBody : tr.records.emptyBody}
+          />
+        ) : (
+          <Table
+            head={[
+              tr.records.colTask,
+              tr.records.colReports,
+              tr.records.colLead,
+              tr.records.colCompanions,
+              tr.records.colWhen,
+              tr.records.colStatus,
+            ]}
+            minWidth={1080}
+          >
+            {rows.map((t) => {
+              const linked = (t.reportIds ?? [])
+                .map((id) => reportsById.get(id))
+                .filter(Boolean) as ReportRecord[];
+              const companionIds = [...new Set(t.crewIds ?? t.crewMemberIds ?? [])].filter(
+                (id) => id !== t.crewLeadId,
+              );
+              const lead = t.crewLeadId ? crewById.get(t.crewLeadId) : undefined;
+              const attendance = new Map((t.companionAttendance ?? []).map((a) => [a.userId, a]));
+              return (
+                <tr key={t.taskId} className="align-top transition-colors hover:bg-bg/60">
+                  <Td className="max-w-[220px] !align-top">
+                    <p className="font-semibold">{t.title || tr.records.untitled}</p>
+                    {t.description && (
+                      <p className="mt-1 truncate text-xs text-muted">{t.description}</p>
+                    )}
+                    <p className="mt-1 font-mono text-[11px] text-muted">#{shortId(t.taskId, 8)}</p>
+                  </Td>
+                  <Td className="max-w-[340px] !align-top">
+                    {linked.length ? (
+                      <div className="space-y-3">
+                        {linked.map((r) => (
+                          <div key={r.reportId} className="border-l-[3px] border-sage pl-3">
+                            <p className="truncate font-medium">
+                              {r.address || typeLabel(tr, r.type) || `#${shortId(r.reportId)}`}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted">
+                              {tr.records.sentBy(r.submitterName || tr.common.community)}
+                            </p>
+                            <p className="text-[11px] text-muted">{fmtDateTime(tr, r.createdAt)}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted">{tr.records.noReport}</span>
+                    )}
+                  </Td>
+                  <Td className="!align-top">
+                    {lead ? (
+                      <Person
+                        name={lead.name || lead.email || tr.records.crewMember}
+                        email={lead.email}
+                        tag={tr.records.lead}
+                      />
+                    ) : (
+                      <span className="text-xs text-muted">
+                        {t.crewLeadId || tr.records.noLead}
+                      </span>
+                    )}
+                  </Td>
+                  <Td className="!align-top">
+                    {companionIds.length ? (
+                      <div className="space-y-3">
+                        {companionIds.map((id) => {
+                          const m = crewById.get(id);
+                          const a = attendance.get(id);
+                          return (
+                            <div key={id}>
+                              <Person
+                                name={a?.name || m?.name || m?.email || id}
+                                email={m?.email}
+                              />
+                              <span
+                                className={clsx(
+                                  'ml-[42px] mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                  a
+                                    ? a.present
+                                      ? 'bg-sage text-black'
+                                      : 'bg-ink text-bg'
+                                    : 'bg-surface2 text-muted',
+                                )}
+                              >
+                                <Icon
+                                  name={a ? (a.present ? 'check' : 'close') : 'clock'}
+                                  size={12}
+                                />
+                                {a
+                                  ? a.present
+                                    ? tr.records.present
+                                    : tr.records.absent
+                                  : t.status === 'completed'
+                                    ? tr.records.notRecorded
+                                    : tr.records.pending}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted">{tr.records.noCompanions}</span>
+                    )}
+                  </Td>
+                  <Td className="whitespace-nowrap text-xs !align-top">
+                    <p className="flex items-center gap-1.5">
+                      <Icon name="calendar" size={16} className="text-muted" />
+                      {fmtDateTime(tr, t.scheduledAt)}
+                    </p>
+                    <p className="mt-2 flex items-center gap-1.5 text-muted">
+                      <Icon name="clock" size={16} />
+                      {tr.records.due(fmtDateTime(tr, t.dueAt))}
+                    </p>
+                  </Td>
+                  <Td className="!align-top">
+                    <StatusBadge status={t.status} />
+                  </Td>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </Card>
+    </Page>
   );
 }
 
-function SummaryCard({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-}) {
-  return (
-    <div className="flex items-center gap-3 border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="flex h-10 w-10 items-center justify-center bg-primary-50 text-primary-700">
-        {icon}
-      </div>
-      <div>
-        <p className="text-xs font-medium text-gray-500">{label}</p>
-        <p className="mt-0.5 text-2xl font-bold tabular-nums text-gray-900">{value}</p>
-      </div>
-    </div>
-  );
-}
-
-function CrewPerson({ name, email, label }: { name: string; email?: string; label?: string }) {
+function Person({ name, email, tag }: { name: string; email?: string; tag?: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-primary-50 text-[11px] font-bold text-primary-700">
-        {initials(name)}
-      </span>
+      <Avatar name={name} size={32} />
       <span className="min-w-0">
-        <span className="block truncate text-xs font-medium text-gray-800">{name}</span>
-        {label && (
-          <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-            {label}
+        <span className="block max-w-[180px] truncate text-sm font-medium">{name}</span>
+        {tag && (
+          <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            {tag}
           </span>
         )}
         {email && (
-          <span className="block max-w-[180px] truncate text-[10px] text-gray-400">{email}</span>
+          <span className="block max-w-[180px] truncate text-[11px] text-muted">{email}</span>
         )}
       </span>
     </div>

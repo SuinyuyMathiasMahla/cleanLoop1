@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Send, Bell, Users, AlertCircle, CheckCircle } from 'lucide-react';
-import { format, formatDistanceToNow } from 'date-fns';
+import clsx from 'clsx';
 import { notificationsApi } from '../services/api';
-import { Button } from '../components/common/Button';
-import { Input, Textarea, Select } from '../components/common/Input';
-import { EmptyState } from '../components/common/EmptyState';
+import { Button, ButtonState } from '../components/common/Button';
+import { Input, Textarea } from '../components/common/Input';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
+import { Banner, Card, CardHead, Page, PageHead, Segmented } from '../ui/blocks';
+import { Icon, useShake } from '../ui/core';
+import { RingMark } from '../ui/Logo';
+import { ago, fmtDate, useT, validDate } from '../i18n';
 
 interface Notification {
   notificationId: string;
@@ -18,322 +21,237 @@ interface Notification {
   readCount?: number;
 }
 
-interface FormData {
-  title: string;
-  message: string;
-  recipients: string;
-}
-
-const RECIPIENT_OPTIONS = [
-  { value: 'all_citizens', label: 'All Citizens' },
-  { value: 'all_crew', label: 'All Crew' },
-  { value: 'all_users', label: 'All Users (Citizens + Crew)' },
-];
-
-const RECIPIENT_LABELS: Record<string, string> = {
-  all_citizens: 'All Citizens',
-  all_crew: 'All Crew',
-  all_users: 'All Users',
-};
-
-const EMPTY_FORM: FormData = { title: '', message: '', recipients: 'all_citizens' };
+type Recipients = 'all_citizens' | 'all_crew' | 'all_users';
+const RECIPIENTS: Recipients[] = ['all_citizens', 'all_crew', 'all_users'];
+const MAX = 500;
+const EMPTY = { title: '', message: '', recipients: 'all_citizens' as Recipients };
 
 export function NotificationsPage() {
-  const [form, setForm] = useState<FormData>(EMPTY_FORM);
-  const [formErrors, setFormErrors] = useState<Partial<FormData>>({});
-  const [sending, setSending] = useState(false);
+  const tr = useT();
+  const [form, setForm] = useState(EMPTY);
+  const [tried, setTried] = useState(false);
+  const [state, setState] = useState<ButtonState>('idle');
   const [sendError, setSendError] = useState<string | null>(null);
-  const [sendSuccess, setSendSuccess] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [sentTo, setSentTo] = useState<number | null>(null);
+  const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const { shakeClass, onAnimationEnd, shake } = useShake();
 
-  useEffect(() => {
-    loadNotifications();
-  }, []);
-
-  // Load sent history from DynamoDB (admin's sent_log records)
-  const loadNotifications = async () => {
+  const load = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await notificationsApi.list();
-      // Lambda returns both data and notifications keys — check all shapes
-      const items: Notification[] =
-        res.data?.data ?? res.data?.notifications ?? res.data?.items ?? [];
-      // Only show sent_log records in the history table (filter out anything else)
-      const sentLogs = items.filter(
-        (n) => !n.recipients || (n as any).type === 'sent_log' || n.recipients,
-      );
-      setNotifications(sentLogs);
+      // The API has returned this list under several keys over time.
+      setItems(res.data?.data ?? res.data?.notifications ?? res.data?.items ?? []);
     } catch {
-      setNotifications([]);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
-  const validate = () => {
-    const errs: Partial<FormData> = {};
-    if (!form.title.trim()) errs.title = 'Title is required';
-    if (!form.message.trim()) errs.message = 'Message is required';
-    if (!form.recipients) errs.recipients = 'Select recipients';
-    setFormErrors(errs);
-    return Object.keys(errs).length === 0;
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const errs = {
+    title: form.title.trim() ? undefined : tr.notify.errTitle,
+    message: form.message.trim() ? undefined : tr.notify.errMessage,
   };
 
-  const handleSend = async () => {
-    if (!validate()) return;
-    setSending(true);
+  const send = async () => {
+    setTried(true);
+    if (errs.title || errs.message) return shake();
+    setState('loading');
     setSendError(null);
-    setSendSuccess(false);
+    setSentTo(null);
     try {
-      const res = await notificationsApi.send({ ...form });
+      const res = await notificationsApi.send({
+        ...form,
+        title: form.title.trim(),
+        message: form.message.trim(),
+      });
       const sent = res.data?.sent ?? 0;
-
       if (sent === 0) {
-        setSendError(
-          'Notification sent but reached 0 users — check that users exist in the system',
-        );
+        setState('idle');
+        setSendError(tr.notify.errNobody);
         return;
       }
-
-      // Optimistically add to history — real data comes from DynamoDB on next load
+      // Shown at once; the saved history replaces it on the next load.
       const now = new Date().toISOString();
-      const newNotif: Notification = {
-        notificationId: Date.now().toString(),
-        title: form.title,
-        message: form.message,
-        recipients: form.recipients,
-        sentAt: now,
-        createdAt: now,
-        totalCount: sent,
-        readCount: 0,
-      };
-      setNotifications((prev) => [newNotif, ...prev]);
-      setSendSuccess(true);
-      setForm(EMPTY_FORM);
-      setTimeout(() => setSendSuccess(false), 4000);
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Failed to send notification');
-    } finally {
-      setSending(false);
+      setItems((prev) => [
+        {
+          notificationId: Date.now().toString(),
+          title: form.title,
+          message: form.message,
+          recipients: form.recipients,
+          sentAt: now,
+          createdAt: now,
+          totalCount: sent,
+          readCount: 0,
+        },
+        ...prev,
+      ]);
+      setState('done');
+      setSentTo(sent);
+      setTimeout(() => {
+        setState('idle');
+        setForm(EMPTY);
+        setTried(false);
+      }, 900);
+      setTimeout(() => setSentTo(null), 5000);
+    } catch {
+      setState('idle');
+      setSendError(tr.notify.errSend);
+      shake();
     }
   };
 
-  const charCount = form.message.length;
-  const maxChars = 500;
+  const recipientLabel = (r?: string) =>
+    r ? ((tr.recipients as Record<string, string>)[r] ?? r) : '—';
 
   return (
-    <div className="p-6 space-y-6 max-w-[1400px]">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">Notifications</h1>
-        <p className="text-sm text-gray-500 mt-1">Send notifications to users in the system</p>
-      </div>
+    <Page>
+      <PageHead title={tr.notify.title} sub={tr.notify.sub} />
 
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
-        {/* ── Compose ── */}
-        <div className="xl:col-span-2 space-y-5">
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-            <h2 className="font-semibold text-gray-900 mb-1 flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary-50">
-                <Bell className="w-4 h-4 text-primary-600" />
-              </span>
-              Send notification
-            </h2>
-            <p className="mb-5 text-xs text-gray-400">
-              Delivered in the app to everyone in the selected group.
-            </p>
-
-            {sendSuccess && (
-              <div className="mb-4 flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm text-green-700">
-                <CheckCircle className="w-4 h-4" /> Notification sent successfully!
-              </div>
-            )}
-            {sendError && (
-              <div className="mb-4 flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm text-red-700">
-                <AlertCircle className="w-4 h-4" /> {sendError}
-              </div>
-            )}
-
-            <div className="space-y-4">
-              <Input
-                label="Title"
-                value={form.title}
-                onChange={(e) => {
-                  setForm((f) => ({ ...f, title: e.target.value }));
-                  if (formErrors.title) setFormErrors((p) => ({ ...p, title: undefined }));
-                }}
-                placeholder="e.g. Collection Schedule Update"
-                error={formErrors.title}
-                required
-              />
-
+      <div className="grid gap-6 xl:grid-cols-5">
+        <div className="space-y-6 xl:col-span-2">
+          <Card>
+            <h2 className="text-lg font-bold tracking-head">{tr.notify.compose}</h2>
+            <p className="mb-5 text-sm text-muted">{tr.notify.composeSub}</p>
+            <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
+              {sentTo !== null && <Banner tone="success">{tr.notify.sent(sentTo)}</Banner>}
+              {sendError && <Banner tone="error">{sendError}</Banner>}
               <div>
-                <Textarea
-                  label="Message"
-                  value={form.message}
-                  onChange={(e) => {
-                    if (e.target.value.length <= maxChars) {
-                      setForm((f) => ({ ...f, message: e.target.value }));
-                      if (formErrors.message) setFormErrors((p) => ({ ...p, message: undefined }));
-                    }
-                  }}
-                  placeholder="Enter your notification message..."
-                  rows={4}
-                  error={formErrors.message}
-                  required
+                <p className="mb-2 px-1 text-sm font-semibold">{tr.notify.to}</p>
+                <Segmented<Recipients>
+                  label={tr.notify.to}
+                  value={form.recipients}
+                  onChange={(recipients) => setForm((f) => ({ ...f, recipients }))}
+                  options={RECIPIENTS.map((r) => ({ value: r, label: tr.recipients[r] }))}
                 />
-                <div
-                  className={`text-xs text-right mt-1 ${charCount > maxChars * 0.9 ? 'text-amber-500' : 'text-gray-400'}`}
-                >
-                  {charCount}/{maxChars}
-                </div>
               </div>
-
-              <Select
-                label="Recipients"
-                value={form.recipients}
-                onChange={(e) => setForm((f) => ({ ...f, recipients: e.target.value }))}
-                options={RECIPIENT_OPTIONS}
-                error={formErrors.recipients}
+              <Input
+                label={tr.notify.fTitle}
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                error={errs.title}
+                showError={tried}
+                hint={tr.notify.fTitleHint}
+                maxLength={80}
                 required
               />
-
-              <Button
-                variant="primary"
-                isLoading={sending}
-                onClick={handleSend}
-                leftIcon={<Send className="w-4 h-4" />}
-                className="w-full"
-              >
-                {sending ? 'Sending...' : 'Send Notification'}
+              <Textarea
+                label={tr.notify.fMessage}
+                value={form.message}
+                onChange={(e) =>
+                  e.target.value.length <= MAX &&
+                  setForm((f) => ({ ...f, message: e.target.value }))
+                }
+                rows={5}
+                error={errs.message}
+                showError={tried}
+                counter={`${form.message.length}/${MAX}`}
+                required
+              />
+              <Button full size="lg" icon="send" state={state} onClick={() => void send()}>
+                {tr.notify.send}
               </Button>
             </div>
-          </div>
+          </Card>
 
-          {/* Preview */}
-          {(form.title || form.message) && (
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">
-                Preview
-              </p>
-              <div className="bg-gray-900 rounded-2xl p-4 text-white shadow-inner">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <Bell className="w-4 h-4 text-white" />
-                  </div>
-                  <p className="text-xs text-gray-400">CleanLoop · now</p>
+          {/* What it looks like on a phone. */}
+          <div aria-label={tr.notify.preview}>
+            <p className="overline mb-3 px-1">{tr.notify.preview}</p>
+            <div className="rounded-hero bg-black p-4 text-white">
+              <div className="rounded-card bg-white/10 p-4 backdrop-blur">
+                <div className="flex items-center gap-2 text-xs text-white/70">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-forest text-white">
+                    <RingMark size={18} />
+                  </span>
+                  <span className="font-semibold">CleanLoop</span>
+                  <span>· {tr.notify.now}</span>
                 </div>
-                <p className="font-semibold text-sm mb-1">{form.title || 'Notification title'}</p>
-                <p className="text-sm text-gray-300 leading-relaxed">
-                  {form.message || 'Your message will appear here...'}
+                <p className="mt-3 font-bold">{form.title || tr.notify.sampleTitle}</p>
+                <p className="mt-1 text-sm leading-relaxed text-white/80">
+                  {form.message || tr.notify.sampleBody}
                 </p>
-                {form.recipients && (
-                  <div className="mt-3 flex items-center gap-1 text-xs text-gray-400">
-                    <Users className="w-3 h-3" />
-                    <span>{RECIPIENT_LABELS[form.recipients] || form.recipients}</span>
-                  </div>
-                )}
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* ── History ── */}
-        <div className="xl:col-span-3">
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900">Sent Notifications</h2>
-              <button
-                onClick={loadNotifications}
-                className="text-xs text-primary-600 hover:underline"
-              >
-                Refresh
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50/80">
-                    <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                      Title
-                    </th>
-                    <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                      Recipients
-                    </th>
-                    <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                      Sent
-                    </th>
-                    <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                      Count
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={4}>
-                        <TableSkeleton rows={5} cols={4} />
-                      </td>
-                    </tr>
-                  ) : notifications.length === 0 ? (
-                    <tr>
-                      <td colSpan={4}>
-                        <EmptyState
-                          title="No notifications sent yet"
-                          description="Send your first notification using the form on the left."
-                          icon={<Bell className="w-8 h-8" />}
-                        />
-                      </td>
-                    </tr>
-                  ) : (
-                    notifications.map((n) => {
-                      const dateStr = n.sentAt ?? n.createdAt;
-                      const dateObj = dateStr ? new Date(dateStr) : null;
-                      const validDate = dateObj && !isNaN(dateObj.getTime());
-                      return (
-                        <tr
-                          key={n.notificationId}
-                          className="hover:bg-gray-50/70 transition-colors"
-                        >
-                          <td className="px-5 py-3.5">
-                            <p className="font-medium text-gray-900">{n.title}</p>
-                            <p className="text-xs text-gray-400 truncate max-w-[200px] mt-0.5">
-                              {n.message}
-                            </p>
-                          </td>
-                          <td className="px-5 py-3.5 text-sm">
-                            <span className="inline-flex items-center rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700">
-                              {RECIPIENT_LABELS[n.recipients ?? ''] ?? n.recipients ?? '—'}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-gray-500 whitespace-nowrap text-xs">
-                            {validDate ? (
-                              <>
-                                <div>{format(dateObj!, 'MMM d, yyyy')}</div>
-                                <div className="text-gray-400">
-                                  {formatDistanceToNow(dateObj!, { addSuffix: true })}
-                                </div>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5 text-sm">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-gray-700">
-                              <Users className="h-3 w-3" />
-                              {n.totalCount != null ? n.totalCount : '—'}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+              <p className="mt-3 flex items-center gap-1.5 px-1 text-xs text-white/60">
+                <Icon name="group" size={14} />
+                {recipientLabel(form.recipients)}
+              </p>
             </div>
           </div>
         </div>
+
+        <Card flush className="overflow-hidden xl:col-span-3">
+          <CardHead
+            icon="megaphone"
+            title={tr.notify.history}
+            sub={tr.notify.historySub(items.length)}
+            action={
+              <Button
+                variant="tonal"
+                size="sm"
+                icon="refresh"
+                isLoading={loading}
+                onClick={() => void load()}
+              >
+                {tr.common.refresh}
+              </Button>
+            }
+          />
+          {loading ? (
+            <TableSkeleton rows={5} cols={3} />
+          ) : loadFailed && items.length === 0 ? (
+            <LoadError onRetry={() => void load()} />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon="megaphone"
+              title={tr.notify.emptyTitle}
+              description={tr.notify.emptyBody}
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {items.map((n) => {
+                const when = validDate(n.sentAt ?? n.createdAt);
+                return (
+                  <li key={n.notificationId} className="flex gap-4 px-5 py-4 sm:px-6">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bg">
+                      <Icon name="megaphone" size={20} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <p className="font-semibold">{n.title}</p>
+                        <p className="text-xs text-muted">
+                          {when ? `${fmtDate(tr, when)} · ${ago(tr, when)}` : '—'}
+                        </p>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-sm text-muted">{n.message}</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {n.recipients && (
+                          <span className="inline-flex h-7 items-center gap-1 rounded-full bg-sage px-2.5 text-xs font-semibold text-black">
+                            <Icon name="group" size={14} />
+                            {recipientLabel(n.recipients)}
+                          </span>
+                        )}
+                        {n.totalCount != null && (
+                          <span className="inline-flex h-7 items-center rounded-full bg-bg px-2.5 text-xs font-semibold tabular-nums">
+                            {tr.notify.reached(n.totalCount)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
       </div>
-    </div>
+    </Page>
   );
 }

@@ -8,6 +8,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as fs from 'fs';
 import * as path from 'path';
 import { Construct } from 'constructs';
 import { functionDefaults } from '../lambda-defaults';
@@ -70,6 +71,12 @@ export class ComputeStack extends cdk.Stack {
 
     const lambdaDir = path.join(__dirname, '../../lambda');
 
+    // SLA values live in one data file, which the preview stand-in reads too, until
+    // admins can change them in the portal (S14, SCRUM-30).
+    const sla = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../config/sla.json'), 'utf8'),
+    ) as { reportAssignmentMinutes: number };
+
     // -- Reports Handler -------------------------------------------------------
     this.reportsHandler = new lambdaNodejs.NodejsFunction(this, 'ReportsHandler', {
       functionName: `cleanloop-reports-${stage}`,
@@ -87,7 +94,8 @@ export class ComputeStack extends cdk.Stack {
     tasksTable.grantReadWriteData(this.reportsHandler);
     // Automatic assignment writes the task's assignment item in the same transaction
     taskAssignmentsTable.grantReadWriteData(this.reportsHandler);
-    notificationsTable.grantWriteData(this.reportsHandler);
+    // Read and delete too: deleting an account removes the person's notifications
+    notificationsTable.grantReadWriteData(this.reportsHandler);
     mediaBucket.grantPut(this.reportsHandler);
     mediaBucket.grantRead(this.reportsHandler);
     mediaBucket.grantDelete(this.reportsHandler);
@@ -95,6 +103,13 @@ export class ComputeStack extends cdk.Stack {
       new iam.PolicyStatement({
         actions: ['events:PutEvents'],
         resources: ['*'],
+      }),
+    );
+    // DELETE /profile removes the citizen's own sign-in
+    this.reportsHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['cognito-idp:AdminDeleteUser'],
+        resources: [userPool.userPoolArn],
       }),
     );
 
@@ -203,6 +218,33 @@ export class ComputeStack extends cdk.Stack {
       ruleName: `cleanloop-email-reminder-${stage}`,
       schedule: events.Schedule.rate(cdk.Duration.minutes(30)),
       targets: [new targets.LambdaFunction(emailReminderHandler)],
+    });
+
+    // -- SLA Watchdog (Scheduled) ----------------------------------------------
+    // Every minute: reports pending past their SLA and tasks past their due time are
+    // escalated to admins once. 43,200 runs a month sit inside the Lambda free tier.
+    const slaWatchdogHandler = new lambdaNodejs.NodejsFunction(this, 'SlaWatchdogHandler', {
+      functionName: `cleanloop-sla-watchdog-${stage}`,
+      ...functionDefaults,
+      entry: path.join(lambdaDir, 'sla-watchdog/handler.ts'),
+      handler: 'handler',
+      environment: {
+        ...commonEnv,
+        SLA_REPORT_ASSIGNMENT_MINUTES: String(sla.reportAssignmentMinutes),
+      },
+      timeout: cdk.Duration.seconds(50),
+      memorySize: 256,
+    });
+
+    reportsTable.grantReadWriteData(slaWatchdogHandler);
+    tasksTable.grantReadWriteData(slaWatchdogHandler);
+    usersTable.grantReadData(slaWatchdogHandler);
+    notificationsTable.grantWriteData(slaWatchdogHandler);
+
+    new events.Rule(this, 'SlaWatchdogRule', {
+      ruleName: `cleanloop-sla-watchdog-${stage}`,
+      schedule: events.Schedule.rate(cdk.Duration.minutes(1)),
+      targets: [new targets.LambdaFunction(slaWatchdogHandler)],
     });
   }
 }

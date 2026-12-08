@@ -1,0 +1,28 @@
+name: Story
+description: Something a citizen, crew member or admin needs to be able to do
+labels: [story]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      description: As a ..., I want ..., so that ...
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Given ..., when ..., then ... One criterion per line.
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirements
+      description: SRS IDs this story covers, for example FR-002, BR-003
+  - type: input
+    id: epic
+    attributes:
+      label: Epic
+      description: The epic issue this belongs to, for example #26

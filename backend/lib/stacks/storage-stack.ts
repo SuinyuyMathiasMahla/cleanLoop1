@@ -60,6 +60,13 @@ export class StorageStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // Short codes guests type to track a report (R9). Sparse: older reports have no code.
+    this.reportsTable.addGlobalSecondaryIndex({
+      indexName: 'TrackingIndex',
+      partitionKey: { name: 'trackingCode', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.KEYS_ONLY,
+    });
+
     // ── UsersTable ────────────────────────────────────────────────────────────
     this.usersTable = new dynamodb.Table(this, 'UsersTable', {
       tableName: `cleanloop-users-${stage}`,

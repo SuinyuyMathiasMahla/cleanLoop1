@@ -1,0 +1,44 @@
+import { test, expect } from '../fixtures';
+import { APP, takePhoto } from './helpers';
+
+test.describe('guest', () => {
+  test('reports without an account, then checks the status with the code', async ({ page }) => {
+    await page.goto(APP);
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: /^Overflowing bin/ }).click();
+    await page.getByRole('textbox', { name: 'Your name' }).fill('Test Guest');
+
+    const created = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/reports/guest',
+    );
+    await page.getByRole('button', { name: 'Send report' }).click();
+    expect((await created).status()).toBeLessThan(300);
+    await expect(page.getByRole('heading', { name: 'Sent.' })).toBeVisible();
+    // Six-character tracking code from an alphabet without look-alikes (no I, L, O, S, 0, 1, 5)
+    const code = (
+      await page
+        .getByText(/^[A-HJKMNP-RT-Z2-46-9]{6}$/)
+        .first()
+        .textContent()
+    )?.trim();
+    expect(code, 'report code shown after sending').toBeTruthy();
+
+    // Back to the start, then look the report up by its code as a guest would
+    await page.goto(APP);
+    await page.getByRole('button', { name: 'Check a report' }).click();
+    await page.getByRole('textbox', { name: 'Report code' }).fill(code!);
+    await page.getByRole('button', { name: 'Check status' }).click();
+    await expect(page.getByText(/Step [1-4] of 4/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check another report' })).toBeVisible();
+  });
+
+  test('an unknown code is not found', async ({ page }) => {
+    await page.goto(APP);
+    await page.getByRole('button', { name: 'Check a report' }).click();
+    await page.getByRole('textbox', { name: 'Report code' }).fill('r-does-not-exist');
+    await page.getByRole('button', { name: 'Check status' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByText(/Step [1-4] of 4/)).toHaveCount(0);
+  });
+});

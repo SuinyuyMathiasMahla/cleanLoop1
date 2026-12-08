@@ -5,7 +5,8 @@
 // Run through `node frontend/preview-server/start.mjs` (see README.md in this folder).
 
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createSeed } from './seed.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
@@ -13,8 +14,21 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_ASSIGN_KM = 25;
+// The same SLA file the backend deploys with (backend/config/sla.json)
+const SLA = JSON.parse(
+  readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
+);
+const SLA_SWEEP_MS = 60 * 1000;
 
-let db = createSeed();
+let dataMode = process.env.PREVIEW_DATA === 'empty' ? 'empty' : 'sample';
+let db = createSeed({ empty: dataMode === 'empty' });
+
+/** Switch between the sample data and an empty start (accounts only). */
+export function resetPreviewData(mode = dataMode) {
+  dataMode = mode === 'empty' ? 'empty' : 'sample';
+  db = createSeed({ empty: dataMode === 'empty' });
+  return dataMode;
+}
 const now = () => new Date().toISOString();
 
 // ── HTTP helpers ──────────────────────────────────────────────────────────────
@@ -171,14 +185,44 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+// Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
+// normalizeCode.
+const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
+const cleanWard = (w) => (typeof w === 'string' && w.trim() && !COORDS.test(w) ? w.trim() : null);
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRTUVWXYZ2346789';
+const newCode = () =>
+  Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+function normalizeCode(input) {
+  if (typeof input !== 'string') return null;
+  const code = input
+    .toUpperCase()
+    .replace(/[\s-]/g, '')
+    .replace(/^CL(?=.{6}$)/, '');
+  return new RegExp(`^[${CODE_ALPHABET}]{6}$`).test(code) ? code : null;
+}
+const ORDER = ['pending', 'assigned', 'in_progress', 'resolved'];
+function stepsOf(r, task) {
+  const reached = (s) => ORDER.indexOf(r.status) >= ORDER.indexOf(s);
+  return {
+    reported: r.createdAt ?? null,
+    assigned: reached('assigned') ? (r.assignedAt ?? task?.createdAt ?? null) : null,
+    onSite: reached('in_progress') ? (r.startedAt ?? task?.startedAt ?? null) : null,
+    cleaned: reached('resolved') ? (r.completedAt ?? task?.completedAt ?? null) : null,
+  };
+}
+const firstName = (name) => (typeof name === 'string' && name.trim().split(/\s+/)[0]) || null;
+
 function presentReport(r, viewerId) {
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
-  const { reportId, type, status, ward, address, lat, lng, description, createdAt } = r;
+  const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
     reportId,
+    trackingCode: r.trackingCode ?? null,
     type,
     status,
-    ward,
+    ward: cleanWard(r.ward),
+    steps: stepsOf(r, task),
+    crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
     address,
     lat,
     lng,
@@ -251,7 +295,12 @@ function autoAssign(report) {
     updatedAt: now(),
   };
   db.tasks.unshift(task);
-  Object.assign(report, { status: 'assigned', assignedTaskId: task.taskId, updatedAt: now() });
+  Object.assign(report, {
+    status: 'assigned',
+    assignedTaskId: task.taskId,
+    assignedAt: now(),
+    updatedAt: now(),
+  });
   notify(
     c.userId,
     'task_assigned',
@@ -283,17 +332,51 @@ const routes = [];
 const route = (method, pattern, fn) =>
   routes.push({ method, re: new RegExp(`^${pattern.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`), fn });
 
+const ALERT_KINDS = ['community', 'tasks'];
+const profileOf = (u) => ({
+  userId: u.userId,
+  email: u.email,
+  name: u.name,
+  phone: u.phone,
+  role: u.role,
+  language: u.language === 'fr' ? 'fr' : 'en',
+  alerts: Object.fromEntries(ALERT_KINDS.map((k) => [k, u.alerts?.[k] !== false])),
+});
 route('GET', '/profile', ({ caller }) => {
   if (!caller) fail(403, 'Forbidden');
-  const u = db.users.find((x) => x.userId === caller.userId);
-  return { userId: u.userId, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  return profileOf(db.users.find((x) => x.userId === caller.userId));
 });
 route('PATCH', '/profile', ({ caller, body }) => {
   if (!caller) fail(403, 'Forbidden');
   const u = db.users.find((x) => x.userId === caller.userId);
+  if (body.language !== undefined && !['en', 'fr'].includes(body.language))
+    fail(400, 'language must be one of: en, fr');
+  if (body.alerts !== undefined) {
+    const a = body.alerts;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) fail(400, 'alerts must be an object');
+    for (const [k, v] of Object.entries(a))
+      if (!ALERT_KINDS.includes(k) || typeof v !== 'boolean')
+        fail(400, `alerts takes true or false for: ${ALERT_KINDS.join(', ')}`);
+    u.alerts = { ...profileOf(u).alerts, ...a };
+  }
   if (typeof body.name === 'string') u.name = body.name.trim().slice(0, 80) || u.name;
   if (typeof body.phone === 'string') u.phone = body.phone.trim();
-  return { userId: u.userId, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  if (body.language) u.language = body.language;
+  return profileOf(u);
+});
+route('DELETE', '/profile', ({ caller }) => {
+  if (!caller) fail(403, 'Forbidden');
+  if (isAdmin(caller) || isCrew(caller)) fail(403, 'Staff accounts are removed by an admin');
+  let reportsKept = 0;
+  for (const r of db.reports) {
+    if (r.submittedBy !== caller.userId) continue;
+    delete r.submittedBy;
+    r.submittedByName = null;
+    reportsKept++;
+  }
+  db.notifications = db.notifications.filter((n) => n.userId !== caller.userId);
+  db.users = db.users.filter((u) => u.userId !== caller.userId);
+  return { deleted: true, reportsKept };
 });
 
 function createReport({ caller, body }) {
@@ -313,7 +396,9 @@ async function saveReport({ caller, body }) {
     reportId: `r-${randomUUID().slice(0, 8)}`,
     type,
     status: 'pending',
-    ...(lat != null ? { ward: `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}` } : {}),
+    trackingCode: newCode(),
+    // The real API names the ward from the coordinates with Google; here only a sent ward
+    ...(cleanWard(body.ward) ? { ward: cleanWard(body.ward) } : {}),
     address: body.address ?? `${lat},${lng}`,
     lat,
     lng,
@@ -425,8 +510,19 @@ route('POST', '/reports/{reportId}/comments', ({ caller, params, body }) => {
   return [201, { comment }];
 });
 route('GET', '/reports/{reportId}/status', ({ params }) => {
-  const r = findReport(params.reportId);
-  return { reportId: r.reportId, status: r.status, updatedAt: r.updatedAt };
+  const code = normalizeCode(decodeURIComponent(params.reportId));
+  const r = code
+    ? (db.reports.find((x) => x.trackingCode === code) ?? fail(404, 'Report not found'))
+    : findReport(params.reportId);
+  const view = presentReport(r);
+  return {
+    reportId: r.reportId,
+    trackingCode: view.trackingCode,
+    status: r.status,
+    steps: view.steps,
+    crewName: view.crewName,
+    updatedAt: r.updatedAt,
+  };
 });
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -455,7 +551,12 @@ function setReports(task, from, to) {
     if (!from.includes(r.status)) continue;
     r.status = to;
     r.updatedAt = now();
-    if (to === 'pending') r.assignedTaskId = null;
+    if (to === 'in_progress') r.startedAt = now();
+    if (to === 'pending') {
+      r.assignedTaskId = null;
+      delete r.assignedAt;
+      delete r.startedAt;
+    }
     if (to === 'resolved') r.completedAt = now();
   }
 }
@@ -482,8 +583,14 @@ route('POST', '/tasks', ({ caller, body }) => {
   };
   db.tasks.unshift(task);
   for (const r of db.reports) {
-    if (task.reportIds.includes(r.reportId))
-      Object.assign(r, { status: 'assigned', assignedTaskId: task.taskId, updatedAt: now() });
+    if (!task.reportIds.includes(r.reportId)) continue;
+    Object.assign(r, {
+      status: 'assigned',
+      assignedTaskId: task.taskId,
+      assignedAt: now(),
+      updatedAt: now(),
+    });
+    delete r.startedAt;
   }
   [...new Set([task.crewLeadId, ...task.crewIds].filter(Boolean))].forEach((id) =>
     notify(id, 'task_assigned', 'New task assigned', `You have been assigned to "${task.title}".`, {
@@ -764,6 +871,78 @@ function seedPhoto(n) {
 <text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
 }
 
+// ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
+const ACTIVE_TASK_STATUSES = ['assigned', 'scheduled', 'in_progress'];
+
+/** Stores an alert under a fixed ID, once, as the Lambda does. */
+function notifyOnce(notificationId, userId, type, title, body, extra = {}) {
+  if (db.notifications.some((n) => n.notificationId === notificationId)) return;
+  db.notifications.unshift({
+    notificationId,
+    userId,
+    type,
+    title,
+    body,
+    taskId: extra.taskId ?? null,
+    reportId: extra.reportId ?? null,
+    read: false,
+    createdAt: now(),
+  });
+}
+
+function waited(minutes) {
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+/** Escalates reports pending past their SLA and tasks past their due time, once each. */
+export function runSlaWatchdog(at = new Date()) {
+  const minutes = SLA.reportAssignmentMinutes;
+  const cutoff = new Date(at.getTime() - minutes * 60 * 1000).toISOString();
+  const nowIso = at.toISOString();
+  const admins = db.users.filter((u) => u.role === 'ADMIN').map((u) => u.userId);
+  let reportsEscalated = 0;
+  let tasksEscalated = 0;
+
+  for (const r of db.reports) {
+    if (r.status !== 'pending' || r.slaEscalatedAt || !(r.createdAt <= cutoff)) continue;
+    for (const userId of admins) {
+      notifyOnce(
+        `sla-report-${r.reportId}-${userId}`,
+        userId,
+        'report_overdue',
+        'Report waiting too long',
+        `Report ${r.reportId} at ${r.address ?? 'an unknown location'} has waited more than ${waited(minutes)} without a crew. Assign it by hand.`,
+        { reportId: r.reportId },
+      );
+    }
+    r.slaEscalatedAt = nowIso;
+    reportsEscalated += 1;
+  }
+
+  for (const t of db.tasks) {
+    if (!ACTIVE_TASK_STATUSES.includes(t.status) || t.overdueAt || t.overdueAlertSentAt) continue;
+    if (!(t.dueAt <= nowIso)) continue;
+    const recipients = [
+      ...new Set([t.crewLeadId, ...(t.crewIds ?? []), ...admins].filter(Boolean)),
+    ];
+    for (const userId of recipients) {
+      notifyOnce(
+        `overdue-${t.taskId}-${userId}`,
+        userId,
+        'task_overdue',
+        'Task overdue',
+        `Task "${t.title}" passed its due time without being completed.`,
+        { taskId: t.taskId },
+      );
+    }
+    t.overdueAt = nowIso;
+    t.overdueAlertSentAt = nowIso;
+    tasksEscalated += 1;
+  }
+  return { reportsEscalated, tasksEscalated };
+}
+
 // ── Server ────────────────────────────────────────────────────────────────────
 export function startPreviewServer() {
   const server = http.createServer(async (req, res) => {
@@ -784,10 +963,15 @@ export function startPreviewServer() {
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }
       if (url.pathname === '/__reset' && req.method === 'POST') {
-        db = createSeed();
-        return send(res, 200, { reset: true });
+        // POST /__reset?data=empty starts over with accounts only; ?data=sample restores the data.
+        const mode = resetPreviewData(url.searchParams.get('data') ?? dataMode);
+        return send(res, 200, { reset: true, data: mode });
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
+      // Runs the watchdog now instead of waiting for the next minute
+      if (url.pathname === '/__sla-sweep' && req.method === 'POST') {
+        return send(res, 200, runSlaWatchdog());
+      }
 
       const body = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
         ? json(await readBody(req))
@@ -830,9 +1014,11 @@ export function startPreviewServer() {
     else throw e;
   });
   // Bind to this machine only
-  server.listen(PORT, '127.0.0.1', () =>
-    console.log(`[preview] API and sign-in stand-in on ${BASE}`),
-  );
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`[preview] API and sign-in stand-in on ${BASE}`);
+    // Every minute, as EventBridge runs the Lambda; unref so it never keeps Node alive
+    setInterval(() => runSlaWatchdog(), SLA_SWEEP_MS).unref();
+  });
   return server;
 }
 

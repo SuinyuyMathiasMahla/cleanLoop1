@@ -80,8 +80,9 @@ export function parseNewReport(body: Record<string, any>): NewReportFields | { e
     type,
     lat,
     lng,
-    ward:
-      body.ward ?? (lat && lng ? `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}` : undefined),
+    // A ward is a place name. Coordinates sent as a ward are dropped; the service looks the
+    // ward up from the coordinates instead (see wardFromGeocode).
+    ward: cleanWard(body.ward),
     address: body.address ?? `${lat},${lng}`,
   };
 }
@@ -221,7 +222,8 @@ export function manualAlertBody(
   return `Report ${report.reportId} at ${report.address ?? 'an unknown location'} remains pending. ${distance}`;
 }
 
-export function typeLabel(type: unknown): string {
+export function typeLabel(type: unknown, language: Language = 'en'): string {
+  if (language === 'fr') return type === 'overflow' ? 'poubelle qui déborde' : 'dépôt sauvage';
   return type === 'overflow' ? 'overflowing bin' : 'illegal dumping';
 }
 
@@ -229,8 +231,113 @@ export function typeLabel(type: unknown): string {
 
 /** The fields anyone may see; no names, phone numbers or photo keys. */
 export function publicFields(report: Record<string, unknown>) {
-  const { reportId, type, status, ward, address, lat, lng, description, createdAt } = report;
-  return { reportId, type, status, ward, address, lat, lng, description, createdAt };
+  const { reportId, type, status, address, lat, lng, description, createdAt } = report;
+  const trackingCode = typeof report.trackingCode === 'string' ? report.trackingCode : null;
+  return {
+    reportId,
+    trackingCode,
+    type,
+    status,
+    ward: cleanWard(report.ward) ?? null,
+    address,
+    lat,
+    lng,
+    description,
+    createdAt,
+  };
+}
+
+// ── Wards ──────────────────────────────────────────────────────────────────
+
+const COORDINATES = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
+
+/** A ward name, or undefined for blanks and for coordinates stored as a ward by older apps. */
+export function cleanWard(ward: unknown): string | undefined {
+  if (typeof ward !== 'string') return undefined;
+  const name = ward.trim();
+  return name && !COORDINATES.test(name) ? name : undefined;
+}
+
+/**
+ * The ward from a Google reverse-geocoding result: the most local named area it has,
+ * in this order. Plus codes and street numbers are not wards.
+ */
+const WARD_TYPES = ['neighborhood', 'sublocality_level_1', 'sublocality', 'locality'] as const;
+
+export function wardFromGeocode(
+  components: { long_name?: unknown; types?: unknown }[] | undefined,
+): string | undefined {
+  for (const type of WARD_TYPES) {
+    const match = components?.find(
+      (c) => Array.isArray(c.types) && (c.types as unknown[]).includes(type),
+    );
+    const name = cleanWard(match?.long_name);
+    if (name) return name;
+  }
+  return undefined;
+}
+
+// ── Short report codes ─────────────────────────────────────────────────────
+
+/** No 0/O, 1/I/L or 5/S, so a code read aloud or off a cheap screen is typed right. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRTUVWXYZ2346789';
+export const CODE_LENGTH = 6;
+const CODE_PATTERN = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+
+/** A code from random bytes (crypto.getRandomValues in the service, fixed bytes in tests). */
+export function reportCode(bytes: Uint8Array): string {
+  let code = '';
+  for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return code;
+}
+
+/** What a person typed, as a code: case, spaces, dashes and a leading "CL" are ignored. */
+export function normalizeCode(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const code = input
+    .toUpperCase()
+    .replace(/[\s-]/g, '')
+    .replace(/^CL(?=.{6}$)/, '');
+  return CODE_PATTERN.test(code) ? code : null;
+}
+
+// ── Steps and crew, for the report tracker ─────────────────────────────────
+
+export interface ReportSteps {
+  reported: string | null;
+  assigned: string | null;
+  onSite: string | null;
+  cleaned: string | null;
+}
+
+/**
+ * When the report reached each step. Reports store assignedAt and startedAt from this
+ * change on; older ones fall back to their task's times. A step the report has not
+ * reached, or whose time is unknown, is null.
+ */
+export function reportSteps(
+  report: Record<string, unknown>,
+  task?: Record<string, unknown>,
+): ReportSteps {
+  const at = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  const status = report.status;
+  const reached = (step: 'assigned' | 'in_progress' | 'resolved') => {
+    const order = ['pending', 'assigned', 'in_progress', 'resolved'];
+    return order.indexOf(String(status)) >= order.indexOf(step);
+  };
+  return {
+    reported: at(report.createdAt),
+    assigned: reached('assigned') ? (at(report.assignedAt) ?? at(task?.createdAt)) : null,
+    onSite: reached('in_progress') ? (at(report.startedAt) ?? at(task?.startedAt)) : null,
+    cleaned: reached('resolved') ? (at(report.completedAt) ?? at(task?.completedAt)) : null,
+  };
+}
+
+/** The first name of the crew lead, so a citizen knows who is coming without a full name. */
+export function crewFirstName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  const first = name.trim().split(/\s+/)[0];
+  return first || null;
 }
 
 /** `likedBy` is a DynamoDB string set, read back as a Set (or a list in old items). */
@@ -253,10 +360,39 @@ export function normalizeComment(text: unknown): string | null {
   return body && body.length <= MAX_COMMENT_LENGTH ? body : null;
 }
 
+export const LANGUAGES = ['en', 'fr'] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+/**
+ * The alerts a person can turn off; missing means on. community: new reports and
+ * cleanups in the city, for citizens. tasks: push messages about the crew's own tasks
+ * (they still appear in the app's alert list).
+ */
+export const ALERT_KINDS = ['community', 'tasks'] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+export type AlertPrefs = Record<AlertKind, boolean>;
+
+export function alertPrefs(saved: unknown): AlertPrefs {
+  const s = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>;
+  return Object.fromEntries(ALERT_KINDS.map((k) => [k, s[k] !== false])) as AlertPrefs;
+}
+
+export function languageOf(saved: unknown): Language {
+  return saved === 'fr' ? 'fr' : 'en';
+}
+
+export interface ProfileUpdate {
+  name?: string;
+  phone?: string;
+  language?: Language;
+  alerts?: AlertPrefs;
+}
+
 export function parseProfileUpdate(
   body: Record<string, unknown>,
-): { name?: string; phone?: string } | { error: string } {
-  const update: { name?: string; phone?: string } = {};
+  current?: Record<string, unknown>,
+): ProfileUpdate | { error: string } {
+  const update: ProfileUpdate = {};
   if (typeof body.name === 'string') {
     const name = body.name.trim();
     if (!name || name.length > MAX_NAME_LENGTH) {
@@ -269,7 +405,26 @@ export function parseProfileUpdate(
     if (!/^\+?[\d\s\-()]{8,20}$/.test(phone)) return { error: 'phone is not valid' };
     update.phone = phone;
   }
-  if (update.name === undefined && update.phone === undefined)
-    return { error: 'Nothing to update' };
+  if (body.language !== undefined) {
+    if (!(LANGUAGES as readonly unknown[]).includes(body.language)) {
+      return { error: `language must be one of: ${LANGUAGES.join(', ')}` };
+    }
+    update.language = body.language as Language;
+  }
+  if (body.alerts !== undefined) {
+    const alerts = body.alerts;
+    if (!alerts || typeof alerts !== 'object' || Array.isArray(alerts)) {
+      return { error: 'alerts must be an object' };
+    }
+    const next = alertPrefs(current?.alerts);
+    for (const [key, value] of Object.entries(alerts)) {
+      if (!(ALERT_KINDS as readonly string[]).includes(key) || typeof value !== 'boolean') {
+        return { error: `alerts takes true or false for: ${ALERT_KINDS.join(', ')}` };
+      }
+      next[key as AlertKind] = value;
+    }
+    update.alerts = next;
+  }
+  if (Object.keys(update).length === 0) return { error: 'Nothing to update' };
   return update;
 }

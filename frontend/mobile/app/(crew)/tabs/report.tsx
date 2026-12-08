@@ -1,23 +1,17 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Image,
-  RefreshControl,
-  StyleSheet,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
-import { ScreenShell } from '@/components/common/ScreenShell';
-import { EmptyState } from '@/components/common/EmptyState';
+import React, { useCallback, useState } from 'react';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { api, tasksApi, Task } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
+import { BrandHeader, Screen } from '@/ui/Screen';
+import { Card, Empty, NumberTile, Skeleton } from '@/ui/blocks';
+import { Icon, T } from '@/ui/core';
+import { useTheme } from '@/theme/theme';
+import { radius, space } from '@/theme/tokens';
+import { formatDate, useT } from '@/i18n';
 import { isMine, onTimeRate, taskIdOf } from '@/utils/tasks';
-import { colors } from '@/theme/colors';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 interface Participant {
   id: string;
   name: string;
@@ -79,18 +73,23 @@ function participantsOf(
       id,
       isLead: id === task.crewLeadId,
       isMe,
-      name: embedded[id] || directory[id] || (isMe ? me!.name : '') || 'Crew member',
+      name: embedded[id] || directory[id] || (isMe ? me!.name : '') || '',
     };
   });
 }
 
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 export default function CrewRecord() {
+  const router = useRouter();
+  const tr = useT();
+  const c = useTheme();
   const me = useAuthStore((s) => s.user);
   const [tasks, setTasks] = useState<RecordTask[]>([]);
   const [directory, setDirectory] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
-
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
@@ -100,9 +99,8 @@ export default function CrewRecord() {
     try {
       const [{ data }, crewDirectory] = await Promise.all([tasksApi.getAll(), loadCrewDirectory()]);
       setDirectory(crewDirectory);
-      const assigned = data.tasks ?? [];
       const withPhotos = await Promise.all(
-        assigned.map(async (task: any) => {
+        (data.tasks ?? []).map(async (task: RecordTask) => {
           if (task.status !== 'completed' || !task.evidencePhotoKeys?.length) return task;
           try {
             const { data: evidence } = await tasksApi.getEvidencePhotos(task.taskId);
@@ -117,6 +115,7 @@ export default function CrewRecord() {
       setError(true);
     } finally {
       setLoading(false);
+      setLoaded(true);
     }
   }, []);
 
@@ -126,223 +125,116 @@ export default function CrewRecord() {
     }, [load]),
   );
 
-  const mine = useMemo(() => tasks.filter((t) => isMine(t, me?.userId ?? '')), [tasks, me?.userId]);
+  const mine = tasks.filter((t) => isMine(t, me?.userId ?? ''));
   const finishedAt = (t: RecordTask) => new Date(t.completedAt ?? t.updatedAt ?? 0);
-  const monthlyCompleted = mine
+  const completed = mine
     .filter((t) => t.status === 'completed' && finishedAt(t) >= monthStart)
     .sort((a, b) => finishedAt(b).getTime() - finishedAt(a).getTime());
-  const monthlyAssigned = mine.filter((t) => new Date(t.scheduledAt) >= monthStart);
-  const rate = onTimeRate(monthlyCompleted);
+  const assigned = mine.filter((t) => new Date(t.scheduledAt) >= monthStart);
+  const rate = onTimeRate(completed);
 
   return (
-    <ScreenShell
-      role="crew"
-      title="Work Record"
-      subtitle={now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+    <Screen
+      withNav
+      header={<BrandHeader onAvatar={() => router.navigate('/(crew)/tabs/profile')} />}
+      refreshing={loading}
+      onRefresh={load}
     >
-      <ScrollView
-        contentContainerStyle={styles.body}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading}
-            onRefresh={load}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        }
-      >
-        <View style={styles.statsRow}>
-          <Stat value={monthlyCompleted.length} label="COMPLETED" />
-          <Stat value={monthlyAssigned.length} label="ASSIGNED" divider />
-          <Stat value={rate === null ? '—' : `${rate}%`} label="ON TIME" divider />
+      <View style={{ gap: space.xl }}>
+        <View>
+          <T v="h1" accessibilityRole="header">
+            {tr.crew.recordTitle}
+          </T>
+          <T v="small" muted>
+            {now.toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' })}
+          </T>
         </View>
-
-        <Text style={styles.sectionLabel}>COMPLETED THIS MONTH</Text>
-
-        {error ? (
-          <EmptyState
-            icon="cloud-offline-outline"
-            title="Could not load your record"
-            subtitle="Check your connection and try again."
-            actionLabel="Try again"
+        {completed.length > 0 || assigned.length > 0 ? (
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <NumberTile tone="hero" value={completed.length} label={tr.crew.completed} />
+            <NumberTile value={assigned.length} label={tr.crew.assigned} />
+            <NumberTile value={rate === null ? '–' : `${rate}%`} label={tr.crew.onTime} />
+          </View>
+        ) : null}
+        {!loaded && loading ? (
+          <Skeleton height={160} r={24} />
+        ) : error ? (
+          <Empty
+            icon="offline"
+            title={tr.crew.loadFailed}
+            body={tr.common.slow}
+            action={tr.common.retry}
             onAction={load}
           />
-        ) : monthlyCompleted.length === 0 ? (
-          <View style={styles.empty}>
-            <Ionicons name="document-text-outline" size={34} color={colors.gray[300]} />
-            <Text style={styles.emptyText}>
-              {loading ? 'Loading monthly record…' : 'Completed tasks this month will appear here.'}
-            </Text>
-          </View>
+        ) : completed.length === 0 ? (
+          <Empty
+            icon="medal"
+            title={assigned.length ? tr.crew.recordEmpty : tr.crew.recordFresh}
+            body={assigned.length ? undefined : tr.crew.recordFreshBody}
+          />
         ) : (
-          monthlyCompleted.map((task) => {
+          completed.map((task) => {
             const crew = participantsOf(task, directory, me);
             return (
-              <TouchableOpacity
+              <Card
                 key={taskIdOf(task)}
-                style={styles.card}
-                activeOpacity={0.85}
-                onPress={() => router.push(`/(crew)/task/${taskIdOf(task)}` as any)}
+                onPress={() => router.navigate(`/(crew)/task/${taskIdOf(task)}`)}
+                style={{ gap: 10 }}
               >
-                <View style={styles.cardTop}>
-                  <View style={styles.doneIcon}>
-                    <Ionicons name="checkmark" size={18} color="#065f46" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
-                      {task.title}
-                    </Text>
-                    <Text style={styles.cardDate}>{finishedAt(task).toLocaleDateString()}</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.gray[300]} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <T v="title" style={{ flex: 1 }} numberOfLines={2}>
+                    {task.title}
+                  </T>
+                  <T v="caption" muted>
+                    {formatDate(
+                      tr,
+                      (task.completedAt ?? task.updatedAt ?? task.scheduledAt) as string,
+                    )}
+                  </T>
                 </View>
-
-                {crew.length > 0 && (
-                  <View style={styles.crewBlock}>
-                    <View style={styles.crewHeading}>
-                      <Ionicons name="people-outline" size={15} color={colors.gray[500]} />
-                      <Text style={styles.crewHeadingText}>Crew ({crew.length})</Text>
-                    </View>
-                    <View style={styles.crewChips}>
-                      {crew.map((m) => (
-                        <View key={m.id} style={[styles.crewChip, m.isLead && styles.crewChipLead]}>
-                          <Ionicons
-                            name={m.isLead ? 'star' : 'person'}
-                            size={12}
-                            color={m.isLead ? '#b45309' : colors.gray[500]}
-                          />
-                          <Text
-                            style={[styles.crewChipText, m.isLead && { color: '#92400e' }]}
-                            numberOfLines={1}
-                          >
-                            {m.name}
-                            {m.isMe ? ' (you)' : ''}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
+                {crew.length ? (
+                  <View style={styles.crew}>
+                    {crew.map((m) => (
+                      <View key={m.id} style={[styles.member, { backgroundColor: c.surface2 }]}>
+                        <Icon name={m.isLead ? 'star' : 'user'} size={14} />
+                        <T v="caption" numberOfLines={1}>
+                          {m.name || tr.crew.member}
+                          {m.isMe ? ` ${tr.crew.you}` : ''}
+                        </T>
+                      </View>
+                    ))}
                   </View>
-                )}
-
-                {!!task.evidencePhotos?.length && (
+                ) : null}
+                {task.evidencePhotos?.length ? (
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
-                    style={styles.photoStrip}
+                    contentContainerStyle={{ gap: 8 }}
                   >
                     {task.evidencePhotos.map((uri, i) => (
                       <Image key={`${taskIdOf(task)}-${i}`} source={{ uri }} style={styles.photo} />
                     ))}
                   </ScrollView>
-                )}
-              </TouchableOpacity>
+                ) : null}
+              </Card>
             );
           })
         )}
-      </ScrollView>
-    </ScreenShell>
-  );
-}
-
-function Stat({
-  value,
-  label,
-  divider,
-}: {
-  value: number | string;
-  label: string;
-  divider?: boolean;
-}) {
-  return (
-    <View style={[styles.stat, divider && styles.statDivider]}>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { padding: 18, paddingBottom: 32 },
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: '#fff',
-    borderRadius: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 16,
-    marginBottom: 22,
-  },
-  stat: { flex: 1, alignItems: 'center' },
-  statDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
-  statValue: { fontSize: 24, fontWeight: '800', color: colors.gray[900] },
-  statLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.gray[500],
-    letterSpacing: 0.8,
-    marginTop: 3,
-  },
-
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.gray[500],
-    letterSpacing: 0.9,
-    marginBottom: 10,
-  },
-  empty: {
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 36,
-    backgroundColor: '#fff',
-    borderRadius: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  emptyText: { fontSize: 13, color: colors.gray[500], textAlign: 'center', paddingHorizontal: 24 },
-
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    marginBottom: 10,
-  },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  doneIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#d1fae5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: { fontSize: 14.5, fontWeight: '800', color: colors.gray[900] },
-  cardDate: { fontSize: 12, color: colors.gray[500], marginTop: 2 },
-  crewBlock: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.gray[100] },
-  crewHeading: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  crewHeadingText: { fontSize: 12, fontWeight: '700', color: colors.gray[500] },
-  crewChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  crewChip: {
+  crew: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  member: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    maxWidth: '100%',
-    backgroundColor: colors.gray[100],
-    borderRadius: 999,
-    paddingVertical: 6,
+    gap: 4,
     paddingHorizontal: 10,
+    height: 28,
+    borderRadius: radius.pill,
+    maxWidth: '100%',
   },
-  crewChipLead: { backgroundColor: '#fef3c7' },
-  crewChipText: { fontSize: 13, fontWeight: '600', color: colors.gray[700], flexShrink: 1 },
-  photoStrip: { marginTop: 12 },
-  photo: {
-    width: 112,
-    height: 92,
-    borderRadius: 1,
-    marginRight: 8,
-    backgroundColor: colors.gray[100],
-  },
+  photo: { width: 96, height: 96, borderRadius: radius.md },
 });

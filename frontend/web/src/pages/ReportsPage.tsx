@@ -1,91 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Search,
-  Download,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  AlertCircle,
-  Image,
-  MapPin,
-  User,
-  Calendar,
-  Trash2,
-} from 'lucide-react';
-import { format, formatDistanceToNow, isValid } from 'date-fns';
 import { useReportStore, Report, ReportStatus } from '../store/reportStore';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { Button } from '../components/common/Button';
-import { Input, Select } from '../components/common/Input';
-import { Modal } from '../components/common/Modal';
-import { EmptyState } from '../components/common/EmptyState';
+import { Button, IconButton } from '../components/common/Button';
+import { Input, PillSelect, Select } from '../components/common/Input';
+import { Confirm, Modal } from '../components/common/Modal';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
+import { Banner, Card, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Icon, IconName, shortId } from '../ui/core';
+import { ago, fmtDateTime, typeLabel, useT } from '../i18n';
+import { downloadCsv } from '../utils/csv';
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'assigned', label: 'Assigned' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'resolved', label: 'Resolved' },
-];
+const STATUSES: ReportStatus[] = ['pending', 'assigned', 'in_progress', 'resolved'];
+const TYPES = ['overflow', 'illegal_dumping', 'damaged_bin', 'missed_collection'];
 
-const TYPE_OPTIONS = [
-  { value: '', label: 'All Types' },
-  { value: 'overflow', label: 'Overflow Bin' },
-  { value: 'illegal_dumping', label: 'Illegal Dumping' },
-  { value: 'damaged_bin', label: 'Damaged Bin' },
-  { value: 'missed_collection', label: 'Missed Collection' },
-];
-
-const TYPE_LABELS: Record<string, string> = {
-  overflow: 'Overflow Bin',
-  illegal_dumping: 'Illegal Dumping',
-  dumping: 'Illegal Dumping',
-  damaged_bin: 'Damaged Bin',
-  missed_collection: 'Missed Collection',
-};
-
-const COLUMN_COUNT = 5;
-
-const TYPE_META: Record<string, { label: string; tint: string }> = {
-  overflow: { label: 'Overflow bin', tint: 'bg-amber-50' },
-  illegal_dumping: { label: 'Illegal dumping', tint: 'bg-red-50' },
-  dumping: { label: 'Illegal dumping', tint: 'bg-red-50' },
-  damaged_bin: { label: 'Damaged bin', tint: 'bg-slate-100' },
-  missed_collection: { label: 'Missed collection', tint: 'bg-blue-50' },
-};
-const typeMeta = (t: string) => TYPE_META[t] ?? { label: t, tint: 'bg-gray-100' };
-
-/** Name of the crew member a report is assigned to (falls back to id / legacy field). */
-const getAssigneeName = (r: Report): string | null =>
+/** The crew a report went to (falls back to the id, then the legacy field). */
+const crewOf = (r: Report): string | null =>
   r.assignedCrewName || r.assignedCrewId || r.assignedTo || null;
 
-/** Parse a value into a valid Date, or null if it is missing/invalid. */
-const toValidDate = (value?: string | number | Date | null): Date | null => {
-  if (value === undefined || value === null || value === '') return null;
-  const d = value instanceof Date ? value : new Date(value);
-  return isValid(d) ? d : null;
-};
-
-/** "3 hours ago" - never throws on a bad date. */
-const safeAgo = (value?: string | number | Date | null): string => {
-  const d = toValidDate(value);
-  return d ? formatDistanceToNow(d, { addSuffix: true }) : 'date unknown';
-};
-
-/** Formatted date - never throws on a bad date. */
-const safeFormat = (value: string | number | Date | null | undefined, pattern: string): string => {
-  const d = toValidDate(value);
-  return d ? format(d, pattern) : 'date unknown';
-};
-
 export function ReportsPage() {
+  const tr = useT();
   const {
     reports,
     total,
     isLoading,
+    error: loadError,
     filters,
     fetchReports,
     updateStatus,
@@ -95,431 +36,447 @@ export function ReportsPage() {
     selectedReport,
   } = useReportStore();
 
-  const [search, setSearch] = useState('');
-  const [viewReport, setViewReport] = useState<Report | null>(null);
-  const [statusUpdating, setStatusUpdating] = useState<string | null>(null);
-  const [deletingReportId, setDeletingReportId] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
-
-  const debouncedSearch = useDebounce(search, 400);
-
-  useEffect(() => {
-    setFilters({ search: debouncedSearch || undefined, page: 1 });
-  }, [debouncedSearch]);
+  const [search, setSearch] = useState(filters.search ?? '');
+  const [view, setView] = useState<Report | null>(null);
+  const [updating, setUpdating] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<Report | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const debounced = useDebounce(search, 400);
 
   useEffect(() => {
-    fetchReports();
+    setFilters({ search: debounced || undefined, page: 1 });
+    // setFilters is stable; only the typed text matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced]);
+
+  useEffect(() => {
+    void fetchReports();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
+  // A report picked on the Board or the map opens here.
   useEffect(() => {
     if (selectedReport) {
-      setViewReport(selectedReport);
+      setView(selectedReport);
       setSelectedReport(null);
     }
-  }, [selectedReport]);
+  }, [selectedReport, setSelectedReport]);
 
-  // If the API doesn't return a total, fall back to the number of rows loaded
-  const displayTotal = total || reports.length;
-  const totalPages = Math.ceil(displayTotal / filters.limit);
+  // If the API doesn't return a total, fall back to the number of rows loaded.
+  const shownTotal = total || reports.length;
+  const pages = Math.max(1, Math.ceil(shownTotal / filters.limit));
+  const filtered = !!(
+    filters.status ||
+    filters.type ||
+    filters.search ||
+    filters.dateFrom ||
+    filters.dateTo
+  );
+  const statusOptions = STATUSES.map((s) => ({ value: s, label: tr.status[s] }));
 
-  const handleStatusChange = async (reportId: string, status: ReportStatus) => {
-    setStatusUpdating(reportId);
-    setStatusError(null);
+  const changeStatus = async (id: string, status: ReportStatus) => {
+    setUpdating(id);
+    setError(null);
     try {
-      await updateStatus(reportId, status);
+      await updateStatus(id, status);
+      setView((v) => (v && v.reportId === id ? { ...v, status } : v));
     } catch {
-      setStatusError('Failed to update status');
+      setError(tr.reports.errStatus);
     } finally {
-      setStatusUpdating(null);
+      setUpdating(null);
     }
   };
 
-  const handleDeleteReport = async (report: Report) => {
-    const confirmed = window.confirm(
-      'Delete this report and its uploaded image? This cannot be undone.',
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteReport(toDelete.reportId);
+      if (view?.reportId === toDelete.reportId) setView(null);
+      setToDelete(null);
+    } catch {
+      setError(tr.reports.errDelete);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const exportCsv = () =>
+    downloadCsv(
+      `cleanloop-reports-${new Date().toISOString().slice(0, 10)}.csv`,
+      tr.reports.csv,
+      reports.map((r) => [
+        typeLabel(tr, r.type),
+        r.address,
+        tr.status[r.status] ?? r.status,
+        r.createdAt,
+        crewOf(r) ?? '',
+      ]),
     );
-    if (!confirmed) return;
-    setDeletingReportId(report.reportId);
-    setStatusError(null);
-    try {
-      await deleteReport(report.reportId);
-      if (viewReport?.reportId === report.reportId) setViewReport(null);
-    } catch {
-      setStatusError('Failed to delete the report and its uploaded image. Please try again.');
-    } finally {
-      setDeletingReportId(null);
-    }
-  };
 
-  const handleExport = () => {
-    const csv = [
-      ['Type', 'Address', 'Status', 'Submitted', 'Assigned To'].join(','),
-      ...reports.map((r) =>
-        [r.type, `"${r.address}"`, r.status, r.createdAt, `"${getAssigneeName(r) || ''}"`].join(
-          ',',
-        ),
-      ),
-    ].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cleanloop-reports-${format(new Date(), 'yyyy-MM-dd')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const clear = () => {
+    setSearch('');
+    setFilters({
+      status: undefined,
+      type: undefined,
+      search: undefined,
+      dateFrom: undefined,
+      dateTo: undefined,
+      page: 1,
+    });
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-[1400px]">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Reports</h1>
-          <p className="text-sm text-gray-500 mt-1">{displayTotal} total reports</p>
-        </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Download className="w-4 h-4" />}
-          onClick={handleExport}
-        >
-          Export CSV
-        </Button>
-      </div>
+    <Page>
+      <PageHead
+        title={tr.reports.title}
+        sub={tr.reports.sub(shownTotal)}
+        actions={
+          <Button
+            variant="tonal"
+            size="sm"
+            icon="download"
+            onClick={exportCsv}
+            disabled={reports.length === 0}
+          >
+            {tr.reports.export}
+          </Button>
+        }
+      />
 
-      {/* Filters */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 space-y-4">
-        <div className="flex flex-wrap gap-2">
-          {STATUS_OPTIONS.map((o) => {
-            const active = (filters.status || '') === o.value;
-            return (
-              <button
-                key={o.value || 'all'}
-                type="button"
-                onClick={() => setFilters({ status: o.value || undefined, page: 1 })}
-                className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                  active ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                {o.value ? o.label : 'All'}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <div className="flex-1 min-w-[200px]">
+      {/* Filters only once there is something to filter. */}
+      {(isLoading || reports.length > 0 || filtered) && (
+        <>
+          <div
+            className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+            role="group"
+            aria-label={tr.reports.byStatus}
+          >
+            <Chip
+              label={tr.common.all}
+              on={!filters.status}
+              onClick={() => setFilters({ status: undefined, page: 1 })}
+            />
+            {STATUSES.map((s) => (
+              <Chip
+                key={s}
+                label={tr.status[s]}
+                on={filters.status === s}
+                onClick={() => setFilters({ status: s, page: 1 })}
+              />
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-start">
             <Input
-              placeholder="Search by address, ID..."
+              label={tr.reports.search}
+              icon="search"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              leftIcon={<Search className="w-4 h-4" />}
+              className="col-span-2 lg:col-span-1"
             />
-          </div>
-          <div className="w-44">
             <Select
-              options={TYPE_OPTIONS}
+              label={tr.reports.type}
               value={filters.type || ''}
               onChange={(e) => setFilters({ type: e.target.value || undefined, page: 1 })}
-              placeholder="Type"
+              placeholder={tr.reports.allTypes}
+              options={TYPES.map((t) => ({ value: t, label: typeLabel(tr, t) }))}
+              className="col-span-2 lg:col-span-1"
             />
-          </div>
-          <div className="flex items-center gap-2">
-            <input
+            <Input
+              label={tr.reports.from}
               type="date"
-              className="rounded-lg border border-gray-300 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
               value={filters.dateFrom || ''}
               onChange={(e) => setFilters({ dateFrom: e.target.value || undefined, page: 1 })}
             />
-            <span className="text-gray-400 text-sm">to</span>
-            <input
+            <Input
+              label={tr.reports.to}
               type="date"
-              className="rounded-lg border border-gray-300 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
               value={filters.dateTo || ''}
               onChange={(e) => setFilters({ dateTo: e.target.value || undefined, page: 1 })}
             />
+            {filtered && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="close"
+                onClick={clear}
+                className="col-span-2 h-14 lg:col-span-1"
+              >
+                {tr.common.clear}
+              </Button>
+            )}
           </div>
-          {(filters.status || filters.type || filters.search || filters.dateFrom) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearch('');
-                setFilters({
-                  status: undefined,
-                  type: undefined,
-                  search: undefined,
-                  dateFrom: undefined,
-                  dateTo: undefined,
-                  page: 1,
-                });
-              }}
-            >
-              Clear filters
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {statusError && (
-        <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-sm text-red-700">
-          <AlertCircle className="w-4 h-4" />
-          {statusError}
-        </div>
+        </>
       )}
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50/80">
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Type
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Address
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Submitted
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-gray-500 text-[11px] uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={COLUMN_COUNT}>
-                    <TableSkeleton rows={8} cols={COLUMN_COUNT} />
-                  </td>
-                </tr>
-              ) : reports.length === 0 ? (
-                <tr>
-                  <td colSpan={COLUMN_COUNT}>
-                    <EmptyState
-                      title="No reports found"
-                      description="Try adjusting your filters."
-                    />
-                  </td>
-                </tr>
-              ) : (
-                reports.map((report) => (
-                  <tr key={report.reportId} className="table-row-hover hover:bg-gray-50/70">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`h-9 w-9 shrink-0 rounded-xl flex items-center justify-center text-base ${typeMeta(report.type).tint}`}
-                        >
-                          <ReportTypeIcon type={report.type} />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-medium text-gray-900">{typeMeta(report.type).label}</p>
-                          <p className="text-xs text-gray-400 tabular-nums">
-                            #{(report.reportId || '').slice(-6).toUpperCase()}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-gray-700 max-w-[240px]">
-                      <span className="flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                        <span className="truncate">{report.address}</span>
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <StatusBadge status={report.status} />
-                    </td>
-                    <td className="px-5 py-3.5 text-gray-500 whitespace-nowrap">
-                      {safeAgo(report.createdAt)}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setViewReport(report)}
-                          className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
-                          title="View details"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <select
-                          value={report.status}
-                          disabled={statusUpdating === report.reportId}
-                          onChange={(e) =>
-                            handleStatusChange(report.reportId, e.target.value as ReportStatus)
-                          }
-                          className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white disabled:opacity-60"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="assigned">Assigned</option>
-                          <option value="in_progress">In Progress</option>
-                          <option value="resolved">Resolved</option>
-                        </select>
-                        <button
-                          onClick={() => handleDeleteReport(report)}
-                          disabled={deletingReportId === report.reportId}
-                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
-                          title="Delete report and uploaded image"
-                          aria-label="Delete report and uploaded image"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+      {error && <Banner tone="error">{error}</Banner>}
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="px-5 py-3.5 border-t border-gray-100 flex items-center justify-between">
-            <span className="text-sm text-gray-500">
-              Page {filters.page} of {totalPages} · {displayTotal} results
+      <Card flush className="overflow-hidden">
+        {isLoading ? (
+          <TableSkeleton rows={8} cols={5} />
+        ) : loadError && reports.length === 0 ? (
+          <LoadError onRetry={() => void fetchReports()} />
+        ) : reports.length === 0 ? (
+          filtered ? (
+            <EmptyState
+              icon="filter"
+              title={tr.reports.noMatch}
+              description={tr.reports.noMatchBody}
+              action={
+                <Button variant="tonal" onClick={clear}>
+                  {tr.common.clear}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon="camera" title={tr.reports.fresh} description={tr.reports.freshBody} />
+          )
+        ) : (
+          <>
+            {/* Phones: one card per report. */}
+            <ul className="divide-y divide-line md:hidden">
+              {reports.map((r) => (
+                <li key={r.reportId} className="flex items-center gap-3 px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => setView(r)}
+                    className="press flex min-w-0 flex-1 items-center gap-3 rounded-field text-left"
+                  >
+                    <Thumb r={r} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">
+                        {r.address || typeLabel(tr, r.type)}
+                      </span>
+                      <span className="block truncate text-xs text-muted">
+                        {typeLabel(tr, r.type)} · {ago(tr, r.createdAt)}
+                      </span>
+                      <span className="mt-1.5 block">
+                        <StatusBadge status={r.status} />
+                      </span>
+                    </span>
+                  </button>
+                  <IconButton
+                    icon="trash"
+                    label={tr.reports.delete}
+                    size="sm"
+                    onClick={() => setToDelete(r)}
+                    disabled={deleting && toDelete?.reportId === r.reportId}
+                  />
+                </li>
+              ))}
+            </ul>
+
+            {/* Wider screens: a table. */}
+            <div className="hidden md:block">
+              <Table
+                head={[
+                  tr.reports.colReport,
+                  tr.reports.colPlace,
+                  tr.reports.colStatus,
+                  tr.reports.colSent,
+                  tr.common.actions,
+                ]}
+              >
+                {reports.map((r) => (
+                  <tr key={r.reportId} className="transition-colors hover:bg-bg/60">
+                    <Td>
+                      <button
+                        type="button"
+                        onClick={() => setView(r)}
+                        className="press flex items-center gap-3 rounded-field text-left"
+                      >
+                        <Thumb r={r} />
+                        <span>
+                          <span className="block font-semibold">{typeLabel(tr, r.type)}</span>
+                          <span className="block text-xs tabular-nums text-muted">
+                            #{shortId(r.reportId)}
+                          </span>
+                        </span>
+                      </button>
+                    </Td>
+                    <Td className="max-w-[260px]">
+                      <span className="flex items-center gap-1.5">
+                        <Icon name="pin" size={16} className="text-muted" />
+                        <span className="truncate">{r.address}</span>
+                      </span>
+                    </Td>
+                    <Td>
+                      <StatusBadge status={r.status} />
+                    </Td>
+                    <Td className="whitespace-nowrap text-muted">{ago(tr, r.createdAt)}</Td>
+                    <Td>
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          icon="eye"
+                          label={tr.reports.open}
+                          size="sm"
+                          onClick={() => setView(r)}
+                        />
+                        <PillSelect
+                          label={tr.reports.move}
+                          value={r.status}
+                          disabled={updating === r.reportId}
+                          onChange={(e) =>
+                            void changeStatus(r.reportId, e.target.value as ReportStatus)
+                          }
+                          options={statusOptions}
+                        />
+                        <IconButton
+                          icon="trash"
+                          label={tr.reports.delete}
+                          size="sm"
+                          onClick={() => setToDelete(r)}
+                        />
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          </>
+        )}
+
+        {pages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
+            <span className="text-sm text-muted">
+              {tr.common.pageOf(filters.page, pages)} · {tr.common.results(shownTotal)}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex gap-2">
               <Button
-                variant="secondary"
+                variant="tonal"
                 size="sm"
+                icon="chevronLeft"
                 disabled={filters.page <= 1}
                 onClick={() => setFilters({ page: filters.page - 1 })}
-                leftIcon={<ChevronLeft className="w-4 h-4" />}
               >
-                Prev
+                {tr.common.prev}
               </Button>
               <Button
-                variant="secondary"
+                variant="tonal"
                 size="sm"
-                disabled={filters.page >= totalPages}
+                iconRight="chevronRight"
+                disabled={filters.page >= pages}
                 onClick={() => setFilters({ page: filters.page + 1 })}
-                rightIcon={<ChevronRight className="w-4 h-4" />}
               >
-                Next
+                {tr.common.next}
               </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Report Detail Modal */}
-      {viewReport && (
+      {view && (
         <Modal
-          isOpen={!!viewReport}
-          onClose={() => setViewReport(null)}
-          title={`Report #${(viewReport.reportId || '').slice(-8).toUpperCase()}`}
+          isOpen
+          onClose={() => setView(null)}
+          title={tr.reports.detailTitle(shortId(view.reportId, 8))}
           size="lg"
+          footer={
+            <Button variant="ghost" icon="trash" onClick={() => setToDelete(view)}>
+              {tr.reports.delete}
+            </Button>
+          }
         >
-          <div className="space-y-5">
-            {/* Status + type row */}
-            <div className="flex items-center gap-3">
-              <StatusBadge status={viewReport.status} size="md" />
-              <span className="text-sm text-gray-600">
-                {TYPE_LABELS[viewReport.type] || viewReport.type}
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <StatusBadge status={view.status} size="md" />
+              <span className="flex items-center gap-1.5 text-base font-semibold">
+                <ReportTypeIcon type={view.type} />
+                {typeLabel(tr, view.type)}
               </span>
             </div>
 
-            {/* Info grid */}
-            <div className="grid grid-cols-2 gap-4">
-              <InfoItem
-                icon={<MapPin className="w-4 h-4" />}
-                label="Address"
-                value={viewReport.address}
+            {view.photoUrl && (
+              <img
+                src={view.photoUrl}
+                alt={tr.reports.photoAlt(view.address || typeLabel(tr, view.type))}
+                className="max-h-80 w-full rounded-card object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
               />
-              <InfoItem
-                icon={<User className="w-4 h-4" />}
-                label="Submitted by"
-                value={viewReport.submitterName || 'Community member'}
-              />
-              <InfoItem
-                icon={<Calendar className="w-4 h-4" />}
-                label="Submitted"
-                value={safeFormat(viewReport.createdAt, 'PPp')}
-              />
-              {getAssigneeName(viewReport) && (
-                <InfoItem
-                  icon={<User className="w-4 h-4" />}
-                  label="Assigned to"
-                  value={getAssigneeName(viewReport)!}
-                />
-              )}
-              {viewReport.ward && (
-                <InfoItem
-                  icon={<MapPin className="w-4 h-4" />}
-                  label="Ward"
-                  value={viewReport.ward}
-                />
-              )}
-            </div>
+            )}
 
-            {/* Description */}
-            {viewReport.description && (
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <Info icon="pin" label={tr.reports.place} value={view.address} />
+              <Info
+                icon="user"
+                label={tr.reports.by}
+                value={view.submitterName || tr.common.community}
+              />
+              <Info
+                icon="calendar"
+                label={tr.reports.sent}
+                value={fmtDateTime(tr, view.createdAt)}
+              />
+              {crewOf(view) && <Info icon="crew" label={tr.reports.crew} value={crewOf(view)!} />}
+              {view.ward && !/^\s*-?\d+(\.\d+)?\s*,/.test(view.ward) && (
+                <Info icon="city" label={tr.reports.ward} value={view.ward} />
+              )}
+            </dl>
+
+            {view.description && (
               <div>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
-                  Description
-                </p>
-                <p className="text-sm text-gray-700 bg-gray-50 rounded-lg p-3">
-                  {viewReport.description}
+                <p className="overline mb-2">{tr.reports.said}</p>
+                <p className="rounded-field bg-surface p-4 text-base leading-relaxed">
+                  {view.description}
                 </p>
               </div>
             )}
 
-            {/* Photo */}
-            {viewReport.photoUrl && (
-              <div>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 flex items-center gap-1">
-                  <Image className="w-3.5 h-3.5" /> Photo
-                </p>
-                <img
-                  src={viewReport.photoUrl}
-                  alt="Report photo"
-                  className="w-full max-h-64 object-cover rounded-lg border border-gray-200"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-              </div>
-            )}
-
-            {/* Status update */}
-            <div>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
-                Update Status
-              </p>
-              <div className="flex items-center gap-3">
-                <select
-                  value={viewReport.status}
-                  onChange={(e) => {
-                    handleStatusChange(viewReport.reportId, e.target.value as ReportStatus);
-                    setViewReport({ ...viewReport, status: e.target.value as ReportStatus });
-                  }}
-                  className="rounded-lg border border-gray-300 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                >
-                  <option value="pending">Pending</option>
-                  <option value="assigned">Assigned</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="resolved">Resolved</option>
-                </select>
-              </div>
-            </div>
+            <Select
+              label={tr.reports.move}
+              value={view.status}
+              disabled={updating === view.reportId}
+              onChange={(e) => void changeStatus(view.reportId, e.target.value as ReportStatus)}
+              options={statusOptions}
+            />
           </div>
         </Modal>
       )}
-    </div>
+
+      <Confirm
+        isOpen={!!toDelete}
+        title={tr.reports.confirmTitle}
+        body={tr.reports.confirmBody}
+        action={tr.reports.confirmAction}
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => setToDelete(null)}
+      />
+    </Page>
   );
 }
 
-function InfoItem({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function Thumb({ r }: { r: Report }) {
+  return r.photoUrl ? (
+    <img
+      src={r.photoUrl}
+      alt=""
+      loading="lazy"
+      className="h-12 w-12 shrink-0 rounded-[12px] object-cover"
+    />
+  ) : (
+    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-surface2">
+      <ReportTypeIcon type={r.type} />
+    </span>
+  );
+}
+
+function Info({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
-    <div>
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1">
-        {icon} {label}
-      </p>
-      <p className="text-sm text-gray-800">{value || '—'}</p>
+    <div className="flex gap-3">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface">
+        <Icon name={icon} size={20} />
+      </span>
+      <div className="min-w-0">
+        <dt className="text-xs font-semibold text-muted">{label}</dt>
+        <dd className="break-words text-base">{value || '—'}</dd>
+      </div>
     </div>
   );
 }

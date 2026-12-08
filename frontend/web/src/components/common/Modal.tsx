@@ -1,6 +1,7 @@
-import React, { useEffect, useCallback } from 'react';
-import { X } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useRef } from 'react';
 import clsx from 'clsx';
+import { Button, IconButton } from './Button';
+import { useT } from '../../i18n';
 
 interface ModalProps {
   isOpen: boolean;
@@ -11,8 +12,14 @@ interface ModalProps {
   footer?: React.ReactNode;
 }
 
+const SIZES = { sm: 'sm:max-w-md', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: 'sm:max-w-4xl' };
+
+/** A bottom sheet on phones and a centred dialog on wider screens. */
 export function Modal({ isOpen, onClose, title, children, size = 'md', footer }: ModalProps) {
-  const handleKeyDown = useCallback(
+  const tr = useT();
+  const titleId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const onKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     },
@@ -20,65 +27,102 @@ export function Modal({ isOpen, onClose, title, children, size = 'md', footer }:
   );
 
   useEffect(() => {
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-    }
+    if (!isOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    panel.current?.focus();
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
+      before?.focus?.();
     };
-  }, [isOpen, handleKeyDown]);
+  }, [isOpen, onKey]);
 
   if (!isOpen) return null;
 
-  const sizes = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
-    lg: 'max-w-2xl',
-    xl: 'max-w-4xl',
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Overlay */}
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="absolute inset-0 animate-fade bg-black/50"
         onClick={onClose}
         aria-hidden="true"
       />
-      {/* Modal */}
       <div
-        className={clsx(
-          'relative bg-white rounded-xl shadow-2xl w-full flex flex-col max-h-[90vh]',
-          sizes[size],
-        )}
+        ref={panel}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
+        className={clsx(
+          'relative flex max-h-[92vh] w-full animate-sheet flex-col rounded-t-hero bg-bg shadow-float outline-none sm:rounded-hero',
+          SIZES[size],
+        )}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 id="modal-title" className="text-lg font-semibold text-gray-900">
+        <div
+          className="mx-auto mt-3 h-1.5 w-10 rounded-full bg-line sm:hidden"
+          aria-hidden="true"
+        />
+        <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-4 sm:pt-6">
+          <h2 id={titleId} className="h2 min-w-0 break-words">
             {title}
           </h2>
-          <button
+          <IconButton
+            icon="close"
+            label={tr.common.close}
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+            variant="tonal"
+            size="sm"
+          />
         </div>
-        {/* Body */}
-        <div className="overflow-y-auto flex-1 px-6 py-4">{children}</div>
-        {/* Footer */}
+        <div className="flex-1 overflow-y-auto px-6 py-4">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 px-6 pb-6 pt-2">
             {footer}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** A yes/no question before something that cannot be undone. */
+export function Confirm({
+  isOpen,
+  title,
+  body,
+  action,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  isOpen: boolean;
+  title: string;
+  body: string;
+  action: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const tr = useT();
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={title}
+      size="sm"
+      footer={
+        <>
+          <Button variant="tonal" onClick={onClose}>
+            {tr.common.cancel}
+          </Button>
+          <Button variant="danger" isLoading={busy} onClick={onConfirm}>
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-base leading-relaxed text-muted">{body}</p>
+    </Modal>
   );
 }

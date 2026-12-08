@@ -234,7 +234,7 @@ export async function listTasksForMember(userId: string): Promise<Item[]> {
   return [...led, ...others];
 }
 
-/** T6 and T7: active tasks by due date, on DueIndex, one query per active status. */
+/** T6: active tasks by due date, on DueIndex, one query per active status. */
 async function queryActiveByDue(
   keyCondition: string,
   values: Record<string, unknown>,
@@ -263,28 +263,11 @@ export function listTasksDueBetween(from: string, to: string): Promise<Item[]> {
   );
 }
 
-export function listTasksPastDue(now: string): Promise<Item[]> {
-  return queryActiveByDue(
-    'dueAt <= :now',
-    { ':now': now },
-    'attribute_not_exists(overdueAlertSentAt)',
-  );
-}
-
 export async function markReminderSent(taskId: string, now: string): Promise<void> {
   await dbUpdate({
     TableName: TASKS_TABLE,
     Key: { taskId },
     UpdateExpression: 'SET reminderSentAt = :now',
-    ExpressionAttributeValues: { ':now': now },
-  });
-}
-
-export async function markOverdueAlertSent(taskId: string, now: string): Promise<void> {
-  await dbUpdate({
-    TableName: TASKS_TABLE,
-    Key: { taskId },
-    UpdateExpression: 'SET overdueAlertSentAt = :now',
     ExpressionAttributeValues: { ':now': now },
   });
 }
@@ -301,7 +284,8 @@ export async function assignReport(reportId: string, taskId: string, now: string
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :s, assignedTaskId = :tid, updatedAt = :now',
+    UpdateExpression:
+      'SET #s = :s, assignedTaskId = :tid, assignedAt = :now, updatedAt = :now REMOVE startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: { ':s': 'assigned', ':tid': taskId, ':now': now },
   });
@@ -312,7 +296,7 @@ export async function startReport(reportId: string, taskId: string, now: string)
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :inProgress, updatedAt = :now',
+    UpdateExpression: 'SET #s = :inProgress, startedAt = :now, updatedAt = :now',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: {
       ':inProgress': 'in_progress',
@@ -328,7 +312,8 @@ export async function releaseReport(reportId: string, taskId: string, now: strin
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :pending, updatedAt = :now REMOVE assignedTaskId',
+    UpdateExpression:
+      'SET #s = :pending, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: {
       ':pending': 'pending',
@@ -345,7 +330,7 @@ export async function unlinkReport(reportId: string, now: string): Promise<void>
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :s, updatedAt = :now REMOVE assignedTaskId',
+    UpdateExpression: 'SET #s = :s, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: { ':s': 'pending', ':now': now },
   });

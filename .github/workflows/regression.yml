@@ -1,0 +1,85 @@
+name: Regression (Playwright)
+
+# End-to-end regression tests of the admin portal and the mobile app (web build) against
+# the preview stand-in. See e2e/README.md.
+on:
+  pull_request:
+    branches: [testing, main]
+  push:
+    branches: [testing]
+  schedule:
+    # Nightly at 02:00 UTC (03:00 in Buea); scheduled runs check out `development` below
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Playwright regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            frontend/web/pnpm-lock.yaml
+            frontend/mobile/pnpm-lock.yaml
+
+      - name: Install root dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install admin portal dependencies
+        working-directory: frontend/web
+        run: pnpm install --frozen-lockfile
+
+      - name: Install mobile app dependencies
+        working-directory: frontend/mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install Chromium system libraries
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+
+      - name: Run regression tests
+        run: pnpm test:regression
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/.report/
+            e2e/.results/
+          retention-days: 14
+          if-no-files-found: ignore
