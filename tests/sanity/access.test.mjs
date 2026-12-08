@@ -44,9 +44,25 @@ describe('guest reports', () => {
   test('status lookup returns the status and no contact details', async () => {
     const res = await guest.get(`/reports/${reportId}/status`);
     assert.equal(res.status, 200);
-    assert.deepEqual(Object.keys(res.body).sort(), ['reportId', 'status', 'updatedAt']);
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      'crewName',
+      'reportId',
+      'status',
+      'steps',
+      'trackingCode',
+      'updatedAt',
+    ]);
     assert.ok(!res.text.includes(guestPhone));
     assert.ok(!res.text.includes(guestName));
+  });
+
+  test('the short tracking code finds the same report, typed loosely', async () => {
+    const { body } = await guest.get(`/reports/${reportId}/status`);
+    assert.match(body.trackingCode, /^[A-Z2-9]{6}$/);
+    const loose = `cl-${body.trackingCode.slice(0, 3).toLowerCase()} ${body.trackingCode.slice(3)}`;
+    const res = await guest.get(`/reports/${encodeURIComponent(loose)}/status`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.reportId, reportId);
   });
 
   test('the public report view does not show the guest phone number', async () => {

@@ -216,7 +216,6 @@ export const fr: Dict = {
     adminMade:
       'Votre compte a été créé par la mairie. Demandez à votre responsable de le modifier.',
     signOutQ: 'Se déconnecter de CleanLoop ?',
-    alerts: 'Alertes',
     alertCommunity: 'Signalements et nettoyages en ville',
     alertCommunityHint: 'Nouveaux signalements et nettoyages terminés à Buea',
     alertTasks: 'Messages de tâches sur ce téléphone',

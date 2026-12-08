@@ -211,7 +211,6 @@ export const en = {
     phoneHint: 'The crew may call this number if they cannot find the waste.',
     adminMade: 'Your account was created by the council. Ask your supervisor to change it.',
     signOutQ: 'Sign out of CleanLoop?',
-    alerts: 'Alerts',
     alertCommunity: 'City reports and cleanups',
     alertCommunityHint: 'New reports and finished cleanups in Buea',
     alertTasks: 'Task messages on this phone',
