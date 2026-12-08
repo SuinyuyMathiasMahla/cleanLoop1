@@ -15,9 +15,10 @@ test.describe('guest', () => {
     await page.getByRole('button', { name: 'Send report' }).click();
     expect((await created).status()).toBeLessThan(300);
     await expect(page.getByRole('heading', { name: 'Sent.' })).toBeVisible();
+    // Six-character tracking code from an alphabet without look-alikes (no I, L, O, S, 0, 1, 5)
     const code = (
       await page
-        .getByText(/^r-[0-9a-z-]+$/)
+        .getByText(/^[A-HJKMNP-RT-Z2-46-9]{6}$/)
         .first()
         .textContent()
     )?.trim();
