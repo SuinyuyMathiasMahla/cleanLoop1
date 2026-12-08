@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { BrandHeader, Screen } from '@/ui/Screen';
 import { Banner, NumberTile, SectionHead, Skeleton } from '@/ui/blocks';
 import { CleanedFeed, HeroCard, HowCard, TrackerCard } from '@/components/home';
+import { OutboxCard } from '@/components/OutboxCard';
 import { useReportStore } from '@/store/reportStore';
 import { useT } from '@/i18n';
 import { space } from '@/theme/tokens';
@@ -57,6 +58,8 @@ export default function CitizenHome() {
           action={tr.home.report}
           onAction={report}
         />
+
+        <OutboxCard kind="citizen" />
 
         {error ? <Banner icon="offline" text={tr.common.slow} onPress={load} /> : null}
 

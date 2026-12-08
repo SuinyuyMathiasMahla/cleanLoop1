@@ -149,6 +149,25 @@ export const en = {
     proofTitle: 'After, by the crew',
     noComments: 'No comments yet.',
   },
+  outbox: {
+    savedTitle: 'Saved on your phone.',
+    savedBody:
+      'There is no connection right now. CleanLoop sends this report by itself when your phone is back online and tells you when it goes through. You can close the app.',
+    savedBodyGuest:
+      'There is no connection right now. CleanLoop sends this report by itself when your phone is back online. Your report code then appears on the first screen.',
+    waiting: (n: number) => plural(n, 'report waiting to send', 'reports waiting to send'),
+    waitingHint: 'They send themselves when your phone is back online.',
+    sending: 'Sending now',
+    tryNow: 'Try now',
+    refused: 'The council could not accept this one. Remove it and report again.',
+    remove: 'Remove',
+    savedAt: (t: string) => `Saved ${t}`,
+    sentTitle: 'Your report was sent',
+    sentBody: (place?: string) =>
+      place ? `The council now has your report at ${place}.` : 'The council now has your report.',
+    code: (code: string) => `Report code ${code}`,
+    dismiss: 'Dismiss',
+  },
   detail: {
     updated: (t: string) => `Updated ${t}`,
     reportedAgo: (t: string) => `you reported ${t}`,

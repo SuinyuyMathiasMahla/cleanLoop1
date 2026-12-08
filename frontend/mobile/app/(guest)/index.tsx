@@ -7,6 +7,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { Banner, Skeleton } from '@/ui/blocks';
 import { RingMark, Wordmark } from '@/ui/Logo';
 import { CleanedFeed, HeroCard, HowCard } from '@/components/home';
+import { OutboxCard } from '@/components/OutboxCard';
 import { useThemeStore } from '@/theme/theme';
 import { space } from '@/theme/tokens';
 import { useT } from '@/i18n';
@@ -57,6 +58,7 @@ export default function GuestLanding() {
           action={tr.home.report}
           onAction={() => router.navigate('/(guest)/report')}
         />
+        <OutboxCard kind="guest" />
         <View style={styles.row}>
           <Button
             label={tr.common.signUp}

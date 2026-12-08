@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
+import { useOutboxSync } from '@/hooks/useOutboxSync';
 import { PreviewBanner } from '@/components/common/PreviewBanner';
 import { useTheme, useThemeStore } from '@/theme/theme';
 import { useLangStore } from '@/i18n';
@@ -23,6 +24,7 @@ function AuthGate() {
   const { user, isLoading, loadStoredAuth } = useAuthStore();
   const router = useRouter();
   const segments = useSegments();
+  useOutboxSync();
 
   useEffect(() => {
     loadStoredAuth();
