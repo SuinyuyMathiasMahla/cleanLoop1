@@ -164,6 +164,7 @@ export const fr: Dict = {
     crewAssigned: 'Équipe désignée',
     onSite: 'Équipe sur place',
     notYet: 'Pas encore',
+    noTime: 'Heure non enregistrée',
     code: 'Code de suivi',
   },
   alerts: {

@@ -161,6 +161,7 @@ export const en = {
     crewAssigned: 'Crew assigned',
     onSite: 'Crew on site',
     notYet: 'Not yet',
+    noTime: 'Time not recorded',
     code: 'Tracking code',
   },
   alerts: {

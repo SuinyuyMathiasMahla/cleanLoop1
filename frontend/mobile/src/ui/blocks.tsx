@@ -454,6 +454,8 @@ export function ToggleRow({
       style={[styles.row, disabled && { opacity: 0.5 }]}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
+      // The web build reads ARIA, not accessibilityState, for a switch's state
+      aria-checked={value}
       accessibilityLabel={hint ? `${label}, ${hint}` : label}
     >
       {icon ? <Icon name={icon} size={22} color={c.muted} /> : null}

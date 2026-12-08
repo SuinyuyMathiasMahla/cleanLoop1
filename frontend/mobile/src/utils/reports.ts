@@ -1,5 +1,6 @@
 import type { Report, ReportSteps } from '@/services/api';
 import type { Dict } from '@/i18n/en';
+import { dayLabel, formatTime } from '@/i18n';
 
 // Report helpers shared by the citizen, guest and crew screens. Every figure shown on a
 // screen comes from these rules, so the thresholds live in one place.
@@ -59,14 +60,30 @@ export function statusSentence(tr: Dict, status: string, crewName?: string | nul
   return tr.status.sentence[status] ?? status;
 }
 
-/** The four steps with their times; a step without a time is shown as not yet. */
-export function stepRows(tr: Dict, steps: ReportSteps) {
-  return [
-    { key: 'reported', label: tr.detail.sent, at: steps.reported },
-    { key: 'assigned', label: tr.detail.crewAssigned, at: steps.assigned },
-    { key: 'onSite', label: tr.detail.onSite, at: steps.onSite },
-    { key: 'cleaned', label: tr.detail.cleaned, at: steps.cleaned },
-  ] as const;
+const STEP_ORDER = ['pending', 'assigned', 'in_progress', 'resolved'];
+
+/**
+ * The four steps with their times, as text: the time, "not yet" for a step still ahead,
+ * or "time not recorded" for a step passed before the API kept times.
+ */
+export function stepRows(tr: Dict, steps: ReportSteps, status: string) {
+  const at = STEP_ORDER.indexOf(status);
+  const rows = [
+    { key: 'reported', label: tr.detail.sent, time: steps.reported },
+    { key: 'assigned', label: tr.detail.crewAssigned, time: steps.assigned },
+    { key: 'onSite', label: tr.detail.onSite, time: steps.onSite },
+    { key: 'cleaned', label: tr.detail.cleaned, time: steps.cleaned },
+  ];
+  return rows.map((row, i) => ({
+    key: row.key,
+    label: row.label,
+    reached: i <= at,
+    value: row.time
+      ? `${dayLabel(tr, row.time)} ${formatTime(tr, row.time)}`
+      : i <= at
+        ? tr.detail.noTime
+        : tr.detail.notYet,
+  }));
 }
 
 /** The ward a citizen reports in most; used to say "near you" without location tracking. */

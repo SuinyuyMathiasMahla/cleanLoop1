@@ -126,17 +126,8 @@ export default function ReportDetail() {
             {hasPlace ? <Row icon="map" label={tr.detail.openMaps} onPress={openMaps} /> : null}
             <Row icon="reports" label={tr.detail.steps} onPress={() => setSteps((s) => !s)} />
             {steps && report.steps
-              ? stepRows(tr, report.steps).map((row) => (
-                  <Row
-                    key={row.key}
-                    label={row.label}
-                    value={
-                      row.at
-                        ? `${dayLabel(tr, row.at)} ${formatTime(tr, row.at)}`
-                        : tr.detail.notYet
-                    }
-                    chevron={false}
-                  />
+              ? stepRows(tr, report.steps, status).map((row) => (
+                  <Row key={row.key} label={row.label} value={row.value} chevron={false} />
                 ))
               : null}
             {steps && report.trackingCode ? (

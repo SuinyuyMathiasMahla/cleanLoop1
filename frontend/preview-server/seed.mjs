@@ -128,6 +128,8 @@ export function createSeed() {
       submittedBy: 'u-citizen-1',
       submittedByName: 'Ada Preview',
       assignedTaskId: 't-002',
+      assignedAt: hoursAgo(28),
+      startedAt: hoursAgo(4),
       createdAt: hoursAgo(30),
       updatedAt: hoursAgo(4),
       likedBy: ['u-citizen-2'],
