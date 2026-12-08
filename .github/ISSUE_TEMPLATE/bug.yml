@@ -1,0 +1,34 @@
+name: Bug
+description: Something that does not work as the stories or the API contract say
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you saw, on which screen or route, signed in as which role.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use preview mode (pnpm preview) and its sample accounts where you can. Never paste real names, phone numbers or emails.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Mobile app
+        - Admin portal
+        - Backend or API
+        - Infrastructure
