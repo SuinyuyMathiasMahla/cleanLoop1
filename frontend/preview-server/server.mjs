@@ -20,7 +20,15 @@ const SLA = JSON.parse(
 );
 const SLA_SWEEP_MS = 60 * 1000;
 
-let db = createSeed();
+let dataMode = process.env.PREVIEW_DATA === 'empty' ? 'empty' : 'sample';
+let db = createSeed({ empty: dataMode === 'empty' });
+
+/** Switch between the sample data and an empty start (accounts only). */
+export function resetPreviewData(mode = dataMode) {
+  dataMode = mode === 'empty' ? 'empty' : 'sample';
+  db = createSeed({ empty: dataMode === 'empty' });
+  return dataMode;
+}
 const now = () => new Date().toISOString();
 
 // ── HTTP helpers ──────────────────────────────────────────────────────────────
@@ -862,8 +870,9 @@ export function startPreviewServer() {
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }
       if (url.pathname === '/__reset' && req.method === 'POST') {
-        db = createSeed();
-        return send(res, 200, { reset: true });
+        // POST /__reset?data=empty starts over with accounts only; ?data=sample restores the data.
+        const mode = resetPreviewData(url.searchParams.get('data') ?? dataMode);
+        return send(res, 200, { reset: true, data: mode });
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
       // Runs the watchdog now instead of waiting for the next minute

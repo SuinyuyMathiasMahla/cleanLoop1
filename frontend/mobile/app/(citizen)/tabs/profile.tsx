@@ -28,7 +28,7 @@ export default function CitizenProfile() {
       since={
         first
           ? tr.profile.since(formatDate(tr, first, { month: 'long', year: 'numeric' }))
-          : tr.profile.none
+          : tr.profile.newHere
       }
       impact={
         myReports.length
@@ -37,7 +37,8 @@ export default function CitizenProfile() {
               sub: tr.profile.onTheirWay(myReports.length - cleaned),
               chips: wards,
             }
-          : { headline: [tr.profile.reports(0), tr.profile.cleaned(0)], sub: tr.profile.none }
+          : // No zeros for a new account: what the card will show, and the first step.
+            { headline: tr.profile.freshHeadline, sub: tr.profile.none }
       }
     />
   );

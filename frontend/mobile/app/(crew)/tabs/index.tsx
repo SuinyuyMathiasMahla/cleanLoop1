@@ -6,7 +6,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useReportStore } from '@/store/reportStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
-import { Banner, Card, Chip, Empty, SectionHead, Skeleton, StepBar } from '@/ui/blocks';
+import { Banner, Card, Chip, SectionHead, Skeleton, StepBar } from '@/ui/blocks';
 import { Icon, T } from '@/ui/core';
 import { TaskCard } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
@@ -140,34 +140,45 @@ export default function CrewHome() {
         <View style={{ gap: space.xl }}>
           <View style={{ gap: 6 }}>
             <T v="h1" style={{ fontSize: 36, lineHeight: 38 }} accessibilityRole="header">
-              {open.length ? tr.crew.waiting(open.length) : tr.crew.caughtUp}
+              {open.length
+                ? tr.crew.waiting(open.length)
+                : mine.length
+                  ? tr.crew.caughtUp
+                  : tr.crew.freshTitle}
             </T>
             <T v="body" muted>
-              {open.length ? tr.crew.waitingSub : tr.crew.caughtUpSub}
+              {open.length
+                ? tr.crew.waitingSub
+                : mine.length
+                  ? tr.crew.caughtUpSub
+                  : tr.crew.freshSub}
             </T>
           </View>
 
           {error ? <Banner icon="offline" text={error} onPress={load} /> : null}
 
-          <Card style={styles.stats}>
-            {[
-              [today, tr.crew.today],
-              [week, tr.crew.week],
-              [rate === null ? '–' : `${rate}%`, tr.crew.onTime],
-            ].map(([v, l], i) => (
-              <View
-                key={i}
-                style={[styles.stat, i > 0 && { borderLeftWidth: 1, borderLeftColor: c.line }]}
-                accessible
-                accessibilityLabel={`${v} ${l}`}
-              >
-                <T v="h1">{v}</T>
-                <T v="caption" muted>
-                  {l}
-                </T>
-              </View>
-            ))}
-          </Card>
+          {/* No row of zeros before the first task. */}
+          {mine.length > 0 ? (
+            <Card style={styles.stats}>
+              {[
+                [today, tr.crew.today],
+                [week, tr.crew.week],
+                [rate === null ? '–' : `${rate}%`, tr.crew.onTime],
+              ].map(([v, l], i) => (
+                <View
+                  key={i}
+                  style={[styles.stat, i > 0 && { borderLeftWidth: 1, borderLeftColor: c.line }]}
+                  accessible
+                  accessibilityLabel={`${v} ${l}`}
+                >
+                  <T v="h1">{v}</T>
+                  <T v="caption" muted>
+                    {l}
+                  </T>
+                </View>
+              ))}
+            </Card>
+          ) : null}
 
           {next ? (
             <View style={{ gap: space.md }}>
@@ -187,9 +198,7 @@ export default function CrewHome() {
                 full
               />
             </View>
-          ) : (
-            <Empty title={tr.crew.caughtUp} body={tr.crew.caughtUpSub} />
-          )}
+          ) : null}
 
           <View style={{ gap: space.md }}>
             <SectionHead title={tr.crew.map} />
@@ -244,24 +253,26 @@ export default function CrewHome() {
 
           <View style={{ gap: space.md }}>
             <SectionHead title={tr.crew.cityReports} />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
-              {STATUSES.map((s) => (
-                <Chip
-                  key={s}
-                  label={tr.status[s]}
-                  on={tab === s}
-                  count={counts[s]}
-                  onPress={() => setTab(s)}
-                />
-              ))}
-            </ScrollView>
+            {allReports.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {STATUSES.map((s) => (
+                  <Chip
+                    key={s}
+                    label={tr.status[s]}
+                    on={tab === s}
+                    count={counts[s]}
+                    onPress={() => setTab(s)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
             {list.length === 0 ? (
               <T v="small" muted>
-                {tr.crew.noReports}
+                {allReports.length ? tr.crew.noReports : tr.crew.noReportsCity}
               </T>
             ) : (
               list.map((r) => (

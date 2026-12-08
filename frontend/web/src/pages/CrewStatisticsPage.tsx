@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { crewApi, tasksApi } from '../services/api';
 import { Button, IconButton } from '../components/common/Button';
-import { EmptyState } from '../components/common/EmptyState';
+import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import {
   Avatar,
@@ -151,37 +151,35 @@ export function CrewStatisticsPage() {
           )}
         </Banner>
       )}
-      {error && (
-        <Banner
-          tone="error"
-          action={
-            <Button variant="tonal" size="sm" onClick={() => void load()}>
-              {tr.common.retry}
-            </Button>
-          }
-        >
-          {error}
-        </Banner>
-      )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <NumberTile label={tr.stats.completed} value={completed} loading={loading} strong />
-        <NumberTile label={tr.stats.resolved} value={resolved} loading={loading} />
-        <NumberTile
-          label={tr.stats.onTime}
-          value={rate === null ? '–' : `${rate}%`}
-          loading={loading}
-          tip={tr.stats.rateTip}
-          hint={rate === null ? tr.stats.noneYet : undefined}
-        />
-      </div>
+      {(loading || completed > 0) && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <NumberTile label={tr.stats.completed} value={completed} loading={loading} strong />
+          <NumberTile label={tr.stats.resolved} value={resolved} loading={loading} />
+          <NumberTile
+            label={tr.stats.onTime}
+            value={rate === null ? '–' : `${rate}%`}
+            loading={loading}
+            tip={tr.stats.rateTip}
+            hint={rate === null ? tr.stats.noneYet : undefined}
+          />
+        </div>
+      )}
 
       <Card flush className="overflow-hidden">
         <CardHead icon="medal" title={monthLabel} sub={tr.stats.ranked} />
         {loading ? (
           <TableSkeleton rows={5} cols={7} />
+        ) : error ? (
+          <LoadError onRetry={() => void load()} />
         ) : rows.length === 0 ? (
           <EmptyState icon="group" title={tr.stats.emptyTitle} description={tr.stats.emptyBody} />
+        ) : rows.every((r) => r.assigned === 0 && r.completed === 0) ? (
+          <EmptyState
+            icon="medal"
+            title={tr.stats.quietTitle(monthLabel)}
+            description={tr.stats.quietBody}
+          />
         ) : (
           <Table
             head={[

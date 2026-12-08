@@ -4,6 +4,7 @@
 //   node frontend/preview-server/start.mjs web      admin portal only
 //   node frontend/preview-server/start.mjs mobile   mobile app only (web build)
 //   node frontend/preview-server/start.mjs server   stand-in backend only
+//   add --empty to start with the accounts but no reports, tasks or alerts
 //
 // The apps get their settings from environment variables set here, which take
 // precedence over any .env file, so a real .env with dev values is never used.
@@ -11,9 +12,11 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PORT, startPreviewServer } from './server.mjs';
+import { PORT, resetPreviewData, startPreviewServer } from './server.mjs';
 
-const which = process.argv[2] ?? 'all';
+const args = process.argv.slice(2);
+const which = args.find((a) => !a.startsWith('--')) ?? 'all';
+if (args.includes('--empty')) resetPreviewData('empty');
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const api = `http://127.0.0.1:${PORT}`;
 const WEB_PORT = Number(process.env.PREVIEW_WEB_PORT ?? 3100);

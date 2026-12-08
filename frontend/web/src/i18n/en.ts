@@ -25,6 +25,7 @@ export const en = {
     show: 'Show password',
     hide: 'Hide password',
     community: 'Community member',
+    loadFailed: 'This did not load',
     error: 'Something went wrong. Check your connection and try again.',
     actions: 'Actions',
     seeAll: 'See all',
@@ -114,7 +115,9 @@ export const en = {
     cleanedIn: (w: string) => `Reports cleaned in ${w}`,
     heroOf: (done: number, total: number) =>
       `${done} of ${n(total, 'report', 'reports')} are clean.`,
-    heroFresh: 'Your first cleaned report will show here.',
+    heroFreshOver: 'How a report travels',
+    heroFreshTitle: 'Ready for the first report',
+    heroFresh: 'Each report moves through four steps, from a citizen’s photo to a clean street.',
     stepTip: {
       pending: 'Sent by a citizen, no crew yet',
       assigned: 'A crew has the task',
@@ -138,6 +141,10 @@ export const en = {
     crewSub: (month: string) => `Tasks completed in ${month}`,
     crewEmpty: 'No crew yet',
     crewEmptyBody: 'Each crew member’s finished tasks show here.',
+    mapEmpty: 'Pins appear here as reports arrive.',
+    crewQuiet: 'No tasks finished yet this month',
+    crewQuietBody: (c: number) =>
+      `${n(c, 'crew member is', 'crew members are')} ready. Their finished tasks show here.`,
     done: 'done',
     noTasks: 'No tasks finished yet this month',
     onTime: (r: number) => `${r}% on time`,
@@ -345,6 +352,8 @@ export const en = {
     rateTip: 'Share of finished tasks done by their due time',
     noneYet: 'No tasks finished',
     ranked: 'Ranked by completed tasks',
+    quietTitle: (month: string) => `Nothing finished in ${month}`,
+    quietBody: 'Tasks finished this month show here, ranked by crew member.',
     emptyTitle: 'No crew yet',
     emptyBody: 'Add crew members and their finished work appears here each month.',
     colMember: 'Crew member',

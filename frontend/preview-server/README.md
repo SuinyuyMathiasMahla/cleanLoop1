@@ -7,10 +7,15 @@ account, no sign-in to a real user pool, and no risk to real reports.
 pnpm preview          # admin portal and mobile app (web build)
 pnpm preview:web      # admin portal only, http://localhost:3100
 pnpm preview:mobile   # mobile app only, http://localhost:8090
+pnpm preview:empty    # both apps, with the accounts but no reports, tasks or alerts
 ```
 
 Run these from the repository root. A "PREVIEW · sample data" badge shows in the corner
 of both apps.
+
+Empty mode shows every screen as a brand-new council and brand-new users see it. You
+can also switch while it runs: `POST /__reset?data=empty` empties it, and
+`POST /__reset?data=sample` brings the sample data back.
 
 ## Sample accounts
 
