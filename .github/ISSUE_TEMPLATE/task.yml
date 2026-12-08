@@ -1,0 +1,23 @@
+name: Task
+description: A piece of technical work, such as a refactor, a pipeline or a migration
+labels: [task]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: The change, the files or area it touches, and why it is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How anyone can check that the task is finished.
+    validations:
+      required: true
+  - type: input
+    id: epic
+    attributes:
+      label: Epic
+      description: The epic issue this belongs to, if any

@@ -1,204 +1,334 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, FlatList, RefreshControl, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
-import { ScreenShell } from '@/components/common/ScreenShell';
-import { ReportCard } from '@/components/citizen/ReportCard';
-import { EmptyState } from '@/components/common/EmptyState';
-import { LoadingSpinner } from '@/components/common/LoadingSpinner';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { OutboxCard } from '@/components/OutboxCard';
 import { useReportStore } from '@/store/reportStore';
-import { colors } from '@/theme/colors';
+import { BrandHeader, Screen } from '@/ui/Screen';
+import { Banner, BeforeAfter, Card, Empty, Segmented, Skeleton, StepBar } from '@/ui/blocks';
+import { Button } from '@/ui/Button';
+import { Icon, IconName, Press, T } from '@/ui/core';
+import { useTheme } from '@/theme/theme';
+import { brand, radius, space } from '@/theme/tokens';
+import { timeAgo, typeLabel, useT } from '@/i18n';
+import { AnyReport, afterPhoto, isCleaned, newestFirst, reportIdOf } from '@/utils/reports';
 
 type Scope = 'mine' | 'community';
-type FilterKey = 'all' | 'pending' | 'assigned' | 'in_progress' | 'resolved';
+type View3 = 'group' | 'list' | 'grid';
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'assigned', label: 'Assigned' },
-  { key: 'in_progress', label: 'In progress' },
-  { key: 'resolved', label: 'Resolved' },
-];
-
-export default function MyReportsScreen() {
+export default function ReportsScreen() {
   const router = useRouter();
+  const tr = useT();
+  const c = useTheme();
+  const params = useLocalSearchParams<{ scope?: string }>();
   const {
     publicReports,
     publicNextKey,
     myReports,
     myNextKey,
     isLoading,
+    error,
     fetchPublicReports,
     loadMorePublicReports,
     fetchMyReports,
     loadMoreMyReports,
   } = useReportStore();
+  const [scope, setScope] = useState<Scope>(params.scope === 'community' ? 'community' : 'mine');
+  const [view, setView] = useState<View3>('group');
 
-  const [scope, setScope] = useState<Scope>('mine');
-  const [filter, setFilter] = useState<FilterKey>('all');
+  useEffect(() => {
+    if (params.scope === 'community') setScope('community');
+  }, [params.scope]);
 
   const load = useCallback(() => {
     if (scope === 'mine') fetchMyReports();
-    else fetchPublicReports(filter === 'all' ? undefined : filter);
-  }, [scope, filter, fetchMyReports, fetchPublicReports]);
+    else fetchPublicReports();
+  }, [scope, fetchMyReports, fetchPublicReports]);
 
-  // Reload whenever the tab is focused (e.g. right after submitting a report)
   useFocusEffect(
     useCallback(() => {
       load();
     }, [load]),
   );
 
-  const source = scope === 'mine' ? myReports : publicReports;
-  const filtered = useMemo(
-    () => (filter === 'all' ? source : source.filter((r) => r.status === filter)),
-    [source, filter],
+  const source = useMemo(
+    () => newestFirst(scope === 'mine' ? myReports : publicReports),
+    [scope, myReports, publicReports],
   );
+  const moving = source.filter((r) => !isCleaned(r));
+  const cleaned = source.filter(isCleaned);
+  const open = (r: AnyReport) => router.navigate(`/(citizen)/report/${reportIdOf(r)}`);
+  const more = scope === 'mine' ? myNextKey : publicNextKey;
 
-  const filterLabel = FILTERS.find((f) => f.key === filter)?.label.toLowerCase() ?? '';
-
-  const header = (
-    <>
-      <View style={styles.segment}>
-        {(['mine', 'community'] as Scope[]).map((s) => {
-          const active = scope === s;
-          return (
-            <TouchableOpacity
-              key={s}
-              style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-              onPress={() => setScope(s)}
-              activeOpacity={0.85}
-            >
-              <Ionicons
-                name={s === 'mine' ? 'person-outline' : 'people-outline'}
-                size={15}
-                color={active ? colors.primary : colors.mint}
-              />
-              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                {s === 'mine' ? 'My reports' : 'Community'}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </>
-  );
+  const views: { key: View3; label: string; icon: IconName }[] = [
+    { key: 'group', label: tr.reports.views.group, icon: 'group' },
+    { key: 'list', label: tr.reports.views.list, icon: 'list' },
+    { key: 'grid', label: tr.reports.views.grid, icon: 'grid' },
+  ];
 
   return (
-    <ScreenShell
-      role="citizen"
-      title={scope === 'mine' ? 'My Reports' : 'Community Reports'}
-      subtitle={`${filtered.length} ${filtered.length === 1 ? 'report' : 'reports'}${
-        filter !== 'all' ? ` · ${filterLabel}` : ''
-      }`}
-      headerExtra={header}
+    <Screen
+      withNav
+      header={<BrandHeader onAvatar={() => router.navigate('/(citizen)/tabs/profile')} />}
+      refreshing={isLoading}
+      onRefresh={load}
     >
-      <View style={styles.filterBar}>
-        <FlatList
-          data={FILTERS}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyExtractor={(item) => item.key}
-          contentContainerStyle={styles.filterRow}
-          renderItem={({ item }) => {
-            const active = filter === item.key;
-            return (
-              <TouchableOpacity
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setFilter(item.key)}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.label}</Text>
-              </TouchableOpacity>
-            );
-          }}
-        />
-      </View>
+      <View style={{ gap: space.lg }}>
+        <View style={styles.titleRow}>
+          <View style={{ flexShrink: 1 }}>
+            <T v="h1" accessibilityRole="header">
+              {tr.reports.title}
+            </T>
+            {source.length > 0 ? (
+              <T v="small" muted>
+                {tr.reports.count(source.length)}
+              </T>
+            ) : null}
+          </View>
+          <View
+            style={[styles.views, { backgroundColor: c.surface }]}
+            accessibilityRole="radiogroup"
+          >
+            {views.map((v) => {
+              const on = v.key === view;
+              return (
+                <Press
+                  key={v.key}
+                  onPress={() => setView(v.key)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={v.label}
+                  style={[styles.viewBtn, on && { backgroundColor: c.primary }]}
+                >
+                  <Icon name={v.icon} size={20} color={on ? c.onPrimary : c.muted} />
+                </Press>
+              );
+            })}
+          </View>
+        </View>
+        <OutboxCard kind="citizen" />
 
-      {isLoading && source.length === 0 ? (
-        <LoadingSpinner fullScreen message="Loading reports..." />
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(item, index) => item.reportId ?? item.id ?? String(index)}
-          renderItem={({ item }) => <ReportCard report={item as any} style={styles.card} />}
-          contentContainerStyle={[styles.list, filtered.length === 0 && { flex: 1 }]}
-          ListEmptyComponent={
-            <EmptyState
-              icon="document-outline"
-              title={filter === 'all' ? 'No reports yet' : `No ${filterLabel} reports`}
-              subtitle={
-                filter !== 'all'
-                  ? 'No reports with this status.'
-                  : scope === 'mine'
-                    ? "You haven't submitted any reports yet."
-                    : 'No reports in your community yet.'
-              }
-              actionLabel={filter === 'all' && scope === 'mine' ? 'Report an issue' : undefined}
-              onAction={
-                filter === 'all' && scope === 'mine'
-                  ? () => router.navigate('/(citizen)/tabs/report' as any)
-                  : undefined
-              }
-            />
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={isLoading}
-              onRefresh={load}
-              tintColor={colors.primary}
-              colors={[colors.primary]}
-            />
-          }
-          onEndReached={() => {
-            if (scope === 'community' && publicNextKey) loadMorePublicReports();
-            if (scope === 'mine' && myNextKey) loadMoreMyReports();
-          }}
-          onEndReachedThreshold={0.6}
-          showsVerticalScrollIndicator={false}
+        <Segmented
+          label={tr.reports.title}
+          value={scope}
+          onChange={setScope}
+          options={[
+            { key: 'mine', label: tr.reports.mine, icon: 'user' },
+            { key: 'community', label: tr.reports.community, icon: 'city' },
+          ]}
         />
+
+        {error ? <Banner icon="offline" text={tr.common.slow} onPress={load} /> : null}
+
+        {isLoading && source.length === 0 ? (
+          <View style={{ gap: space.md }}>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} height={88} r={24} />
+            ))}
+          </View>
+        ) : source.length === 0 ? (
+          <Empty
+            title={tr.reports.emptyTitle}
+            body={scope === 'mine' ? tr.reports.emptyBody : tr.reports.emptyCommunity}
+            action={scope === 'mine' ? tr.home.first : undefined}
+            onAction={() => router.navigate('/(citizen)/tabs/report')}
+          />
+        ) : view === 'grid' ? (
+          <Grid reports={source} onOpen={open} />
+        ) : view === 'list' ? (
+          <View style={{ gap: space.md }}>
+            {source.map((r) => (
+              <ReportRow key={reportIdOf(r)} report={r} onPress={() => open(r)} />
+            ))}
+          </View>
+        ) : (
+          <View style={{ gap: space.xl }}>
+            {moving.length ? (
+              <View style={{ gap: space.md }}>
+                <GroupHead label={tr.reports.groups.moving} n={moving.length} />
+                {moving.map((r) => (
+                  <ReportRow key={reportIdOf(r)} report={r} onPress={() => open(r)} />
+                ))}
+              </View>
+            ) : null}
+            {cleaned.length ? (
+              <View style={{ gap: space.md }}>
+                <GroupHead label={tr.reports.groups.cleaned} n={cleaned.length} />
+                <View style={styles.doneGrid}>
+                  {cleaned.map((r) => (
+                    <Press
+                      key={reportIdOf(r)}
+                      onPress={() => open(r)}
+                      style={styles.doneCell}
+                      accessibilityRole="button"
+                    >
+                      <BeforeAfter
+                        before={r.photoUrl as string | undefined}
+                        after={afterPhoto(r)}
+                        height={110}
+                      />
+                      <T v="label" numberOfLines={1} style={{ marginTop: 8 }}>
+                        {r.address || typeLabel(tr, r.type)}
+                      </T>
+                      <T v="caption" muted numberOfLines={1}>
+                        {timeAgo(tr, (r.completedAt as string) ?? (r.updatedAt as string))}
+                      </T>
+                    </Press>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        )}
+
+        {more && source.length ? (
+          <Button
+            label={tr.common.seeAll}
+            variant="tonal"
+            onPress={scope === 'mine' ? loadMoreMyReports : loadMorePublicReports}
+            state={isLoading ? 'loading' : 'idle'}
+          />
+        ) : null}
+      </View>
+    </Screen>
+  );
+}
+
+function GroupHead({ label, n }: { label: string; n: number }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <T v="overline" muted>
+        {label}
+      </T>
+      <View style={[styles.count, { backgroundColor: c.surface2 }]}>
+        <T v="caption">{n}</T>
+      </View>
+    </View>
+  );
+}
+
+/** A report as one row: photo, place, the latest step in words and the mini tracker. */
+function ReportRow({ report, onPress }: { report: AnyReport; onPress: () => void }) {
+  const tr = useT();
+  const c = useTheme();
+  const status = report.status ?? 'pending';
+  return (
+    <Card
+      onPress={onPress}
+      style={styles.rrow}
+      accessibilityLabel={`${report.address ?? ''}, ${tr.status.sentence[status]}`}
+    >
+      {report.photoUrl ? (
+        <Image source={{ uri: report.photoUrl as string }} style={styles.rimg} />
+      ) : (
+        <View
+          style={[
+            styles.rimg,
+            { backgroundColor: c.surface2, alignItems: 'center', justifyContent: 'center' },
+          ]}
+        >
+          <Icon name="bin" size={24} color={c.muted} />
+        </View>
       )}
-    </ScreenShell>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="title" numberOfLines={1}>
+          {report.address || typeLabel(tr, report.type)}
+        </T>
+        <T v="small" muted numberOfLines={1}>
+          {tr.status.sentence[status]} ·{' '}
+          {timeAgo(tr, (report.updatedAt as string) ?? (report.createdAt as string))}
+        </T>
+        <View style={{ marginTop: 8 }}>
+          <StepBar status={status} thin />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+function Grid({ reports, onOpen }: { reports: AnyReport[]; onOpen: (r: AnyReport) => void }) {
+  const tr = useT();
+  const c = useTheme();
+  const { width } = useWindowDimensions();
+  const cols = width >= 700 ? 3 : 2;
+  return (
+    <View style={styles.grid}>
+      {reports.map((r) => {
+        const done = isCleaned(r);
+        const uri = (done ? afterPhoto(r) : undefined) ?? (r.photoUrl as string | undefined);
+        return (
+          <Press
+            key={reportIdOf(r)}
+            onPress={() => onOpen(r)}
+            accessibilityRole="button"
+            style={[styles.gcell, { width: `${100 / cols - 2}%`, backgroundColor: c.surface2 }]}
+          >
+            {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} /> : null}
+            <View style={styles.gshade} />
+            <View style={[styles.gpill, { backgroundColor: done ? brand.sage : brand.white }]}>
+              <T v="caption" color={brand.black}>
+                {tr.status[(r.status ?? 'pending') as 'pending']}
+              </T>
+            </View>
+            <View style={styles.gtext}>
+              <T v="label" color={brand.white} numberOfLines={1}>
+                {r.address || typeLabel(tr, r.type)}
+              </T>
+              <T v="caption" color={brand.white} numberOfLines={1}>
+                {timeAgo(tr, (r.updatedAt as string) ?? (r.createdAt as string))}
+              </T>
+            </View>
+          </Press>
+        );
+      })}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  segment: {
+  titleRow: {
     flexDirection: 'row',
-    marginHorizontal: 20,
-    marginTop: 14,
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    borderRadius: 6,
-    padding: 4,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    gap: 12,
   },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  views: { flexDirection: 'row', padding: 3, borderRadius: radius.pill, gap: 2 },
+  viewBtn: {
+    width: 42,
+    height: 36,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 6,
   },
-  segmentBtnActive: { backgroundColor: '#fff' },
-  segmentText: { fontSize: 13, fontWeight: '700', color: colors.mint },
-  segmentTextActive: { color: colors.primary },
-
-  filterBar: { paddingTop: 16, paddingBottom: 4 },
-  filterRow: { paddingHorizontal: 16, gap: 8 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: '#fff',
+  count: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 13, fontWeight: '600', color: colors.gray[700] },
-  chipTextActive: { color: '#fff' },
-
-  list: { paddingTop: 12, paddingBottom: 28 },
-  card: { marginHorizontal: 16 },
+  rrow: { flexDirection: 'row', gap: 14, alignItems: 'center', padding: 12 },
+  rimg: { width: 64, height: 64, borderRadius: radius.md },
+  doneGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  doneCell: { width: '47%', flexGrow: 1, borderRadius: radius.card },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, justifyContent: 'space-between' },
+  gcell: { aspectRatio: 0.9, borderRadius: radius.card, overflow: 'hidden' },
+  gshade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  gpill: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  gtext: { position: 'absolute', left: 12, right: 12, bottom: 10 },
 });

@@ -280,19 +280,6 @@ describe('reminders', () => {
     }
   });
 
-  it('alerts once when an active task passes its due time', () => {
-    assert.equal(rules.needsOverdueAlert(due('2026-12-01T11:00:00.000Z'), now), true);
-    assert.equal(rules.needsOverdueAlert(due('2026-12-01T13:00:00.000Z'), now), false);
-    assert.equal(
-      rules.needsOverdueAlert(due('2026-12-01T11:00:00.000Z', { overdueAlertSentAt: 'x' }), now),
-      false,
-    );
-    assert.equal(
-      rules.needsOverdueAlert(due('2026-12-01T11:00:00.000Z', { status: 'completed' }), now),
-      false,
-    );
-  });
-
   it('gives the 24-hour window the due-date index is queried with', () => {
     assert.deepEqual(rules.reminderWindow(now), {
       from: '2026-12-01T12:00:00.000Z',

@@ -276,13 +276,6 @@ export function needsDueReminder(task: Record<string, unknown>, now: Date): bool
   return Number.isFinite(due) && due >= now.getTime() && due <= now.getTime() + REMINDER_WINDOW_MS;
 }
 
-/** Active, past its due time, and admins not yet alerted. */
-export function needsOverdueAlert(task: Record<string, unknown>, now: Date): boolean {
-  if (!isActiveStatus(task.status) || task.overdueAlertSentAt) return false;
-  const due = new Date(String(task.dueAt)).getTime();
-  return Number.isFinite(due) && due <= now.getTime();
-}
-
 export function reminderWindow(now: Date): { from: string; to: string } {
   return {
     from: now.toISOString(),

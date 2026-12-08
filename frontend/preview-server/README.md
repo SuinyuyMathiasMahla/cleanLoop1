@@ -7,10 +7,15 @@ account, no sign-in to a real user pool, and no risk to real reports.
 pnpm preview          # admin portal and mobile app (web build)
 pnpm preview:web      # admin portal only, http://localhost:3100
 pnpm preview:mobile   # mobile app only, http://localhost:8090
+pnpm preview:empty    # both apps, with the accounts but no reports, tasks or alerts
 ```
 
 Run these from the repository root. A "PREVIEW · sample data" badge shows in the corner
 of both apps.
+
+Empty mode shows every screen as a brand-new council and brand-new users see it. You
+can also switch while it runs: `POST /__reset?data=empty` empties it, and
+`POST /__reset?data=sample` brings the sample data back.
 
 ## Sample accounts
 
@@ -41,6 +46,20 @@ Every name, email and phone number in `seed.mjs` is made up.
 
 The stand-in listens only on this machine (`127.0.0.1:4010`). Data lives in memory:
 restart it, or `POST http://127.0.0.1:4010/__reset`, to get the seed back.
+
+## SLA watchdog
+
+As in the backend, a watchdog runs every minute. Reports still pending after the SLA in
+`backend/config/sla.json` (60 minutes) and active tasks past their due time are escalated
+to the admins once, and tasks to their crew too. The sample data starts with three
+pending reports older than an hour, so the admin sees three "Report waiting too long"
+alerts within a minute. To run it at once instead of waiting:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:4010/__sla-sweep
+```
+
+It returns how many reports and tasks it escalated; a second call returns zero.
 
 ## Keeping it honest
 

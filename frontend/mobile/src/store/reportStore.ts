@@ -31,7 +31,7 @@ interface ReportStore {
   fetchMyReports: (append?: boolean) => Promise<void>;
   loadMoreMyReports: () => Promise<void>;
   fetchAllReports: (status?: string) => Promise<void>;
-  submitReport: (data: any) => Promise<void>;
+  submitReport: (data: any) => Promise<string | undefined>;
   submitGuestReport: (data: any) => Promise<string>;
   clearError: () => void;
 }
@@ -123,15 +123,15 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         await uploadToS3(upload.url, data.photo, contentType);
         photoKey = upload.key;
       }
-      await reportsApi.submit({
-        // ← was create()
+      const response = await reportsApi.submit({
         type: data.type,
-        lat: data.latitude, // ← map field names
+        lat: data.latitude,
         lng: data.longitude,
         address: data.address,
         description: data.description,
         photoKey,
       });
+      return response.data?.report?.reportId;
     } catch (err: any) {
       set({ error: err.message ?? 'Failed to submit report' });
       throw err;
@@ -152,7 +152,6 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         photoKey = upload.key;
       }
       const response = await reportsApi.submitGuest({
-        // ← was createGuest()
         type: data.type,
         lat: data.latitude,
         lng: data.longitude,
@@ -162,7 +161,8 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         guestName: data.guestName,
         guestPhone: data.guestPhone,
       });
-      return response.data.report.reportId;
+      // Guests keep the short tracking code; older API versions only give the ID
+      return response.data.report.trackingCode ?? response.data.report.reportId;
     } catch (err: any) {
       set({ error: err.message ?? 'Failed to submit report' });
       throw err;

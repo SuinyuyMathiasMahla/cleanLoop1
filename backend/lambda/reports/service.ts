@@ -3,9 +3,13 @@
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
+import {
+  AdminDeleteUserCommand,
+  CognitoIdentityProviderClient,
+} from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { notifyCitizenCommunity } from '../shared/notifications';
-import { geocodeBueaLocation } from '../shared/geocoding';
+import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
 import type { Item } from './repository';
@@ -13,6 +17,8 @@ import * as rules from './rules';
 
 const s3 = new S3Client({});
 const eb = new EventBridgeClient({});
+const cognito = new CognitoIdentityProviderClient({});
+const USER_POOL_ID = process.env.USER_POOL_ID!;
 const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
@@ -189,15 +195,20 @@ export async function createReport(caller: Caller | null, body: Record<string, a
       (await checkUploadedImage(MEDIA_BUCKET, body.photoKey));
     if (problem) throw badRequest(problem);
   }
-  const submitter = caller ? await repo.getUser(caller.userId) : undefined;
+  const [submitter, ward, trackingCode] = await Promise.all([
+    caller ? repo.getUser(caller.userId) : Promise.resolve(undefined),
+    fields.ward ?? wardFor(fields.lat, fields.lng),
+    freeCode(),
+  ]);
   const now = new Date().toISOString();
 
   const report = {
     reportId: crypto.randomUUID(),
+    trackingCode,
     type: fields.type,
     status: 'pending',
     // Left out when unknown: LocationIndex keys on ward, and a null would break the write
-    ward: fields.ward,
+    ward,
     address: fields.address,
     lat: fields.lat,
     lng: fields.lng,
@@ -219,6 +230,10 @@ export async function createReport(caller: Caller | null, body: Record<string, a
       type: 'report_new',
       title: 'New community report',
       body: `A ${rules.typeLabel(report.type)} issue was reported at ${report.address}.`,
+      fr: {
+        title: 'Nouveau signalement',
+        body: `Un signalement (${rules.typeLabel(report.type, 'fr')}) a été fait à ${report.address}.`,
+      },
       reportId: report.reportId,
     },
     caller?.userId,
@@ -264,8 +279,17 @@ async function enrichReports(reports: Item[], viewerId?: string) {
             ),
           )
         : [];
+      const crewName =
+        report.status === 'pending'
+          ? null
+          : rules.crewFirstName(
+              report.assignedCrewName ??
+                (task?.crewLeadId ? (await repo.getUser(task.crewLeadId))?.name : undefined),
+            );
       return {
         ...rules.publicFields(report),
+        steps: rules.reportSteps(report, task),
+        crewName,
         submitterName: rules.displayName(author, report),
         photoUrl,
         evidencePhotoUrls,
@@ -330,12 +354,22 @@ export async function getReport(caller: Caller | null, reportId: string | undefi
   return { report: enriched };
 }
 
-/** Public, so guests can track a report by its ID. Returns no personal details. */
-export async function getReportStatus(reportId: string | undefined) {
-  const report = await loadReport(reportId);
+/**
+ * Public, so guests can track a report by its ID or its short code. Returns no personal
+ * details: the crew's first name and the step times only.
+ */
+export async function getReportStatus(idOrCode: string | undefined) {
+  const code = rules.normalizeCode(idOrCode);
+  const report = code
+    ? await repo.getReportByCode(code).then((r) => r ?? Promise.reject(notFound()))
+    : await loadReport(idOrCode);
+  const [view] = await enrichReports([report]);
   return {
     reportId: report.reportId,
+    trackingCode: view.trackingCode,
     status: report.status,
+    steps: view.steps,
+    crewName: view.crewName,
     updatedAt: report.updatedAt ?? report.createdAt,
   };
 }
@@ -405,6 +439,10 @@ export async function setReportStatus(
       type: 'report_resolved',
       title: 'Report resolved',
       body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
+      fr: {
+        title: 'Signalement réglé',
+        body: `Le problème de déchets signalé à ${before.address ?? "l'endroit indiqué"} a été réglé.`,
+      },
       reportId,
     }).catch((error) => console.error('Community report-resolution notification error:', error));
   }
@@ -442,13 +480,59 @@ export async function getProfile(caller: Caller | null) {
     name: user?.name ?? '',
     phone: user?.phone ?? '',
     role: caller.role,
+    language: rules.languageOf(user?.language),
+    alerts: rules.alertPrefs(user?.alerts),
   };
 }
 
 export async function updateProfile(caller: Caller | null, body: Record<string, unknown>) {
   if (!caller) throw forbidden();
-  const update = rules.parseProfileUpdate(body);
+  const update = rules.parseProfileUpdate(body, await repo.getUser(caller.userId));
   if ('error' in update) throw badRequest(update.error);
   await repo.updateProfile(caller.userId, update);
   return getProfile(caller);
+}
+
+/**
+ * DELETE /profile: removes the sign-in, the profile and the person's notifications. Their
+ * reports stay, since the council still has to clean them, but no longer name them.
+ * Staff accounts are removed by an admin in the portal instead.
+ */
+export async function deleteAccount(caller: Caller | null) {
+  if (!caller) throw forbidden();
+  if (caller.isStaff) throw forbidden('Staff accounts are removed by an admin');
+  const user = await repo.getUser(caller.userId);
+  const username = (user?.email as string | undefined) ?? caller.email;
+  try {
+    await cognito.send(
+      new AdminDeleteUserCommand({ UserPoolId: USER_POOL_ID, Username: username }),
+    );
+  } catch (e) {
+    if ((e as { name?: string }).name !== 'UserNotFoundException') throw e;
+  }
+  const now = new Date().toISOString();
+  const reportsKept = await repo.detachReportsOf(caller.userId, now);
+  await repo.deleteNotificationsOf(caller.userId);
+  await repo.deleteUser(caller.userId);
+  return { deleted: true, reportsKept };
+}
+
+// ── Helpers for new reports ────────────────────────────────────────────────
+
+/** The ward named by Google for the point, or undefined when it cannot say. */
+async function wardFor(lat: unknown, lng: unknown): Promise<string | undefined> {
+  const point = { lat: Number(lat), lng: Number(lng) };
+  if (!rules.hasCoordinates({ lat, lng }) || !Number.isFinite(point.lat + point.lng)) {
+    return undefined;
+  }
+  return rules.wardFromGeocode(await reverseGeocode(point.lat, point.lng));
+}
+
+/** A short code no other report has; a clash is about one in 600 million, so three tries. */
+async function freeCode(): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = rules.reportCode(crypto.getRandomValues(new Uint8Array(rules.CODE_LENGTH)));
+    if (!(await repo.getReportByCode(code))) return code;
+  }
+  throw new Error('Could not find a free report code');
 }

@@ -5,7 +5,9 @@
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const hoursAhead = (h) => new Date(Date.now() + h * 3600_000).toISOString();
 
-export function createSeed() {
+// `empty: true` keeps the accounts but no reports, tasks or alerts, to see every screen
+// as a brand-new council and brand-new users would.
+export function createSeed({ empty = false } = {}) {
   const users = [
     {
       userId: 'u-citizen-1',
@@ -73,8 +75,9 @@ export function createSeed() {
     likedBy: [],
     comments: [],
     assignedTaskId: null,
+    // Fixed codes, so the guest tracker can be tried with the same code every time
+    trackingCode: `PV${String(n).padStart(4, '0').replace(/0/g, 'A').replace(/1/g, 'B')}`,
     ...fields,
-    ward: `${fields.lat.toFixed(4)},${fields.lng.toFixed(4)}`,
     updatedAt: fields.updatedAt ?? fields.createdAt,
   });
 
@@ -83,6 +86,7 @@ export function createSeed() {
       type: 'overflow',
       status: 'pending',
       address: 'Molyko market, near the taxi park',
+      ward: 'Molyko',
       lat: 4.1531,
       lng: 9.2891,
       description: 'Bin has been full for three days, bags on the road.',
@@ -94,6 +98,7 @@ export function createSeed() {
       type: 'dumping',
       status: 'pending',
       address: 'Behind Bonduma junction',
+      ward: 'Bonduma',
       lat: 4.1449,
       lng: 9.2741,
       description: 'Construction rubble and household waste dumped overnight.',
@@ -105,6 +110,7 @@ export function createSeed() {
       type: 'overflow',
       status: 'assigned',
       address: 'Great Soppo roundabout',
+      ward: 'Great Soppo',
       lat: 4.1751,
       lng: 9.2391,
       submittedBy: 'u-citizen-2',
@@ -117,12 +123,15 @@ export function createSeed() {
       type: 'dumping',
       status: 'in_progress',
       address: 'Checkpoint, along the stream',
+      ward: 'Molyko',
       lat: 4.1573,
       lng: 9.2643,
       description: 'Plastic bottles blocking the drain.',
       submittedBy: 'u-citizen-1',
       submittedByName: 'Ada Preview',
       assignedTaskId: 't-002',
+      assignedAt: hoursAgo(28),
+      startedAt: hoursAgo(4),
       createdAt: hoursAgo(30),
       updatedAt: hoursAgo(4),
       likedBy: ['u-citizen-2'],
@@ -140,6 +149,7 @@ export function createSeed() {
       type: 'overflow',
       status: 'resolved',
       address: 'University of Buea main gate',
+      ward: 'Molyko',
       lat: 4.1488,
       lng: 9.2867,
       submittedBy: 'u-citizen-1',
@@ -154,6 +164,7 @@ export function createSeed() {
       type: 'dumping',
       status: 'resolved',
       address: 'Mile 17 motor park',
+      ward: 'Mile 17',
       lat: 4.1386,
       lng: 9.2958,
       submittedBy: 'u-citizen-2',
@@ -166,6 +177,7 @@ export function createSeed() {
       type: 'overflow',
       status: 'pending',
       address: 'Buea Town, near the council',
+      ward: 'Buea Town',
       lat: 4.1594,
       lng: 9.2311,
       submittedBy: 'u-citizen-2',
@@ -291,5 +303,6 @@ export function createSeed() {
     ),
   ];
 
+  if (empty) return { users, reports: [], tasks: [], notifications: [], uploads: new Map() };
   return { users, reports, tasks, notifications, uploads: new Map() };
 }

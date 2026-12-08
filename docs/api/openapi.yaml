@@ -20,12 +20,20 @@ info:
 
     Roles come from the Cognito `custom:role` claim or the ADMIN and CREW groups.
     A signed-in user with neither is a citizen.
+
+    Served by API Gateway HTTP API (since SCRUM-64). Its JWT authorizer checks the
+    Cognito ID token on every signed-in route and answers 401 when it is missing or
+    invalid. Each handler checks the request shape with zod before anything else and
+    answers 400 with `Invalid body field "<name>": <reason>` (or `Invalid query field`)
+    when a field has the wrong type or is too long. Unknown fields are ignored.
 servers:
   - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/{stage}
     variables:
       apiId:
         default: example
-        description: Printed as ApiUrl in cdk-outputs.json after a deploy.
+        description: >-
+          The HTTP API's ID, printed as ApiUrlOutput by the API stack after a deploy.
+          It differs from the old REST API's ID; the paths are the same.
       stage:
         default: dev
         enum: [dev, staging, prod]
@@ -57,7 +65,11 @@ paths:
       tags: [Profile]
       operationId: updateProfile
       x-status: implemented
-      summary: Change name or phone
+      summary: Change name, phone, app language or alert choices
+      description: |
+        `alerts` is merged into the saved choices, so sending one key leaves the other as
+        it was. Push messages that have a French version go out in French to people
+        whose `language` is `fr`.
       requestBody:
         required: true
         content:
@@ -68,6 +80,8 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 80 }
                 phone: { type: string, pattern: '^\+?[\d\s\-()]{8,20}$' }
+                language: { $ref: '#/components/schemas/Language' }
+                alerts: { $ref: '#/components/schemas/AlertPrefs' }
       responses:
         '200':
           description: Updated profile
@@ -75,6 +89,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Profile' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Profile]
+      operationId: deleteAccount
+      x-status: implemented
+      summary: Delete the signed-in citizen's account
+      description: |
+        Removes the sign-in, the profile and the person's notifications. Their reports
+        stay, since the council still has to clean them, but no longer name them. Staff
+        accounts get 403: an admin removes them in the portal.
+      responses:
+        '200':
+          description: Account deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  reportsKept: { type: integer }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /reports:
@@ -356,7 +390,11 @@ paths:
       operationId: getReportStatus
       x-status: implemented
       security: []
-      summary: Track a report by ID (guest status screen)
+      summary: Track a report by ID or tracking code (guest status screen)
+      description: |
+        `reportId` may be the report's ID or its six-character tracking code. Case,
+        spaces, dashes and a leading `CL` in a code are ignored. No personal details are
+        returned: only the crew's first name.
       responses:
         '200':
           description: Current status
@@ -367,7 +405,10 @@ paths:
                 required: [status, updatedAt]
                 properties:
                   reportId: { type: string }
+                  trackingCode: { type: [string, 'null'] }
                   status: { $ref: '#/components/schemas/ReportStatus' }
+                  steps: { $ref: '#/components/schemas/ReportSteps' }
+                  crewName: { type: [string, 'null'] }
                   updatedAt: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
@@ -1118,7 +1159,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Cognito ID token in the Authorization header.
+      description: >-
+        Cognito ID token in the Authorization header, verified by the HTTP API's JWT
+        authorizer (issuer: the user pool; audience: the app client).
 
   parameters:
     ReportId:
@@ -1212,7 +1255,11 @@ components:
         lng: { type: number }
         latitude: { type: number }
         longitude: { type: number }
-        ward: { type: string, description: Defaults to the coordinates rounded to 4 places }
+        ward:
+          type: string
+          description: |
+            A place name. When missing, or sent as coordinates, the API names the ward
+            from the coordinates with Google reverse geocoding, or leaves it out.
         description: { type: string }
         photoKey: { type: string, description: Key from a presigned upload }
 
@@ -1221,6 +1268,7 @@ components:
       description: The stored report, as returned by create
       properties:
         reportId: { type: string, format: uuid }
+        trackingCode: { type: string, description: Six characters guests type to track it }
         type: { $ref: '#/components/schemas/ReportType' }
         status: { $ref: '#/components/schemas/ReportStatus' }
         ward: { type: string }
@@ -1242,14 +1290,21 @@ components:
       description: A report as lists and detail views return it, without contact details
       properties:
         reportId: { type: string, format: uuid }
+        trackingCode: { type: [string, 'null'], description: Null for reports made before codes }
         type: { $ref: '#/components/schemas/ReportType' }
         status: { $ref: '#/components/schemas/ReportStatus' }
-        ward: { type: string }
+        ward:
+          type: [string, 'null']
+          description: Null when unknown, including older reports that stored coordinates
         address: { type: string }
         lat: { type: [number, 'null'] }
         lng: { type: [number, 'null'] }
         description: { type: string }
         createdAt: { type: string, format: date-time }
+        steps: { $ref: '#/components/schemas/ReportSteps' }
+        crewName:
+          type: [string, 'null']
+          description: The crew lead's first name once the report is assigned
         submitterName: { type: string }
         photoUrl: { type: [string, 'null'], format: uri }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
@@ -1257,6 +1312,30 @@ components:
         likeCount: { type: integer }
         likedByMe: { type: boolean }
         comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+
+    ReportSteps:
+      type: object
+      description: |
+        When the report reached each step, or null for a step not reached or not known.
+        Older reports fall back to their task's times.
+      properties:
+        reported: { type: [string, 'null'], format: date-time }
+        assigned: { type: [string, 'null'], format: date-time }
+        onSite: { type: [string, 'null'], format: date-time }
+        cleaned: { type: [string, 'null'], format: date-time }
+
+    Language:
+      enum: [en, fr]
+
+    AlertPrefs:
+      type: object
+      description: |
+        Missing means on. `community`: new reports and cleanups in the city (citizens).
+        `tasks`: push messages about the crew's own tasks; they still appear in the app.
+      additionalProperties: false
+      properties:
+        community: { type: boolean }
+        tasks: { type: boolean }
 
     ReportPage:
       type: object
@@ -1355,3 +1434,5 @@ components:
         name: { type: string }
         phone: { type: string }
         role: { enum: [ADMIN, CREW, CITIZEN] }
+        language: { $ref: '#/components/schemas/Language' }
+        alerts: { $ref: '#/components/schemas/AlertPrefs' }

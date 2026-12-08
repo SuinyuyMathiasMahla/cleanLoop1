@@ -78,12 +78,24 @@ async function notifyAssignment(userId: string, task: Item) {
   if (user.email) await sendTaskAssignmentEmail(user.email, user.name, task);
 
   const scheduled = new Date(task.scheduledAt).toLocaleDateString();
-  await notifyUsers(NOTIFICATIONS_TABLE, [{ userId, expoPushToken: user.expoPushToken }], {
+  // With task alerts off the message is still kept in the app, just not pushed.
+  const recipient = {
+    userId,
+    expoPushToken: user.alerts?.tasks === false ? undefined : user.expoPushToken,
+    language: user.language,
+  };
+  await notifyUsers(NOTIFICATIONS_TABLE, [recipient], {
     type: 'task_assigned',
     title: isCompanion ? 'Assigned as a task companion' : 'New task assigned',
     body: isCompanion
       ? `You have been assigned to accompany ${lead?.name ?? 'the crew head'} on "${task.title}" scheduled for ${scheduled}.`
       : `You are the crew head for "${task.title}" scheduled for ${scheduled}.`,
+    fr: {
+      title: isCompanion ? 'Vous accompagnez une tâche' : 'Nouvelle tâche',
+      body: isCompanion
+        ? `Vous accompagnez ${lead?.name ?? "le chef d'équipe"} pour « ${task.title} », prévue le ${scheduled}.`
+        : `Vous êtes chef d'équipe pour « ${task.title} », prévue le ${scheduled}.`,
+    },
     taskId: task.taskId,
   });
 }
@@ -108,6 +120,10 @@ async function notifyCommunityTaskCompleted(task: Item, resolvedReports: Item[])
           type: 'report_resolved',
           title: 'Report resolved',
           body: `The waste issue reported at ${report.address ?? 'the reported location'} has been resolved.`,
+          fr: {
+            title: 'Signalement réglé',
+            body: `Le problème de déchets signalé à ${report.address ?? "l'endroit indiqué"} a été réglé.`,
+          },
           reportId: report.reportId,
           taskId: task.taskId,
         }),
@@ -477,44 +493,6 @@ export async function sendDueReminders(now: Date): Promise<number> {
     await repo
       .markReminderSent(task.taskId, now.toISOString())
       .catch((e) => console.error(`Could not record the reminder for task ${task.taskId}:`, e));
-  }
-  return tasks.length;
-}
-
-/** T7: tell the crew and every admin, once, that an active task passed its due time. */
-export async function sendOverdueAlerts(now: Date): Promise<number> {
-  const tasks = (await repo.listTasksPastDue(now.toISOString())).filter((task) =>
-    rules.needsOverdueAlert(task, now),
-  );
-  if (tasks.length === 0) return 0;
-  const admins = await repo.listUsersWithRole(['ADMIN', 'admin']);
-
-  for (const task of tasks) {
-    const recipients = new Set<string>([
-      ...rules.taskMemberIds(task),
-      ...admins.map((admin) => admin.userId as string),
-    ]);
-    const results = await Promise.allSettled(
-      [...recipients].map((userId) =>
-        repo.putNotification(
-          {
-            // A fixed ID, so a retry never stores the same alert twice
-            notificationId: `overdue-${task.taskId}-${userId}`,
-            userId,
-            type: 'task_overdue',
-            title: 'Task overdue',
-            body: `Task "${task.title}" passed its due time without being completed.`,
-            taskId: task.taskId,
-          },
-          now.toISOString(),
-        ),
-      ),
-    );
-    if (results.every((result) => result.status === 'fulfilled')) {
-      await repo.markOverdueAlertSent(task.taskId, now.toISOString());
-    } else {
-      logFailures(`Overdue alert for task ${task.taskId}`, results);
-    }
   }
   return tasks.length;
 }

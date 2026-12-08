@@ -1,43 +1,45 @@
 import React from 'react';
 import clsx from 'clsx';
+import { Icon, IconName } from '../../ui/core';
+import { useT } from '../../i18n';
 
-const CONFIG: Record<string, { label: string; className: string }> = {
-  pending: { label: 'Pending', className: 'bg-amber-100 text-amber-800 border border-amber-200' },
-  assigned: { label: 'Assigned', className: 'bg-blue-100 text-blue-800 border border-blue-200' },
-  in_progress: {
-    label: 'In Progress',
-    className: 'bg-orange-100 text-orange-800 border border-orange-200',
-  },
-  resolved: { label: 'Resolved', className: 'bg-green-100 text-green-800 border border-green-200' },
-  scheduled: {
-    label: 'Scheduled',
-    className: 'bg-purple-100 text-purple-800 border border-purple-200',
+// Three colours only, so each status also has its own icon and fill: never colour alone.
+const STYLE: Record<string, { cls: string; icon: IconName }> = {
+  pending: { cls: 'bg-ink text-bg', icon: 'clock' },
+  overdue: { cls: 'bg-ink text-bg', icon: 'danger' },
+  assigned: { cls: 'bg-sage text-black', icon: 'crew' },
+  scheduled: { cls: 'bg-sage text-black', icon: 'calendar' },
+  in_progress: { cls: 'bg-forest text-white dark:ring-1 dark:ring-sage/50', icon: 'broom' },
+  resolved: {
+    cls: 'border-[1.5px] border-forest text-forest dark:border-sage dark:text-sage',
+    icon: 'checkCircle',
   },
   completed: {
-    label: 'Completed',
-    className: 'bg-green-100 text-green-800 border border-green-200',
+    cls: 'border-[1.5px] border-forest text-forest dark:border-sage dark:text-sage',
+    icon: 'checkCircle',
   },
-  cancelled: { label: 'Cancelled', className: 'bg-gray-100 text-gray-600 border border-gray-200' },
-  active: { label: 'Active', className: 'bg-green-100 text-green-800 border border-green-200' },
-  inactive: { label: 'Inactive', className: 'bg-gray-100 text-gray-600 border border-gray-200' },
+  active: {
+    cls: 'border-[1.5px] border-forest text-forest dark:border-sage dark:text-sage',
+    icon: 'checkCircle',
+  },
+  cancelled: { cls: 'bg-surface2 text-muted', icon: 'close' },
+  inactive: { cls: 'bg-surface2 text-muted', icon: 'close' },
 };
 
-interface Props {
-  status: string;
-  size?: 'sm' | 'md';
-}
-
-export function StatusBadge({ status, size = 'sm' }: Props) {
-  const config = CONFIG[status] || { label: status, className: 'bg-gray-100 text-gray-600' };
+export function StatusBadge({ status, size = 'sm' }: { status: string; size?: 'sm' | 'md' }) {
+  const tr = useT();
+  const s = STYLE[status] ?? { cls: 'bg-surface2 text-muted', icon: 'info' as IconName };
+  const label = (tr.status as Record<string, string>)[status] ?? status.replace(/_/g, ' ');
   return (
     <span
       className={clsx(
-        'inline-flex items-center font-medium rounded-full',
-        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-3 py-1 text-sm',
-        config.className,
+        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full font-semibold',
+        size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-sm',
+        s.cls,
       )}
     >
-      {config.label}
+      <Icon name={s.icon} size={size === 'sm' ? 14 : 16} />
+      {label}
     </span>
   );
 }

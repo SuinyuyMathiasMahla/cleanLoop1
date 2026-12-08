@@ -117,8 +117,11 @@ Rules:
 
 - `scheduled` is dropped: `scheduledAt` already says when work is planned, and the
   reminder uses `dueAt`.
-- Overdue is a flag, not a state: the SLA watchdog sets `overdueAt` on active tasks past
-  `dueAt` and alerts admins once.
+- Overdue is a flag, not a state: the SLA watchdog (`backend/lambda/sla-watchdog`, every
+  minute since SCRUM-63) sets `overdueAt` on active tasks past `dueAt` and alerts the crew
+  and admins once. It also sets `slaEscalatedAt` on reports still `pending` after the
+  assignment SLA in `backend/config/sla.json` (60 minutes until S14 makes it editable)
+  and alerts admins once.
 - Admins complete a task only through the same evidence rules, or cancel it.
 - Cancelling needs a reason (enforced since SCRUM-60). The other target rules are in
   `backend/lambda/tasks/rules.ts` with tests; the status endpoint switches them on in

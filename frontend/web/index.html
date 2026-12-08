@@ -1,8 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" translate="no">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The portal has its own English and French; stop the browser re-translating it. -->
+    <meta name="google" content="notranslate" />
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -12,10 +14,25 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Jost:wght@400..800&display=swap"
       rel="stylesheet"
     />
     <title>CleanLoop Admin</title>
+    <script>
+      // Apply the saved theme before the first paint, so it never flashes.
+      (function () {
+        var p = 'system';
+        try {
+          p = localStorage.getItem('cl-theme') || 'system';
+        } catch (e) {}
+        var dark =
+          p === 'dark' || (p === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        try {
+          document.documentElement.lang = localStorage.getItem('cl-lang') === 'fr' ? 'fr' : 'en';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
