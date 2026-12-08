@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { OutboxCard } from '@/components/OutboxCard';
 import { useReportStore } from '@/store/reportStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
 import { Banner, BeforeAfter, Card, Empty, Segmented, Skeleton, StepBar } from '@/ui/blocks';
@@ -104,6 +105,7 @@ export default function ReportsScreen() {
             })}
           </View>
         </View>
+        <OutboxCard kind="citizen" />
 
         <Segmented
           label={tr.reports.title}

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCurrentLocation } from '@/services/location';
 import { getApiErrorMessage } from '@/services/api';
 import { useReportStore } from '@/store/reportStore';
+import { isRetryable, useOutboxStore } from '@/store/outboxStore';
 import { Button, IconButton } from '@/ui/Button';
 import { Banner, Card } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
@@ -57,6 +58,8 @@ export function ReportFlow({
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
   const [sentId, setSentId] = useState<string | undefined>();
+  // Saved on the phone because there was no connection; it sends itself later
+  const [queued, setQueued] = useState(false);
   const [sendState, setSendState] = useState<'idle' | 'loading' | 'done'>('idle');
   const { style: shakeStyle, shake } = useShake();
 
@@ -95,6 +98,7 @@ export function ReportFlow({
     setNoteOpen(false);
     setError('');
     setSentId(undefined);
+    setQueued(false);
     setSendState('idle');
     setReady(false);
     setStep('camera');
@@ -142,6 +146,17 @@ export function ReportFlow({
       setSentId(id);
       setSendState('done');
     } catch (err) {
+      if (isRetryable(err)) {
+        try {
+          const { photo: shot, ...rest } = payload;
+          await useOutboxStore.getState().add(guest ? 'guest' : 'citizen', rest, shot);
+          setQueued(true);
+          setSendState('done');
+          return;
+        } catch {
+          // Could not even save it on the phone: fall through and say it failed
+        }
+      }
       setSendState('idle');
       shake();
       setError(`${tr.report.failed}. ${getApiErrorMessage(err)}`);
@@ -401,10 +416,14 @@ export function ReportFlow({
           {step === 'done' ? (
             <View style={{ gap: space.lg }}>
               <T v="display" accessibilityRole="header" accessibilityLiveRegion="polite">
-                {tr.report.sentTitle}
+                {queued ? tr.outbox.savedTitle : tr.report.sentTitle}
               </T>
               <T v="body" muted>
-                {tr.report.sentBody}
+                {queued
+                  ? guest
+                    ? tr.outbox.savedBodyGuest
+                    : tr.outbox.savedBody
+                  : tr.report.sentBody}
               </T>
               {guest && sentId ? (
                 <Card>
@@ -419,7 +438,7 @@ export function ReportFlow({
                   </T>
                 </Card>
               ) : null}
-              {guest ? (
+              {queued ? null : guest ? (
                 <Button
                   label={tr.report.checkStatus}
                   icon="search"

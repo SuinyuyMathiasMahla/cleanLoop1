@@ -152,6 +152,28 @@ export const fr: Dict = {
     proofTitle: 'Après, par l’équipe',
     noComments: 'Pas encore de commentaire.',
   },
+  outbox: {
+    savedTitle: 'Gardé sur votre téléphone.',
+    savedBody:
+      'Pas de connexion pour le moment. CleanLoop envoie ce signalement tout seul dès que votre téléphone retrouve le réseau, et vous prévient quand c’est fait. Vous pouvez fermer l’application.',
+    savedBodyGuest:
+      'Pas de connexion pour le moment. CleanLoop envoie ce signalement tout seul dès que votre téléphone retrouve le réseau. Votre code apparaît alors sur le premier écran.',
+    waiting: (n: number) =>
+      plural(n, 'signalement en attente d’envoi', 'signalements en attente d’envoi'),
+    waitingHint: 'Ils partent tout seuls dès que le réseau revient.',
+    sending: 'Envoi en cours',
+    tryNow: 'Réessayer',
+    refused: 'La mairie n’a pas pu accepter celui-ci. Retirez-le et signalez à nouveau.',
+    remove: 'Retirer',
+    savedAt: (t: string) => `Gardé ${t}`,
+    sentTitle: 'Votre signalement est parti',
+    sentBody: (place?: string) =>
+      place
+        ? `La mairie a reçu votre signalement à ${place}.`
+        : 'La mairie a reçu votre signalement.',
+    code: (code: string) => `Code du signalement ${code}`,
+    dismiss: 'Fermer',
+  },
   detail: {
     updated: (t: string) => `Mis à jour ${t}`,
     reportedAgo: (t: string) => `signalé ${t}`,
