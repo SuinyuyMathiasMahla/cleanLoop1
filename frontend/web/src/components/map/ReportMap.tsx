@@ -3,36 +3,24 @@ import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { Report } from '../../store/reportStore';
 import { StatusBadge } from '../common/StatusBadge';
+import { typeLabel, useT } from '../../i18n';
 
-// Fix leaflet default icon issue with bundlers
-delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: '#ef4444',
-  assigned: '#3b82f6',
-  in_progress: '#f97316',
-  resolved: '#22c55e',
+// Three colours only, so each status differs by fill and ring as well as colour.
+export const PIN: Record<string, { fill: string; ring: string }> = {
+  pending: { fill: '#000000', ring: '#FFFFFF' },
+  assigned: { fill: '#A7B9A0', ring: '#1E3527' },
+  in_progress: { fill: '#1E3527', ring: '#A7B9A0' },
+  resolved: { fill: '#FFFFFF', ring: '#1E3527' },
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  overflow: 'Overflow Bin',
-  illegal_dumping: 'Illegal Dumping',
-  damaged_bin: 'Damaged Bin',
-  missed_collection: 'Missed Collection',
-};
-
-function createColoredIcon(color: string) {
+function pinIcon(status: string) {
+  const p = PIN[status] ?? PIN.pending;
   return L.divIcon({
-    html: `<div style="background:${color};width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`,
+    html: `<span style="display:block;width:18px;height:18px;border-radius:50%;background:${p.fill};border:3px solid ${p.ring};box-shadow:0 1px 4px rgba(0,0,0,.45)"></span>`,
     className: '',
-    iconSize: [14, 14],
-    iconAnchor: [7, 7],
-    popupAnchor: [0, -10],
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+    popupAnchor: [0, -12],
   });
 }
 
@@ -42,38 +30,42 @@ interface Props {
 }
 
 export function ReportMap({ reports, onViewReport }: Props) {
-  const reportsWithCoords = reports.filter((r) => r.lat && r.lng);
+  const tr = useT();
+  const placed = reports.filter(
+    (r) => Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)) && r.lat && r.lng,
+  );
 
   return (
     <MapContainer
       center={[4.155, 9.241]}
-      zoom={12}
+      zoom={13}
       style={{ height: '100%', width: '100%' }}
-      scrollWheelZoom
+      scrollWheelZoom={false}
     >
       <TileLayer
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
       />
-      {reportsWithCoords.map((report) => (
+      {placed.map((report) => (
         <Marker
           key={report.reportId}
-          position={[report.lat, report.lng]}
-          icon={createColoredIcon(STATUS_COLORS[report.status] || '#6b7280')}
+          position={[Number(report.lat), Number(report.lng)]}
+          icon={pinIcon(report.status)}
         >
           <Popup>
-            <div className="text-sm min-w-[180px]">
-              <p className="font-semibold mb-1">{TYPE_LABELS[report.type] || report.type}</p>
-              <p className="text-gray-600 text-xs mb-1">{report.address}</p>
-              <div className="mb-2">
-                <StatusBadge status={report.status} />
-              </div>
+            <div className="min-w-[200px] space-y-2 font-sans">
+              <p className="text-base font-bold leading-tight text-black">
+                {typeLabel(tr, report.type)}
+              </p>
+              <p className="text-xs text-neutral-600">{report.address}</p>
+              <StatusBadge status={report.status} />
               {onViewReport && (
                 <button
+                  type="button"
                   onClick={() => onViewReport(report)}
-                  className="text-primary-600 text-xs font-medium hover:underline"
+                  className="block rounded-full bg-[#1E3527] px-4 py-2 text-xs font-semibold text-white"
                 >
-                  View details →
+                  {tr.map.open}
                 </button>
               )}
             </div>
@@ -84,24 +76,22 @@ export function ReportMap({ reports, onViewReport }: Props) {
   );
 }
 
-// Map legend
 export function MapLegend() {
-  const items = [
-    { status: 'pending', color: '#ef4444', label: 'Pending' },
-    { status: 'assigned', color: '#3b82f6', label: 'Assigned' },
-    { status: 'in_progress', color: '#f97316', label: 'In Progress' },
-    { status: 'resolved', color: '#22c55e', label: 'Resolved' },
-  ];
+  const tr = useT();
+  const items = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
   return (
-    <div className="absolute bottom-4 left-4 z-[402] bg-white rounded-lg shadow-md px-3 py-2 flex gap-3 flex-wrap">
-      {items.map((item) => (
-        <div key={item.status} className="flex items-center gap-1.5">
-          <div
-            className="w-3 h-3 rounded-full border-2 border-white shadow"
-            style={{ background: item.color }}
+    <div
+      className="absolute bottom-3 left-3 right-3 z-[402] flex flex-wrap gap-x-4 gap-y-2 rounded-field bg-white/95 px-4 py-2.5 text-black shadow-float sm:right-auto"
+      aria-label={tr.map.legend}
+    >
+      {items.map((s) => (
+        <span key={s} className="flex items-center gap-2 text-xs font-semibold">
+          <span
+            className="h-3.5 w-3.5 rounded-full"
+            style={{ background: PIN[s].fill, border: `2.5px solid ${PIN[s].ring}` }}
           />
-          <span className="text-xs text-gray-600">{item.label}</span>
-        </div>
+          {tr.status[s]}
+        </span>
       ))}
     </div>
   );

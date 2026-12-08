@@ -1,0 +1,83 @@
+import type { Report } from '@/services/api';
+
+// Report helpers shared by the citizen, guest and crew screens. Every figure shown on a
+// screen comes from these rules, so the thresholds live in one place.
+
+export interface AnyReport {
+  reportId?: string;
+  id?: string;
+  status?: string;
+  type?: string;
+  address?: string;
+  ward?: string;
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  completedAt?: string | null;
+  photoUrl?: string;
+  evidencePhotoUrls?: string[];
+  likeCount?: number;
+  likedByMe?: boolean;
+  comments?: Report['comments'];
+  lat?: number | string | null;
+  lng?: number | string | null;
+}
+
+export const reportIdOf = (r: AnyReport) => String(r.reportId ?? r.id ?? '');
+
+export const isCleaned = (r: AnyReport) => r.status === 'resolved';
+
+const time = (iso?: string | null) => (iso ? new Date(iso).getTime() : 0);
+
+export function newestFirst<T extends AnyReport>(list: T[]): T[] {
+  return [...list].sort(
+    (a, b) => time(b.updatedAt ?? b.createdAt) - time(a.updatedAt ?? a.createdAt),
+  );
+}
+
+/** The report a citizen most wants to see: the latest one still on its way. */
+export function activeReport<T extends AnyReport>(mine: T[]): T | undefined {
+  return newestFirst(mine.filter((r) => !isCleaned(r)))[0];
+}
+
+const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
+
+/** The report's ward name, or nothing when the field holds coordinates instead. */
+export function wardOf(r: AnyReport): string | undefined {
+  const w = typeof r.ward === 'string' ? r.ward.trim() : '';
+  return w && !COORDS.test(w) ? w : undefined;
+}
+
+/** The ward a citizen reports in most; used to say "near you" without location tracking. */
+export function homeWard(mine: AnyReport[]): string | undefined {
+  const counts = new Map<string, number>();
+  mine.forEach((r) => {
+    const w = wardOf(r);
+    if (w) counts.set(w, (counts.get(w) ?? 0) + 1);
+  });
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Cleanups finished in the last seven days, in one ward when it is known. */
+export function cleanedThisWeek(all: AnyReport[], ward?: string, now = Date.now()): AnyReport[] {
+  return all.filter(
+    (r) =>
+      isCleaned(r) &&
+      now - time((r.completedAt as string | undefined) ?? r.updatedAt) <= WEEK_MS &&
+      (!ward || wardOf(r) === ward),
+  );
+}
+
+/** The crew's photo of the clean site, when there is one. */
+export const afterPhoto = (r: AnyReport) => (r.evidencePhotoUrls ?? []).find(Boolean);
+
+/** The month a citizen first reported, or undefined with no history. */
+export function firstReportDate(mine: AnyReport[]): string | undefined {
+  const dates = mine
+    .map((r) => r.createdAt)
+    .filter((d): d is string => !!d)
+    .sort();
+  return dates[0];
+}
