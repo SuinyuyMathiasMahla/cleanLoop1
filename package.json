@@ -12,7 +12,8 @@
     "preview:mobile": "node frontend/preview-server/start.mjs mobile",
     "test:smoke": "node --test --test-reporter=spec \"tests/smoke/*.test.mjs\"",
     "test:sanity": "node --test --test-reporter=spec \"tests/sanity/*.test.mjs\"",
-    "preview:empty": "node frontend/preview-server/start.mjs --empty"
+    "preview:empty": "node frontend/preview-server/start.mjs --empty",
+    "test:regression": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

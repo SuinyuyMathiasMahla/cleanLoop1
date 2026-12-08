@@ -6,7 +6,6 @@ import path from 'node:path';
 // data and nothing reaches AWS. See e2e/README.md.
 
 const CI = !!process.env.CI;
-const API = 'http://127.0.0.1:4010';
 const WEB = 'http://localhost:3100';
 const MOBILE = 'http://localhost:8090';
 
@@ -28,9 +27,13 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 15_000 },
   globalSetup: './e2e/global-setup.ts',
-  reporter: CI
-    ? [['list'], ['html', { open: 'never' }], ['github'], ['json', { outputFile: 'test-results/results.json' }]]
-    : [['list'], ['html', { open: 'never' }]],
+  // Traces, screenshots and videos of failed tests, and the HTML report (both ignored by git)
+  outputDir: './e2e/.results',
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: './e2e/.report' }],
+    ...(CI ? ([['github']] as const) : []),
+  ],
   use: {
     locale: 'en-US',
     timezoneId: 'Africa/Douala',
