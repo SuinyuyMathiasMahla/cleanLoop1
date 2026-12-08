@@ -24,6 +24,22 @@ pnpm test:regression e2e/admin --headed       # watch the admin tests run
 pnpm exec playwright show-report e2e/.report  # open the last HTML report
 ```
 
+Debugging a failure:
+
+```powershell
+pnpm test:regression --ui                                  # interactive runner: pick, watch, step
+pnpm test:regression -g "task status menu" --debug         # one test, paused in the inspector
+pnpm exec playwright show-trace e2e/.results/<test>/trace.zip
+```
+
+Running the pipeline on GitHub without opening a pull request:
+
+```powershell
+gh workflow run regression.yml --ref development
+gh run watch
+gh run download --name playwright-report
+```
+
 ## Layout
 
 - `admin/`: sign-in, board counts, reports list and details, task status, crew,
