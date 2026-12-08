@@ -20,12 +20,20 @@ info:
 
     Roles come from the Cognito `custom:role` claim or the ADMIN and CREW groups.
     A signed-in user with neither is a citizen.
+
+    Served by API Gateway HTTP API (since SCRUM-64). Its JWT authorizer checks the
+    Cognito ID token on every signed-in route and answers 401 when it is missing or
+    invalid. Each handler checks the request shape with zod before anything else and
+    answers 400 with `Invalid body field "<name>": <reason>` (or `Invalid query field`)
+    when a field has the wrong type or is too long. Unknown fields are ignored.
 servers:
   - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/{stage}
     variables:
       apiId:
         default: example
-        description: Printed as ApiUrl in cdk-outputs.json after a deploy.
+        description: >-
+          The HTTP API's ID, printed as ApiUrlOutput by the API stack after a deploy.
+          It differs from the old REST API's ID; the paths are the same.
       stage:
         default: dev
         enum: [dev, staging, prod]
@@ -1118,7 +1126,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Cognito ID token in the Authorization header.
+      description: >-
+        Cognito ID token in the Authorization header, verified by the HTTP API's JWT
+        authorizer (issuer: the user pool; audience: the app client).
 
   parameters:
     ReportId:
