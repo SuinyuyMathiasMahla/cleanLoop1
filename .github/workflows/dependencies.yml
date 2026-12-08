@@ -30,9 +30,9 @@ jobs:
           - name: Backend typecheck and synth
             dir: backend
             check: pnpm typecheck && pnpm synth
-          - name: Admin portal typecheck and build
+          - name: Admin portal unit tests, typecheck and build
             dir: frontend/web
-            check: pnpm build
+            check: pnpm test && pnpm build
           - name: Mobile app typecheck
             dir: frontend/mobile
             check: pnpm typecheck
