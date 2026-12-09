@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { Animated, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
 import { AuthFrame } from '@/components/AuthFrame';
@@ -76,7 +76,7 @@ export default function RegisterScreen() {
           {tr.auth.stepOf(step, 2)} · {step === 1 ? tr.auth.stepAbout : tr.auth.stepSecure}
         </T>
       </View>
-      <View style={[{ gap: space.md }, style as object]}>
+      <Animated.View style={[{ gap: space.md }, style]}>
         {error ? <Banner icon="danger" text={error} /> : null}
         {step === 1 ? (
           <>
@@ -165,7 +165,7 @@ export default function RegisterScreen() {
             />
           </>
         )}
-      </View>
+      </Animated.View>
       <View
         style={{
           flexDirection: 'row',

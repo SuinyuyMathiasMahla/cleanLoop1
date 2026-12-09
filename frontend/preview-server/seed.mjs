@@ -71,7 +71,7 @@ export function createSeed({ empty = false } = {}) {
   const report = (n, fields) => ({
     reportId: `r-${String(n).padStart(3, '0')}`,
     description: '',
-    photoKey: `__seed/photo-${((n - 1) % 4) + 1}.svg`,
+    photoKey: `__seed/photo-${((n - 1) % 4) + 1}.png`,
     likedBy: [],
     comments: [],
     assignedTaskId: null,
@@ -230,7 +230,7 @@ export function createSeed({ empty = false } = {}) {
       dueAt: hoursAgo(22),
       status: 'completed',
       notes: '',
-      evidencePhotoKeys: ['__seed/photo-4.svg'],
+      evidencePhotoKeys: ['__seed/photo-4.png'],
       companionAttendance: [],
       createdBy: 'automatic-assignment',
       createdAt: hoursAgo(70),

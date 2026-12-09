@@ -40,6 +40,8 @@ function AuthGate() {
 
   useEffect(() => {
     if (isLoading) return;
+    // The preview entry route signs in and navigates on its own (app/preview.tsx)
+    if (segments[0] === 'preview') return;
 
     const inAuthGroup = segments[0] === 'auth';
     const inGuestGroup = segments[0] === '(guest)';
@@ -106,6 +108,7 @@ export default function RootLayout() {
         <Stack.Screen name="(citizen)" />
         <Stack.Screen name="(crew)" />
         <Stack.Screen name="auth" />
+        <Stack.Screen name="preview" />
       </Stack>
       <PreviewBanner />
     </SafeAreaProvider>

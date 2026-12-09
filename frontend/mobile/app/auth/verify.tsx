@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Platform, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
 import { resendConfirmationCode } from '@/services/cognito';
@@ -77,7 +77,7 @@ export default function VerifyScreen() {
 
   return (
     <AuthFrame title={tr.auth.verifyTitle} sub={tr.auth.verifySub(pendingEmail ?? '')}>
-      <View style={[{ gap: space.lg }, style as object]}>
+      <Animated.View style={[{ gap: space.lg }, style]}>
         {error ? <Banner icon="danger" text={error} /> : null}
         {msg ? <Banner icon={done ? 'checkCircle' : 'info'} text={msg} /> : null}
         <View style={styles.row}>
@@ -126,7 +126,7 @@ export default function VerifyScreen() {
           state={resending ? 'loading' : 'idle'}
           full
         />
-      </View>
+      </Animated.View>
     </AuthFrame>
   );
 }

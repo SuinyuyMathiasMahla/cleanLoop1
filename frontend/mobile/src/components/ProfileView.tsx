@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
@@ -296,7 +296,7 @@ export function ProfileView({
       </View>
 
       <Sheet open={sheet === 'edit'} onClose={() => setSheet(null)} title={tr.profile.edit}>
-        <View style={[{ gap: space.md }, shakeStyle as object]}>
+        <Animated.View style={[{ gap: space.md }, shakeStyle]}>
           <Field
             label={tr.profile.name}
             value={nameDraft}
@@ -318,7 +318,7 @@ export function ProfileView({
           />
           {formError ? <Banner icon="danger" text={formError} /> : null}
           <Button label={tr.common.save} onPress={save} state={saveState} full />
-        </View>
+        </Animated.View>
       </Sheet>
       <Sheet open={sheet === 'how'} onClose={() => setSheet(null)}>
         <HowCard />
