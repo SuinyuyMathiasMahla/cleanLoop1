@@ -1,6 +1,7 @@
 # 0001. Backend redesign: keep the serverless core, cut what Release 1 does not need
 
-- Status: Accepted (2026-11-26)
+- Status: Accepted (2026-11-26); sections 1, 4, 6 and 8 amended by
+  [ADR 0002](0002-lean-release-1-architecture.md)
 - Date: 2026-11-25
 - Deciders: Mathias (Product Owner), Bryan (Scrum Master), Imele (AI)
 
