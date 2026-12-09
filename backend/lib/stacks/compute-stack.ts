@@ -71,6 +71,12 @@ export class ComputeStack extends cdk.Stack {
 
     const lambdaDir = path.join(__dirname, '../../lambda');
 
+    // Crews get task emails from the tasks, reports and SLA watchdog functions (ADR 0002)
+    const sendEmail = new iam.PolicyStatement({
+      actions: ['ses:SendEmail', 'ses:SendRawEmail'],
+      resources: ['*'],
+    });
+
     // SLA values live in one data file, which the preview stand-in reads too, until
     // admins can change them in the portal (S14, SCRUM-30).
     const sla = JSON.parse(
@@ -105,6 +111,8 @@ export class ComputeStack extends cdk.Stack {
         resources: ['*'],
       }),
     );
+    // Automatic assignment emails the crew
+    this.reportsHandler.addToRolePolicy(sendEmail);
     // DELETE /profile removes the citizen's own sign-in
     this.reportsHandler.addToRolePolicy(
       new iam.PolicyStatement({
@@ -141,12 +149,7 @@ export class ComputeStack extends cdk.Stack {
     mediaBucket.grantPut(this.tasksHandler);
     mediaBucket.grantRead(this.tasksHandler);
     mediaBucket.grantDelete(this.tasksHandler);
-    this.tasksHandler.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['ses:SendEmail', 'ses:SendRawEmail'],
-        resources: ['*'],
-      }),
-    );
+    this.tasksHandler.addToRolePolicy(sendEmail);
 
     // -- Crew Handler ----------------------------------------------------------
     this.crewHandler = new lambdaNodejs.NodejsFunction(this, 'CrewHandler', {
@@ -207,12 +210,7 @@ export class ComputeStack extends cdk.Stack {
     tasksTable.grantReadWriteData(emailReminderHandler);
     usersTable.grantReadData(emailReminderHandler);
     notificationsTable.grantWriteData(emailReminderHandler);
-    emailReminderHandler.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['ses:SendEmail', 'ses:SendRawEmail'],
-        resources: ['*'],
-      }),
-    );
+    emailReminderHandler.addToRolePolicy(sendEmail);
 
     new events.Rule(this, 'EmailReminderRule', {
       ruleName: `cleanloop-email-reminder-${stage}`,
@@ -240,6 +238,8 @@ export class ComputeStack extends cdk.Stack {
     tasksTable.grantReadWriteData(slaWatchdogHandler);
     usersTable.grantReadData(slaWatchdogHandler);
     notificationsTable.grantWriteData(slaWatchdogHandler);
+    // Overdue tasks are emailed to their crew
+    slaWatchdogHandler.addToRolePolicy(sendEmail);
 
     new events.Rule(this, 'SlaWatchdogRule', {
       ruleName: `cleanloop-sla-watchdog-${stage}`,

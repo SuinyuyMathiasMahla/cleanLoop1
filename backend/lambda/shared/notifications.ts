@@ -1,4 +1,5 @@
 import { dbPut } from './dynamo';
+import { notificationExpiresAt } from './retention';
 import { forEachUserWithRole, ROLE_SPELLINGS } from './users';
 
 export interface NotificationRecipient {
@@ -49,6 +50,7 @@ export async function notifyUsers(
           taskId: details.taskId ?? null,
           read: false,
           createdAt: now,
+          expiresAt: notificationExpiresAt(now),
         },
       }),
     ),

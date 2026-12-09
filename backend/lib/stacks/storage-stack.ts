@@ -20,6 +20,20 @@ export class StorageStack extends cdk.Stack {
 
     const { stage } = props;
 
+    // Browser origins allowed to upload and read media: the admin portal and the mobile
+    // web build. Native apps do not use CORS. Comma-separated in MEDIA_CORS_ORIGINS; every
+    // origin is allowed outside prod while it is unset, and prod refuses to deploy without it.
+    const corsOrigins = (process.env.MEDIA_CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    if (corsOrigins.length === 0) {
+      if (stage === 'prod') {
+        throw new Error('Set MEDIA_CORS_ORIGINS (the admin portal and web app origins) for prod');
+      }
+      corsOrigins.push('*');
+    }
+
     // ── ReportsTable ──────────────────────────────────────────────────────────
     this.reportsTable = new dynamodb.Table(this, 'ReportsTable', {
       tableName: `cleanloop-reports-${stage}`,
@@ -147,6 +161,8 @@ export class StorageStack extends cdk.Stack {
       partitionKey: { name: 'notificationId', type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: stage === 'prod' ? cdk.RemovalPolicy.RETAIN : cdk.RemovalPolicy.DESTROY,
+      // Notifications carry expiresAt, 90 days after creation (lambda/shared/retention.ts)
+      timeToLiveAttribute: 'expiresAt',
     });
 
     this.notificationsTable.addGlobalSecondaryIndex({
@@ -160,19 +176,33 @@ export class StorageStack extends cdk.Stack {
     this.mediaBucket = new s3.Bucket(this, 'MediaBucket', {
       bucketName: `cleanloop-media-${stage}-${cdk.Aws.ACCOUNT_ID}`,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
+      // SSE-KMS with the AWS-managed key; Bucket Keys keep KMS requests, and cost, near
+      // zero (ADR 0002, section 6)
+      encryption: s3.BucketEncryption.KMS_MANAGED,
+      bucketKeyEnabled: true,
       removalPolicy: stage === 'prod' ? cdk.RemovalPolicy.RETAIN : cdk.RemovalPolicy.DESTROY,
       autoDeleteObjects: stage !== 'prod',
+      // Photos are completion evidence and, with consent, training data: they move to a
+      // cheaper class after 90 days instead of being deleted (ADR 0002, section 6)
       lifecycleRules: [
         {
-          expiration: cdk.Duration.days(90),
-          id: 'expire-media-90d',
+          id: 'media-to-glacier-ir-90d',
+          transitions: [
+            {
+              storageClass: s3.StorageClass.GLACIER_INSTANT_RETRIEVAL,
+              transitionAfter: cdk.Duration.days(90),
+            },
+          ],
+        },
+        {
+          id: 'abort-incomplete-uploads-1d',
+          abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
         },
       ],
       cors: [
         {
           allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
-          allowedOrigins: ['*'],
+          allowedOrigins: corsOrigins,
           allowedHeaders: ['*'],
           maxAge: 3000,
         },

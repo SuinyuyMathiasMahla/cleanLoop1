@@ -1,6 +1,7 @@
 // DynamoDB access for the tasks domain. Every read is a Get, a BatchGet or a Query on an
 // index from docs/api/access-patterns.md; there is no Scan here.
 import { dbBatchGet, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
+import { notificationExpiresAt } from '../shared/retention';
 import { ACTIVE_TASK_STATUSES, TASK_STATUSES, TaskStatus, taskMemberIds } from './rules';
 
 export { forEachUserWithRole, getUser, getUsers, listUsersWithRole } from '../shared/users';
@@ -372,6 +373,7 @@ export async function putNotification(notification: InAppNotification, now: stri
       taskId: notification.taskId ?? null,
       reportId: notification.reportId ?? null,
       createdAt: now,
+      expiresAt: notificationExpiresAt(now),
     },
   });
 }

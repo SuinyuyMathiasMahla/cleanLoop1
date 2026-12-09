@@ -1,6 +1,7 @@
 // DynamoDB access for the SLA watchdog. Overdue items come from index queries (StatusIndex
 // on reports, DueIndex on tasks); there is no Scan here.
 import { dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+import { notificationExpiresAt } from '../shared/retention';
 import { listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
 import { ACTIVE_TASK_STATUSES } from './rules';
 
@@ -83,6 +84,7 @@ export async function putNotificationOnce(
         taskId: notification.taskId ?? null,
         read: false,
         createdAt: now,
+        expiresAt: notificationExpiresAt(now),
       },
       ConditionExpression: 'attribute_not_exists(notificationId)',
     });

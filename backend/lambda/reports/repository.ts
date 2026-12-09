@@ -1,6 +1,7 @@
 // DynamoDB access for the reports domain. Every read is a Get or a Query on an index
 // from docs/api/access-patterns.md; there is no Scan here.
 import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+import { notificationExpiresAt } from '../shared/retention';
 import { createTask } from '../tasks/repository';
 import { FEED_PARTITION } from './rules';
 import type { ProfileUpdate } from './rules';
@@ -313,6 +314,7 @@ export async function putNotification(
       reportId: notification.reportId ?? null,
       read: false,
       createdAt: now,
+      expiresAt: notificationExpiresAt(now),
     },
   });
 }

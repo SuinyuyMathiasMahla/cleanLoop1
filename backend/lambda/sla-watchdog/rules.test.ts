@@ -86,6 +86,18 @@ describe('task SLA', () => {
   });
 });
 
+describe('overdue email', () => {
+  it('goes to the lead and companions once each, never to admins', () => {
+    assert.deepEqual(rules.crewMemberIds({ crewLeadId: 'l', crewIds: ['c', 'l', 'd'] }), [
+      'l',
+      'c',
+      'd',
+    ]);
+    assert.deepEqual(rules.crewMemberIds({ crewIds: 'not a list' }), []);
+    assert.deepEqual(rules.crewMemberIds({}), []);
+  });
+});
+
 describe('exactly once', () => {
   it('gives the same alert the same ID every run', () => {
     assert.equal(

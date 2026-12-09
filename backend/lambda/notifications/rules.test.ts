@@ -50,7 +50,7 @@ describe('messages', () => {
       { title: 'Hi', message: 'x', type: 'general', referenceId: null },
       'u1',
       'n1',
-      'now',
+      '2026-12-09T10:00:00.000Z',
     );
     assert.deepEqual(item, {
       notificationId: 'n1',
@@ -61,7 +61,9 @@ describe('messages', () => {
       type: 'general',
       referenceId: null,
       read: false,
-      createdAt: 'now',
+      createdAt: '2026-12-09T10:00:00.000Z',
+      // Expires 90 days later through DynamoDB's time to live (ADR 0002)
+      expiresAt: Date.parse('2027-03-09T10:00:00.000Z') / 1000,
     });
   });
 

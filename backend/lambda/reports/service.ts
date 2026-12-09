@@ -8,6 +8,7 @@ import {
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
+import { sendTaskAssignmentEmail } from '../shared/emails';
 import { notifyCitizenCommunity } from '../shared/notifications';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
@@ -162,6 +163,11 @@ async function autoAssignReport(report: Item): Promise<void> {
       },
       task.createdAt,
     );
+    // Crews get every assignment by email too (ADR 0002, section 2)
+    const crewProfile = activeCrew.find((profile) => profile.userId === choice.crew.userId);
+    if (crewProfile?.email) {
+      await sendTaskAssignmentEmail(crewProfile.email, crewProfile.name, task);
+    }
   } catch (e) {
     const name = (e as { name?: string }).name;
     if (name === 'TransactionCanceledException') {

@@ -1,6 +1,7 @@
 // Pure business rules for in-app notifications. Nothing here reads the clock, the network
 // or a table, so every rule is unit tested in rules.test.ts.
 import { ROLE_SPELLINGS } from '../shared/roles';
+import { notificationExpiresAt } from '../shared/retention';
 
 export type Notification = Record<string, any>;
 
@@ -92,6 +93,7 @@ export function messageItem(
     referenceId: message.referenceId,
     read: false,
     createdAt: now,
+    expiresAt: notificationExpiresAt(now),
   };
 }
 

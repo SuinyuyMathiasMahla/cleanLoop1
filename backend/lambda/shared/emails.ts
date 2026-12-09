@@ -1,4 +1,4 @@
-// Emails sent to crew about their tasks.
+// Emails sent to crew about their tasks, from the tasks, reports and SLA watchdog domains.
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 
 const ses = new SESClient({});
@@ -83,4 +83,28 @@ export async function sendDueReminderEmail(to: string, name: unknown, task: Task
     `Reminder: Task "${task.title}" is due ${dueDate} UTC.\n\nStatus: ${task.status}\n\nLog in to CleanLoop for details.`,
   );
   console.log(`Reminder sent for task ${task.taskId}`);
+}
+
+/** Best effort: a failed email is logged and never stops the escalation. */
+export async function sendTaskOverdueEmail(to: string, name: unknown, task: Task) {
+  const due = task.dueAt
+    ? `${new Date(task.dueAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : '-';
+  await send(
+    to,
+    `Overdue: Task "${task.title}" passed its due time`,
+    `
+      <h2>Task overdue</h2>
+      <p>Hi ${escapeHtml(name || 'Crew Member')},</p>
+      <p>The following CleanLoop task passed its due time without being completed:</p>
+      <table style="border-collapse:collapse">
+        <tr><td style="padding:4px 8px;font-weight:bold">Task</td><td>${escapeHtml(task.title)}</td></tr>
+        <tr><td style="padding:4px 8px;font-weight:bold">Due</td><td>${escapeHtml(due)}</td></tr>
+        <tr><td style="padding:4px 8px;font-weight:bold">Status</td><td>${escapeHtml(task.status)}</td></tr>
+      </table>
+      <p>Please open the CleanLoop app to complete it, or tell your administrator what is blocking it.</p>
+      <p>The CleanLoop Team</p>
+    `,
+    `Task "${task.title}" passed its due time (${due}) without being completed.\n\nOpen CleanLoop to complete it, or tell your administrator what is blocking it.`,
+  ).catch((e) => console.error('SES send error:', e));
 }

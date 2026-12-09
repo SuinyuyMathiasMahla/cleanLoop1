@@ -73,15 +73,16 @@ IDs the apps need. It is git-ignored because it names your account; never commit
 
 The CDK app reads these from `backend/.env` (also git-ignored):
 
-| Variable                      | Purpose                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| `STAGE`                       | `dev`, `staging` or `prod` (default `dev`; `--context stage=` wins)                      |
-| `AWS_ACCOUNT`, `AWS_REGION`   | Target account and region (default region `us-east-1`)                                   |
-| `SES_FROM_EMAIL`              | Verified SES sender for reminder and notification emails                                 |
-| `GOOGLE_OAUTH_CLIENT_ID`      | Optional Google sign-in through Cognito (secret: see below)                              |
-| `MAX_AUTO_ASSIGN_DISTANCE_KM` | Furthest crew distance for automatic assignment                                          |
-| `BUDGET_ALERT_EMAIL`          | Optional. Creates a monthly AWS cost budget that emails this address                     |
-| `MONTHLY_BUDGET_USD`          | Budget limit in dollars (default 7). Alerts at 80% spent and when the forecast passes it |
+| Variable                      | Purpose                                                                                                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAGE`                       | `dev`, `staging` or `prod` (default `dev`; `--context stage=` wins)                                                                            |
+| `AWS_ACCOUNT`, `AWS_REGION`   | Target account and region (default region `us-east-1`)                                                                                         |
+| `SES_FROM_EMAIL`              | Verified SES sender for reminder and notification emails                                                                                       |
+| `GOOGLE_OAUTH_CLIENT_ID`      | Optional Google sign-in through Cognito (secret: see below)                                                                                    |
+| `MAX_AUTO_ASSIGN_DISTANCE_KM` | Furthest crew distance for automatic assignment                                                                                                |
+| `BUDGET_ALERT_EMAIL`          | Optional. Creates a monthly AWS cost budget that emails this address                                                                           |
+| `MONTHLY_BUDGET_USD`          | Budget limit in dollars (default 10). Alerts at 80% spent and when the forecast passes it                                                      |
+| `MEDIA_CORS_ORIGINS`          | Comma-separated browser origins (admin portal, mobile web build) allowed to upload media. Required in `prod`; any origin elsewhere while unset |
 
 Secrets are never put in `.env`. Store each one once per stage in Secrets Manager:
 

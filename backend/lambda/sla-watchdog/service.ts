@@ -1,4 +1,6 @@
 // The SLA watchdog's one use case: escalate every report and task past its SLA, once.
+import { sendTaskOverdueEmail } from '../shared/emails';
+import { getUsers } from '../shared/users';
 import * as repo from './repository';
 import * as rules from './rules';
 
@@ -65,11 +67,31 @@ export async function runWatchdog(
             ),
           ),
       );
-      if (await repo.markTaskOverdue(task.taskId, at)) tasksEscalated += 1;
+      if (await repo.markTaskOverdue(task.taskId, at)) {
+        tasksEscalated += 1;
+        await emailCrewOverdue(task);
+      }
     } catch (error) {
       console.error(`Could not escalate task ${task.taskId}; the next run retries:`, error);
     }
   }
 
   return { reportsEscalated, tasksEscalated };
+}
+
+/**
+ * Crews also get the overdue alert by email (ADR 0002, section 2). Sent only by the run
+ * that marks the task, so a retry never sends it twice. Best effort.
+ */
+async function emailCrewOverdue(task: Parameters<typeof rules.taskEscalation>[0]) {
+  try {
+    const users = await getUsers(rules.crewMemberIds(task));
+    await Promise.all(
+      [...users.values()]
+        .filter((user) => !!user.email)
+        .map((user) => sendTaskOverdueEmail(user.email, user.name, task)),
+    );
+  } catch (error) {
+    console.error(`Could not email the crew of overdue task ${task.taskId}:`, error);
+  }
 }

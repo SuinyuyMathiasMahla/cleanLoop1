@@ -63,7 +63,7 @@ export class CleanLoopApp extends Construct {
     const budgetAlertEmail = process.env.BUDGET_ALERT_EMAIL;
     if (budgetAlertEmail) {
       new BudgetStack(scope, `CleanLoop-Budget-${stage}`, {
-        monthlyLimitUsd: Number(process.env.MONTHLY_BUDGET_USD ?? 7),
+        monthlyLimitUsd: Number(process.env.MONTHLY_BUDGET_USD ?? 10),
         alertEmail: budgetAlertEmail,
         ...props,
       });

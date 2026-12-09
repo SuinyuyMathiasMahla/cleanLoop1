@@ -84,12 +84,17 @@ export function taskEscalation(task: Item) {
   };
 }
 
+/** Everyone working on a task, lead first, each once. */
+export function crewMemberIds(task: { crewLeadId?: unknown; crewIds?: unknown }): string[] {
+  const crew = Array.isArray(task.crewIds) ? (task.crewIds as string[]) : [];
+  const lead = typeof task.crewLeadId === 'string' && task.crewLeadId ? [task.crewLeadId] : [];
+  return [...new Set([...lead, ...crew])];
+}
+
 /** Everyone on a task, lead first, plus every admin, each once. */
 export function taskRecipients(
   task: { crewLeadId?: unknown; crewIds?: unknown },
   adminIds: string[],
 ): string[] {
-  const crew = Array.isArray(task.crewIds) ? (task.crewIds as string[]) : [];
-  const lead = typeof task.crewLeadId === 'string' && task.crewLeadId ? [task.crewLeadId] : [];
-  return [...new Set([...lead, ...crew, ...adminIds])];
+  return [...new Set([...crewMemberIds(task), ...adminIds])];
 }

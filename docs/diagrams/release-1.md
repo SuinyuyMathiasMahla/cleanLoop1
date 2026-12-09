@@ -62,7 +62,7 @@ flowchart LR
       Secrets["Secrets Manager<br/>OAuth, WhatsApp, Geocoding keys"]
       Params["Parameter Store<br/>plain settings"]
       Watch["CloudWatch logs 14 or 30 days,<br/>alarms, X-Ray"]
-      Budget["AWS Budgets<br/>7 USD a month in dev"]
+      Budget["AWS Budgets<br/>10 USD a month in dev"]
     end
   end
 
