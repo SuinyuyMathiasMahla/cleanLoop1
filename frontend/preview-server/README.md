@@ -62,10 +62,23 @@ nothing listens on the network.
    `adb connect <ip>:<port>` with the port shown on the Wireless debugging screen.
    Pairing is needed once per laptop.
 2. Install an app to run the code in. Expo Go from the Play Store works only while it
-   supports the app's Expo SDK (57); the Play Store carries only the newest. Otherwise
-   build the project's own debug app once, with preview running (step 3):
-   `pnpm --dir frontend/mobile exec expo run:android --no-bundler`. The helper uses
+   supports the app's Expo SDK (57), and the Play Store carries only the newest.
+   Otherwise build the project's own debug app once (about 20 minutes the first time).
+   On Windows, build from a short folder with flat packages: under a long path such as
+   OneDrive, native files pass the 260-character limit, and pnpm's linked folders send
+   CMake into a loop ("build.ninja still dirty after 100 tries").
+
+   ```powershell
+   robocopy frontend\mobile C:\cl\mobile /E /XD node_modules android ios dist .expo /XF .env*
+   Set-Content C:\cl\mobile\.npmrc 'node-linker=hoisted'
+   pnpm --dir C:\cl\mobile install --frozen-lockfile
+   pnpm --dir C:\cl\mobile exec expo run:android --no-bundler
+   ```
+
+   The build only carries the native modules; the JavaScript still comes from this
+   repository's Metro, so rebuild only when native dependencies change. The helper uses
    the debug app when it is installed, and Expo Go otherwise.
+
 3. Start preview for the phone and drive it from a second terminal:
 
 ```powershell

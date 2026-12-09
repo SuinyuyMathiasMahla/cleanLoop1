@@ -91,7 +91,7 @@ function connect() {
   else
     console.log(
       'Neither the CleanLoop debug build nor Expo Go is installed. Build it once with ' +
-        '`pnpm --dir frontend/mobile exec expo run:android --no-bundler`.',
+        'the steps in frontend/preview-server/README.md (On an Android phone).',
     );
   return Boolean(host);
 }
@@ -143,6 +143,10 @@ function findScreen(id) {
 async function tour(scenario = 'sample', settleMs = 4000) {
   connect();
   await seed(scenario);
+  // Start from a cold app: a red error screen left over from an earlier crash would
+  // otherwise cover every screenshot, and a restart also loads the latest bundle
+  const host = hostApp();
+  if (host) adb(['shell', 'am', 'force-stop', host]);
   const dir = path.join(root, 'e2e', '.screens', 'phone', scenario);
   mkdirSync(dir, { recursive: true });
   for (const screen of MOBILE_SCREENS) {

@@ -66,7 +66,7 @@ export default function PreviewEntry() {
       }}
     >
       <RingMark size={72} />
-      {error ? <Text style={{ color: c.text, textAlign: 'center' }}>{error}</Text> : null}
+      {error ? <Text style={{ color: c.ink, textAlign: 'center' }}>{error}</Text> : null}
     </View>
   );
 }
