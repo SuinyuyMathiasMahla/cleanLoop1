@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  Animated,
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -399,7 +407,7 @@ export function ReportFlow({
                 </View>
               ) : null}
               {error ? <Banner icon="danger" text={error} /> : null}
-              <View style={shakeStyle as object}>
+              <Animated.View style={shakeStyle}>
                 <Button
                   label={tr.report.send}
                   icon="send"
@@ -408,7 +416,7 @@ export function ReportFlow({
                   disabled={isSubmitting && sendState === 'idle'}
                   full
                 />
-              </View>
+              </Animated.View>
             </View>
           ) : null}
 
