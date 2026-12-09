@@ -7,7 +7,8 @@
 import http from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createSeed } from './seed.mjs';
+import { crc32, deflateSync } from 'node:zlib';
+import { DEFAULT_SCENARIO, SCENARIOS } from './scenarios.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -20,13 +21,18 @@ const SLA = JSON.parse(
 );
 const SLA_SWEEP_MS = 60 * 1000;
 
-let dataMode = process.env.PREVIEW_DATA === 'empty' ? 'empty' : 'sample';
-let db = createSeed({ empty: dataMode === 'empty' });
+let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
+let db = SCENARIOS[dataMode].build();
 
-/** Switch between the sample data and an empty start (accounts only). */
+/**
+ * Replaces the data with a named scenario from scenarios.mjs. Unknown names fall back to
+ * the sample data, so a typo never leaves the stand-in half loaded.
+ */
 export function resetPreviewData(mode = dataMode) {
-  dataMode = mode === 'empty' ? 'empty' : 'sample';
-  db = createSeed({ empty: dataMode === 'empty' });
+  dataMode = SCENARIOS[mode] ? mode : DEFAULT_SCENARIO;
+  db = SCENARIOS[dataMode].build();
+  // Scenarios about late work need the watchdog's alerts in place straight away
+  if (SCENARIOS[dataMode].sweep) runSlaWatchdog();
   return dataMode;
 }
 const now = () => new Date().toISOString();
@@ -871,6 +877,57 @@ function seedPhoto(n) {
 <text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
 }
 
+/**
+ * The same sample photos as PNG, because the native image component cannot draw SVG.
+ * A plain 400x300 picture of a bin on the scenario colour, encoded without any library.
+ */
+const pngCache = new Map();
+function seedPhotoPng(n) {
+  if (pngCache.has(n)) return pngCache.get(n);
+  const colours = [
+    [0x2f, 0x6f, 0x4f],
+    [0x7a, 0x5a, 0x3a],
+    [0x3c, 0x5a, 0x7a],
+    [0x4f, 0x6f, 0x2f],
+  ];
+  const [r, g, b] = colours[(n - 1) % colours.length];
+  const w = 400;
+  const h = 300;
+  // Lid and body of a bin, as white outlines
+  const inLid = (x, y) => x >= 115 && x < 285 && y >= 80 && y < 100;
+  const inBody = (x, y) =>
+    x >= 125 && x < 275 && y >= 95 && y < 225 && !(x >= 131 && x < 269 && y >= 101 && y < 219);
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * (w * 3 + 1);
+    raw[row] = 0; // no filter
+    for (let x = 0; x < w; x += 1) {
+      const white = inLid(x, y) || inBody(x, y);
+      raw.set(white ? [255, 255, 255] : [r, g, b], row + 1 + x * 3);
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  pngCache.set(n, png);
+  return png;
+}
+
 // ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
 const ACTIVE_TASK_STATUSES = ['assigned', 'scheduled', 'in_progress'];
 
@@ -957,15 +1014,24 @@ export function startPreviewServer() {
           db.uploads.set(key, { body: await readBody(req), type: req.headers['content-type'] });
           return send(res, 200, '', 'text/plain');
         }
-        const seed = key.match(/^__seed\/photo-(\d)\.svg$/);
-        if (seed) return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
+        const seed = key.match(/^__seed\/photo-(\d)\.(svg|png)$/);
+        if (seed?.[2] === 'svg') return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
+        if (seed) return send(res, 200, seedPhotoPng(Number(seed[1])), 'image/png');
         const file = db.uploads.get(key);
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }
       if (url.pathname === '/__reset' && req.method === 'POST') {
-        // POST /__reset?data=empty starts over with accounts only; ?data=sample restores the data.
+        // POST /__reset?data=<scenario> loads a scenario from scenarios.mjs; with no
+        // parameter it reloads the current one.
         const mode = resetPreviewData(url.searchParams.get('data') ?? dataMode);
         return send(res, 200, { reset: true, data: mode });
+      }
+      if (url.pathname === '/__scenarios') {
+        const list = Object.entries(SCENARIOS).map(([name, s]) => ({
+          name,
+          description: s.description,
+        }));
+        return send(res, 200, { current: dataMode, scenarios: list });
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
       // Runs the watchdog now instead of waiting for the next minute
