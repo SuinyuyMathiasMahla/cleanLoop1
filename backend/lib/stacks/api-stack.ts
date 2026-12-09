@@ -132,6 +132,10 @@ export class ApiStack extends cdk.Stack {
     route('DELETE', '/notifications/{notificationId}', notifications);
     route('PATCH', '/notifications/{notificationId}/read', notifications);
 
+    // ── /zones ────────────────────────────────────────────────────────────────
+    // The collection zones, for the home-zone picker; public, read from a bundled file
+    route('GET', '/zones', reports, 'public');
+
     // ── /profile ──────────────────────────────────────────────────────────────
     route('GET', '/profile', reports);
     route('PATCH', '/profile', reports);

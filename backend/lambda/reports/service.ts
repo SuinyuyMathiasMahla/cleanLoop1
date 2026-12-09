@@ -9,7 +9,8 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { sendTaskAssignmentEmail } from '../shared/emails';
-import { notifyCitizenCommunity } from '../shared/notifications';
+import { notifyZone } from '../shared/notifications';
+import { listZones, zoneAt } from '../shared/zones';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -20,7 +21,6 @@ const s3 = new S3Client({});
 const eb = new EventBridgeClient({});
 const cognito = new CognitoIdentityProviderClient({});
 const USER_POOL_ID = process.env.USER_POOL_ID!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
 const STAGE = process.env.STAGE ?? 'dev';
@@ -89,8 +89,12 @@ async function alertAdminsForManualAssignment(report: Item, distanceKm?: number)
   );
 }
 
-function notifyCommunity(details: Parameters<typeof notifyCitizenCommunity>[2], exclude?: string) {
-  return notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, details, exclude);
+function notifyArea(
+  zoneId: string | undefined,
+  details: Parameters<typeof notifyZone>[2],
+  options?: Parameters<typeof notifyZone>[3],
+) {
+  return notifyZone(NOTIFICATIONS_TABLE, zoneId, details, options);
 }
 
 // ── Automatic assignment ───────────────────────────────────────────────────
@@ -207,12 +211,15 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     freeCode(),
   ]);
   const now = new Date().toISOString();
+  // The collection zone, from the boundary file (ADR 0002, section 4); none outside Buea
+  const zoneId = zoneAt(fields.lat, fields.lng)?.zoneId;
 
   const report = {
     reportId: crypto.randomUUID(),
     trackingCode,
     type: fields.type,
     status: 'pending',
+    zoneId,
     // Left out when unknown: LocationIndex keys on ward, and a null would break the write
     ward,
     address: fields.address,
@@ -231,10 +238,18 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   };
   await repo.putReport(report);
 
-  await notifyCommunity(
+  // A citizen's first report in a zone makes it their home zone, for area alerts
+  if (caller && zoneId && !submitter?.zoneId && !caller.isStaff) {
+    await repo
+      .setHomeZoneIfMissing(caller.userId, zoneId, now)
+      .catch((error) => console.warn('Could not set the home zone:', error));
+  }
+
+  await notifyArea(
+    report.zoneId,
     {
       type: 'report_new',
-      title: 'New community report',
+      title: 'New report in your area',
       body: `A ${rules.typeLabel(report.type)} issue was reported at ${report.address}.`,
       fr: {
         title: 'Nouveau signalement',
@@ -242,8 +257,8 @@ export async function createReport(caller: Caller | null, body: Record<string, a
       },
       reportId: report.reportId,
     },
-    caller?.userId,
-  ).catch((error) => console.error('Community report notification error:', error));
+    { excludedUserId: caller?.userId },
+  ).catch((error) => console.error('Area report notification error:', error));
 
   eb.send(
     new PutEventsCommand({
@@ -441,16 +456,20 @@ export async function setReportStatus(
   if (!before) throw notFound();
 
   if (status === 'resolved' && before.status !== 'resolved') {
-    await notifyCommunity({
-      type: 'report_resolved',
-      title: 'Report resolved',
-      body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
-      fr: {
-        title: 'Signalement réglé',
-        body: `Le problème de déchets signalé à ${before.address ?? "l'endroit indiqué"} a été réglé.`,
+    await notifyArea(
+      before.zoneId,
+      {
+        type: 'report_resolved',
+        title: 'Report resolved',
+        body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
+        fr: {
+          title: 'Signalement réglé',
+          body: `Le problème de déchets signalé à ${before.address ?? "l'endroit indiqué"} a été réglé.`,
+        },
+        reportId,
       },
-      reportId,
-    }).catch((error) => console.error('Community report-resolution notification error:', error));
+      { reporterIds: [before.submittedBy] },
+    ).catch((error) => console.error('Area report-resolution notification error:', error));
   }
   return { reportId, status };
 }
@@ -488,7 +507,13 @@ export async function getProfile(caller: Caller | null) {
     role: caller.role,
     language: rules.languageOf(user?.language),
     alerts: rules.alertPrefs(user?.alerts),
+    zoneId: typeof user?.zoneId === 'string' ? user.zoneId : null,
   };
+}
+
+/** GET /zones: the collection zones, for the zone picker and the admin portal. Public. */
+export function getZones() {
+  return { zones: listZones() };
 }
 
 export async function updateProfile(caller: Caller | null, body: Record<string, unknown>) {

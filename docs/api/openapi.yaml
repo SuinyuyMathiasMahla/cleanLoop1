@@ -48,6 +48,32 @@ tags:
   - name: Notifications
 
 paths:
+  /zones:
+    get:
+      tags: [Profile]
+      operationId: listZones
+      x-status: implemented
+      summary: The collection zones
+      description: |
+        From backend/config/zones.json. A report's `zoneId` is the zone its coordinates
+        fall in; new-report and resolved alerts go to the reporter and to citizens whose
+        home zone it is, unless they turned community alerts off.
+      security: []
+      responses:
+        '200':
+          description: Zones in file order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        zoneId: { type: string }
+                        name: { type: string }
   /profile:
     get:
       tags: [Profile]
@@ -82,6 +108,9 @@ paths:
                 phone: { type: string, pattern: '^\+?[\d\s\-()]{8,20}$' }
                 language: { $ref: '#/components/schemas/Language' }
                 alerts: { $ref: '#/components/schemas/AlertPrefs' }
+                zoneId:
+                  type: string
+                  description: Home zone for area alerts, one of the IDs from GET /zones.
       responses:
         '200':
           description: Updated profile
@@ -1296,6 +1325,9 @@ components:
         ward:
           type: [string, 'null']
           description: Null when unknown, including older reports that stored coordinates
+        zoneId:
+          type: string
+          description: The collection zone of the coordinates (GET /zones); missing outside every zone
         address: { type: string }
         lat: { type: [number, 'null'] }
         lng: { type: [number, 'null'] }
@@ -1436,3 +1468,8 @@ components:
         role: { enum: [ADMIN, CREW, CITIZEN] }
         language: { $ref: '#/components/schemas/Language' }
         alerts: { $ref: '#/components/schemas/AlertPrefs' }
+        zoneId:
+          type: [string, 'null']
+          description: |
+            Home zone for area alerts (FR-028). Set by the citizen, or by their first report
+            inside a zone. Without one, a citizen hears only about their own reports.

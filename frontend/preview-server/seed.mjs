@@ -16,6 +16,8 @@ export function createSeed({ empty = false } = {}) {
       phone: '+237 600 000 001',
       role: 'CITIZEN',
       status: 'active',
+      // Home zone for area alerts, from backend/config/zones.json
+      zoneId: 'molyko',
     },
     {
       userId: 'u-citizen-2',
@@ -24,6 +26,7 @@ export function createSeed({ empty = false } = {}) {
       phone: '+237 600 000 002',
       role: 'CITIZEN',
       status: 'active',
+      zoneId: 'molyko',
     },
     {
       userId: 'u-crew-lead',
@@ -77,6 +80,8 @@ export function createSeed({ empty = false } = {}) {
     assignedTaskId: null,
     // Fixed codes, so the guest tracker can be tried with the same code every time
     trackingCode: `PV${String(n).padStart(4, '0').replace(/0/g, 'A').replace(/1/g, 'B')}`,
+    // Sample wards are named like the zones in backend/config/zones.json
+    ...(fields.ward ? { zoneId: fields.ward.toLowerCase().replace(/\s+/g, '-') } : {}),
     ...fields,
     updatedAt: fields.updatedAt ?? fields.createdAt,
   });
@@ -257,7 +262,7 @@ export function createSeed({ empty = false } = {}) {
       1,
       'u-citizen-1',
       'report_new',
-      'New community report',
+      'New report in your area',
       'A dumping issue was reported behind Bonduma junction.',
       { reportId: 'r-002' },
     ),

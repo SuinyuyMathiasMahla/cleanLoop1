@@ -4,7 +4,8 @@
     "target": "ES2022",
     "lib": ["es2022"],
     "noEmit": true,
-    "declaration": false
+    "declaration": false,
+    "resolveJsonModule": true
   },
   "include": ["lambda/**/*.ts"],
   "exclude": ["node_modules", "dist"]

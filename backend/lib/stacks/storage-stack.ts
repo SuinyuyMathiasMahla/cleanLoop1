@@ -105,6 +105,14 @@ export class StorageStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // Everyone whose home zone is a zone, for "new report in your area" (FR-028, ADR 0002).
+    // Sparse: users without a zone stay out of it.
+    this.usersTable.addGlobalSecondaryIndex({
+      indexName: 'ZoneIndex',
+      partitionKey: { name: 'zoneId', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
     // ── TasksTable ────────────────────────────────────────────────────────────
     this.tasksTable = new dynamodb.Table(this, 'TasksTable', {
       tableName: `cleanloop-tasks-${stage}`,

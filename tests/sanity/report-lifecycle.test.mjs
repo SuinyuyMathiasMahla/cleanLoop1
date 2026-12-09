@@ -1,6 +1,8 @@
 // Sanity: the core report rules end to end against the preview stand-in.
 // A citizen reports with a photo, the nearest crew within 25 km gets the task, the crew
 // starts and completes it with evidence, and the report resolves with a notification.
+// Alerts about a report go to its reporter and to citizens of its zone only (FR-028,
+// ADR 0002): the sample citizen and neighbour both live in Molyko.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -47,6 +49,7 @@ describe('report lifecycle', () => {
     assert.equal(report.type, 'overflow');
     assert.equal(report.photoKey, photoKey);
     assert.equal(report.submittedBy, 'u-citizen-1');
+    assert.equal(report.zoneId, 'molyko', 'the zone comes from the coordinates');
 
     const photo = await as.citizen.get(`/reports/${report.reportId}`);
     assert.ok(photo.body.report.photoUrl.endsWith(photoKey));
@@ -71,10 +74,14 @@ describe('report lifecycle', () => {
     assert.equal((await as.crew2.get(`/tasks/${taskId}`)).status, 403, 'other crews cannot see it');
   });
 
-  test('other citizens hear about the new report', async () => {
+  test('citizens of the same zone hear about the new report, the reporter does not', async () => {
     const notes = await as.neighbour.get('/notifications');
     assert.ok(
       notes.body.data.some((n) => n.type === 'report_new' && n.reportId === report.reportId),
+    );
+    const own = await as.citizen.get('/notifications');
+    assert.ok(
+      !own.body.data.some((n) => n.type === 'report_new' && n.reportId === report.reportId),
     );
   });
 
@@ -145,6 +152,7 @@ describe('reports out of range', () => {
     assert.equal(res.status, 201);
     assert.equal(res.body.report.status, 'pending');
     assert.equal(res.body.report.assignedTaskId, null);
+    assert.equal(res.body.report.zoneId, undefined, 'outside every zone');
 
     const notes = await as.admin.get('/notifications');
     assert.ok(
@@ -161,5 +169,59 @@ describe('reports out of range', () => {
       photoKey: 'reports/u-citizen-1/never-uploaded.png',
     });
     assert.equal(res.status, 400);
+  });
+});
+
+describe('area alerts', () => {
+  const heard = async (api, type, reportId) =>
+    (await api.get('/notifications')).body.data.some(
+      (n) => n.type === type && n.reportId === reportId,
+    );
+
+  test('anyone can list the zones', async () => {
+    const res = await client(standIn.base).get('/zones');
+    assert.equal(res.status, 200);
+    const ids = res.body.zones.map((zone) => zone.zoneId);
+    assert.ok(ids.includes('molyko') && ids.includes('great-soppo'));
+  });
+
+  test('a citizen picks a home zone, and an unknown zone is refused', async () => {
+    assert.equal((await as.neighbour.patch('/profile', { zoneId: 'atlantis' })).status, 400);
+    const res = await as.neighbour.patch('/profile', { zoneId: 'great-soppo' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.zoneId, 'great-soppo');
+    assert.equal((await as.neighbour.get('/profile')).body.zoneId, 'great-soppo');
+  });
+
+  test('a report in another zone does not reach that citizen', async () => {
+    const res = await as.citizen.post('/reports', {
+      type: 'illegal_dumping',
+      ...NEAR_MOLYKO,
+      address: 'Area alert check, Molyko',
+    });
+    assert.equal(res.status, 201);
+    const { reportId } = res.body.report;
+    assert.equal(await heard(as.neighbour, 'report_new', reportId), false);
+
+    const resolved = await as.admin.patch(`/reports/${reportId}/status`, { status: 'resolved' });
+    assert.equal(resolved.status, 200);
+    assert.equal(
+      await heard(as.citizen, 'report_resolved', reportId),
+      true,
+      'the reporter is told',
+    );
+    assert.equal(await heard(as.neighbour, 'report_resolved', reportId), false);
+  });
+
+  test('a citizen in the zone with community alerts off is not told', async () => {
+    await as.neighbour.patch('/profile', { zoneId: 'molyko', alerts: { community: false } });
+    const res = await as.citizen.post('/reports', {
+      type: 'overflow_bin',
+      ...NEAR_MOLYKO,
+      address: 'Muted alert check, Molyko',
+    });
+    assert.equal(res.status, 201);
+    assert.equal(await heard(as.neighbour, 'report_new', res.body.report.reportId), false);
+    await as.neighbour.patch('/profile', { alerts: { community: true } });
   });
 });

@@ -7,7 +7,7 @@ import {
   getPresignedPutUrl,
   IMAGE_EXTENSIONS,
 } from '../shared/s3';
-import { notifyCitizenCommunity, notifyUsers } from '../shared/notifications';
+import { notifyUsers, notifyZone } from '../shared/notifications';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
@@ -15,7 +15,6 @@ import { sendDueReminderEmail, sendTaskAssignmentEmail } from '../shared/emails'
 
 const s3 = new S3Client({});
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 
 export class ServiceError extends Error {
@@ -112,11 +111,18 @@ async function notifyCrew(userIds: string[], title: string, body: string, taskId
   );
 }
 
-async function notifyCommunityTaskCompleted(task: Item, resolvedReports: Item[]) {
-  if (resolvedReports.length > 0) {
-    await Promise.all(
-      resolvedReports.map((report) =>
-        notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, {
+/**
+ * Each resolved report's reporter, and the citizens of its zone, hear that it was cleaned
+ * (FR-028, FR-030, ADR 0002). A task with no reports has no zone, so nobody beyond its
+ * crew is told; it no longer goes to every citizen and crew member.
+ */
+async function notifyReportsResolved(task: Item, resolvedReports: Item[]) {
+  await Promise.all(
+    resolvedReports.map((report) =>
+      notifyZone(
+        NOTIFICATIONS_TABLE,
+        typeof report.zoneId === 'string' ? report.zoneId : undefined,
+        {
           type: 'report_resolved',
           title: 'Report resolved',
           body: `The waste issue reported at ${report.address ?? 'the reported location'} has been resolved.`,
@@ -126,35 +132,11 @@ async function notifyCommunityTaskCompleted(task: Item, resolvedReports: Item[])
           },
           reportId: report.reportId,
           taskId: task.taskId,
-        }),
+        },
+        { reporterIds: [report.submittedBy] },
       ),
-    );
-    return;
-  }
-
-  // A task with no reports: tell citizens and crew that the cleanup happened
-  const now = new Date().toISOString();
-  await repo.forEachUserWithRole(['CITIZEN', 'citizen', 'CREW', 'crew'], async (users) => {
-    logFailures(
-      'Failed to create notification',
-      await Promise.allSettled(
-        users
-          .filter((user) => !!user.userId)
-          .map((user) =>
-            repo.putNotification(
-              {
-                userId: user.userId,
-                type: 'task_updated',
-                title: 'Community cleanup completed',
-                body: `The crew completed "${task.title}".`,
-                taskId: task.taskId,
-              },
-              now,
-            ),
-          ),
-      ),
-    );
-  });
+    ),
+  );
 }
 
 // ── POST /tasks ────────────────────────────────────────────────────────────
@@ -337,7 +319,7 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
   });
 }
 
-async function resolveReports(task: Item, wasCompleted: boolean, now: string) {
+async function resolveReports(task: Item, now: string) {
   const reportIds: string[] = task.reportIds ?? [];
   const before = await repo.getReports(reportIds);
   const results = await Promise.allSettled(
@@ -347,8 +329,8 @@ async function resolveReports(task: Item, wasCompleted: boolean, now: string) {
     (report, index): report is Item =>
       !!report && report.status !== 'resolved' && results[index]?.status === 'fulfilled',
   );
-  if (resolvedNow.length > 0 || (!wasCompleted && reportIds.length === 0)) {
-    await notifyCommunityTaskCompleted(task, resolvedNow).catch((error) =>
+  if (resolvedNow.length > 0) {
+    await notifyReportsResolved(task, resolvedNow).catch((error) =>
       console.error('Community task-completion notification error:', error),
     );
   }
@@ -383,7 +365,7 @@ export async function setTaskStatus(
   await repo.setTaskStatus(task.taskId, status, now, extra);
 
   await moveReports(task, status, now);
-  if (status === 'completed') await resolveReports(task, task.status === 'completed', now);
+  if (status === 'completed') await resolveReports(task, now);
 
   const label = rules.STATUS_LABELS[status as rules.TaskStatus] ?? status;
   await notifyCrew(

@@ -263,6 +263,21 @@ export async function cacheCrewLocation(userId: string, lat: number, lng: number
   });
 }
 
+/** Sets the home zone unless the person already has one. */
+export async function setHomeZoneIfMissing(userId: string, zoneId: string, now: string) {
+  try {
+    await dbUpdate({
+      TableName: USERS_TABLE,
+      Key: { userId },
+      UpdateExpression: 'SET zoneId = :zone, updatedAt = :now',
+      ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(zoneId)',
+      ExpressionAttributeValues: { ':zone': zoneId, ':now': now },
+    });
+  } catch (error) {
+    if ((error as { name?: string }).name !== 'ConditionalCheckFailedException') throw error;
+  }
+}
+
 export async function updateProfile(userId: string, update: ProfileUpdate) {
   const sets: string[] = [];
   const names: Record<string, string> = {};
@@ -284,6 +299,10 @@ export async function updateProfile(userId: string, update: ProfileUpdate) {
   if (update.phone !== undefined) {
     sets.push('phone = :phone');
     values[':phone'] = update.phone;
+  }
+  if (update.zoneId !== undefined) {
+    sets.push('zoneId = :zone');
+    values[':zone'] = update.zoneId;
   }
   await dbUpdate({
     TableName: USERS_TABLE,

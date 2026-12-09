@@ -1,6 +1,9 @@
 // Pure business rules for reports and profiles. Nothing here reads the clock, the network
 // or a table, so every rule is unit tested in rules.test.ts.
 
+import { haversineKm } from '../shared/geo';
+import { isZoneId } from '../shared/zones';
+
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
@@ -114,16 +117,8 @@ export function checkPhotoKeyOwner(photoKey: unknown, userId: string | null): st
 
 // ── Automatic assignment ───────────────────────────────────────────────────
 
-export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+// Moved to shared/geo.ts so zones use the same distance; kept here for existing callers
+export { haversineKm } from '../shared/geo';
 
 /** A profile's stored coordinates, or null when it has none that are numbers. */
 export function storedCoordinates(profile: {
@@ -384,6 +379,8 @@ export function languageOf(saved: unknown): Language {
 export interface ProfileUpdate {
   name?: string;
   phone?: string;
+  /** Home zone for area alerts (FR-028); one of the IDs in config/zones.json. */
+  zoneId?: string;
   language?: Language;
   alerts?: AlertPrefs;
 }
@@ -424,6 +421,10 @@ export function parseProfileUpdate(
       next[key as AlertKind] = value;
     }
     update.alerts = next;
+  }
+  if (body.zoneId !== undefined) {
+    if (!isZoneId(body.zoneId)) return { error: 'zoneId must be one of the zones from GET /zones' };
+    update.zoneId = body.zoneId;
   }
   if (Object.keys(update).length === 0) return { error: 'Nothing to update' };
   return update;

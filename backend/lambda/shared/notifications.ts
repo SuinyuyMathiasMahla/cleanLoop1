@@ -1,6 +1,7 @@
 import { dbPut } from './dynamo';
 import { notificationExpiresAt } from './retention';
-import { forEachUserWithRole, ROLE_SPELLINGS } from './users';
+import { forEachUserInZone, getUsers, type UserItem } from './users';
+import { zoneAlertRecipients } from './zones';
 
 export interface NotificationRecipient {
   userId?: string;
@@ -111,20 +112,29 @@ export async function notifyUsers(
   }
 }
 
-/** Notifies every citizen who has not turned community alerts off, a page at a time. */
-export async function notifyCitizenCommunity(
-  _usersTable: string,
+/**
+ * A report's news for its area (FR-028, ADR 0002): citizens whose home zone is the
+ * report's zone and who keep community alerts on, plus always the reporters given. A
+ * report without a zone reaches its reporters only. Replaces the alert to every citizen.
+ */
+export async function notifyZone(
   notificationsTable: string,
+  zoneId: string | undefined,
   details: NotificationDetails,
-  excludedUserId?: string,
+  options: { reporterIds?: (string | undefined)[]; excludedUserId?: string } = {},
 ): Promise<void> {
-  await forEachUserWithRole(ROLE_SPELLINGS.citizen, (users) =>
-    notifyUsers(
-      notificationsTable,
-      users.filter(
-        (user) => user.userId && user.userId !== excludedUserId && user.alerts?.community !== false,
-      ),
-      details,
-    ),
-  );
+  const reporterIds = (options.reporterIds ?? []).filter((id): id is string => !!id);
+  const reporters = reporterIds.length > 0 ? [...(await getUsers(reporterIds)).values()] : [];
+
+  const zoneUsers: UserItem[] = [];
+  if (zoneId) {
+    await forEachUserInZone(zoneId, async (users) => {
+      zoneUsers.push(...users);
+    });
+  }
+
+  const recipients = zoneAlertRecipients(zoneUsers, reporters, options.excludedUserId);
+  for (let offset = 0; offset < recipients.length; offset += 100) {
+    await notifyUsers(notificationsTable, recipients.slice(offset, offset + 100), details);
+  }
 }

@@ -19,6 +19,10 @@ const SLA = JSON.parse(
   readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
 );
 const SLA_SWEEP_MS = 60 * 1000;
+// The same collection zones the backend deploys with (backend/config/zones.json)
+const ZONES = JSON.parse(
+  readFileSync(new URL('../../backend/config/zones.json', import.meta.url), 'utf8'),
+);
 
 let dataMode = process.env.PREVIEW_DATA === 'empty' ? 'empty' : 'sample';
 let db = createSeed({ empty: dataMode === 'empty' });
@@ -185,6 +189,59 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+// Same rules as backend/lambda/shared/zones.ts and geo.ts: a point is in the polygon that
+// contains it, else the nearest zone centre within maxDistanceKm.
+function inRing(lat, lng, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const inPolygon = (lat, lng, [outer, ...holes]) =>
+  !!outer && inRing(lat, lng, outer) && !holes.some((h) => inRing(lat, lng, h));
+function zoneAt(lat, lng) {
+  if (lat == null || lng == null || lat === '' || lng === '') return undefined;
+  const [y, x] = [Number(lat), Number(lng)];
+  if (!Number.isFinite(y) || !Number.isFinite(x)) return undefined;
+  const hit = ZONES.features.find(
+    ({ geometry: g }) =>
+      (g.type === 'Polygon' && inPolygon(y, x, g.coordinates)) ||
+      (g.type === 'MultiPolygon' && g.coordinates.some((p) => inPolygon(y, x, p))),
+  );
+  if (hit) return hit.properties.zoneId;
+  const near = ZONES.features
+    .filter((f) => f.geometry.type === 'Point')
+    .map((f) => ({
+      f,
+      km: haversineKm(y, x, f.geometry.coordinates[1], f.geometry.coordinates[0]),
+    }))
+    .filter(({ km }) => km <= (ZONES.maxDistanceKm ?? 3))
+    .sort((a, b) => a.km - b.km)[0];
+  return near?.f.properties.zoneId;
+}
+const zoneList = () =>
+  [...new Map(ZONES.features.map((f) => [f.properties.zoneId, f.properties])).values()].map(
+    ({ zoneId, name }) => ({ zoneId, name }),
+  );
+
+/**
+ * Same as notifyZone in backend/lambda/shared/notifications.ts: citizens of the zone who
+ * keep community alerts on, plus always the reporters given, minus whoever caused it.
+ */
+function notifyZone(zoneId, { reporterIds = [], excludedUserId } = {}, ...args) {
+  const ids = new Set();
+  for (const id of reporterIds) if (id && db.users.some((u) => u.userId === id)) ids.add(id);
+  if (zoneId)
+    db.users
+      .filter((u) => u.role === 'CITIZEN' && u.zoneId === zoneId && u.alerts?.community !== false)
+      .forEach((u) => ids.add(u.userId));
+  ids.delete(excludedUserId);
+  ids.forEach((id) => notify(id, ...args));
+}
+
 // Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
 // normalizeCode.
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
@@ -341,7 +398,9 @@ const profileOf = (u) => ({
   role: u.role,
   language: u.language === 'fr' ? 'fr' : 'en',
   alerts: Object.fromEntries(ALERT_KINDS.map((k) => [k, u.alerts?.[k] !== false])),
+  zoneId: u.zoneId ?? null,
 });
+route('GET', '/zones', () => ({ zones: zoneList() }));
 route('GET', '/profile', ({ caller }) => {
   if (!caller) fail(403, 'Forbidden');
   return profileOf(db.users.find((x) => x.userId === caller.userId));
@@ -358,6 +417,11 @@ route('PATCH', '/profile', ({ caller, body }) => {
       if (!ALERT_KINDS.includes(k) || typeof v !== 'boolean')
         fail(400, `alerts takes true or false for: ${ALERT_KINDS.join(', ')}`);
     u.alerts = { ...profileOf(u).alerts, ...a };
+  }
+  if (body.zoneId !== undefined) {
+    if (!zoneList().some((z) => z.zoneId === body.zoneId))
+      fail(400, 'zoneId must be one of the zones from GET /zones');
+    u.zoneId = body.zoneId;
   }
   if (typeof body.name === 'string') u.name = body.name.trim().slice(0, 80) || u.name;
   if (typeof body.phone === 'string') u.phone = body.phone.trim();
@@ -397,6 +461,7 @@ async function saveReport({ caller, body }) {
     type,
     status: 'pending',
     trackingCode: newCode(),
+    ...(zoneAt(lat, lng) ? { zoneId: zoneAt(lat, lng) } : {}),
     // The real API names the ward from the coordinates with Google; here only a sent ward
     ...(cleanWard(body.ward) ? { ward: cleanWard(body.ward) } : {}),
     address: body.address ?? `${lat},${lng}`,
@@ -415,17 +480,18 @@ async function saveReport({ caller, body }) {
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  db.users
-    .filter((u) => u.role === 'CITIZEN' && u.userId !== caller?.userId)
-    .forEach((u) =>
-      notify(
-        u.userId,
-        'report_new',
-        'New community report',
-        `A ${type === 'overflow' ? 'overflowing bin' : 'illegal dumping'} issue was reported at ${report.address}.`,
-        { reportId: report.reportId },
-      ),
-    );
+  // A citizen's first report in a zone makes it their home zone
+  const reporter = caller && db.users.find((u) => u.userId === caller.userId);
+  if (reporter?.role === 'CITIZEN' && report.zoneId && !reporter.zoneId)
+    reporter.zoneId = report.zoneId;
+  notifyZone(
+    report.zoneId,
+    { excludedUserId: caller?.userId },
+    'report_new',
+    'New report in your area',
+    `A ${type === 'overflow' ? 'overflowing bin' : 'illegal dumping'} issue was reported at ${report.address}.`,
+    { reportId: report.reportId },
+  );
   autoAssign(report);
   const { likedBy: _likes, comments: _comments, ...stored } = report;
   return [201, { report: stored }];
@@ -532,8 +598,9 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   const wasResolved = r.status === 'resolved';
   Object.assign(r, { status: body.status, updatedAt: now() });
   if (body.status === 'resolved' && !wasResolved) {
-    notifyRole(
-      'CITIZEN',
+    notifyZone(
+      r.zoneId,
+      { reporterIds: [r.submittedBy] },
       'report_resolved',
       'Report resolved',
       `The waste issue reported at ${r.address} has been resolved.`,
@@ -546,6 +613,7 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
 // Tasks
 const onTask = (t, userId) => t.crewLeadId === userId || t.crewIds.includes(userId);
 function setReports(task, from, to) {
+  const changed = [];
   for (const r of db.reports) {
     if (!task.reportIds.includes(r.reportId) || r.assignedTaskId !== task.taskId) continue;
     if (!from.includes(r.status)) continue;
@@ -558,7 +626,9 @@ function setReports(task, from, to) {
       delete r.startedAt;
     }
     if (to === 'resolved') r.completedAt = now();
+    changed.push(r);
   }
+  return changed;
 }
 route('POST', '/tasks', ({ caller, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -698,14 +768,16 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   if (status === 'cancelled') setReports(t, ['assigned', 'in_progress'], 'pending');
   if (status === 'completed') {
     t.completedAt = now();
-    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The crew completed "${t.title}".`,
-      { taskId: t.taskId },
-    );
+    // Each report's reporter and its zone hear about it; a task without reports tells nobody
+    for (const r of setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved'))
+      notifyZone(
+        r.zoneId,
+        { reporterIds: [r.submittedBy] },
+        'report_resolved',
+        'Report resolved',
+        `The crew completed "${t.title}".`,
+        { taskId: t.taskId, reportId: r.reportId },
+      );
   }
   return { taskId: t.taskId, status };
 });

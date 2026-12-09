@@ -1,0 +1,32 @@
+{
+  "type": "FeatureCollection",
+  "description": "Collection zones for Buea (ADR 0002, section 4). These starting zones are approximate neighbourhood centres, the same points the preview data uses: a report belongs to the nearest centre within maxDistanceKm. Replace or extend them with the council's boundaries as Polygon features (coordinates in longitude, latitude order); a point inside a polygon always wins over the nearest centre.",
+  "maxDistanceKm": 3,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "zoneId": "molyko", "name": "Molyko" },
+      "geometry": { "type": "Point", "coordinates": [9.2906, 4.1527] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zoneId": "bonduma", "name": "Bonduma" },
+      "geometry": { "type": "Point", "coordinates": [9.2736, 4.1452] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zoneId": "mile-17", "name": "Mile 17" },
+      "geometry": { "type": "Point", "coordinates": [9.2958, 4.1386] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zoneId": "great-soppo", "name": "Great Soppo" },
+      "geometry": { "type": "Point", "coordinates": [9.2391, 4.1751] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zoneId": "buea-town", "name": "Buea Town" },
+      "geometry": { "type": "Point", "coordinates": [9.2311, 4.1594] }
+    }
+  ]
+}

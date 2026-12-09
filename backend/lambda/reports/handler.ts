@@ -29,6 +29,7 @@ type Route = (
 
 const routes: Record<string, Route> = {
   'GET /profile': async (caller) => ok(await service.getProfile(caller)),
+  'GET /zones': async () => ok(service.getZones()),
   'PATCH /profile': async (caller, request) =>
     ok(await service.updateProfile(caller, bodyOf(request, schemas.profileBody))),
   'DELETE /profile': async (caller) => ok(await service.deleteAccount(caller)),

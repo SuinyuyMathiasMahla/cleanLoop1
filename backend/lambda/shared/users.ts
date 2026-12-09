@@ -43,6 +43,26 @@ export async function forEachUserWithRole(
   }
 }
 
+/** Visits everyone whose home zone is `zoneId`, through ZoneIndex, a page at a time. */
+export async function forEachUserInZone(
+  zoneId: string,
+  visit: (users: UserItem[]) => Promise<void>,
+): Promise<void> {
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const page = await dbQuery({
+      TableName: USERS_TABLE,
+      IndexName: 'ZoneIndex',
+      KeyConditionExpression: 'zoneId = :z',
+      ExpressionAttributeValues: { ':z': zoneId },
+      Limit: 100,
+      ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
+    });
+    if (page.items.length > 0) await visit(page.items);
+    lastKey = page.lastKey;
+  } while (lastKey);
+}
+
 export async function listUsersWithRole(roles: readonly string[]): Promise<UserItem[]> {
   const users: UserItem[] = [];
   await forEachUserWithRole(roles, async (page) => {
