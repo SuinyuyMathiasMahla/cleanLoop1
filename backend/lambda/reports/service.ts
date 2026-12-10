@@ -11,6 +11,7 @@ import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../sha
 import { sendTaskAssignmentEmail } from '../shared/emails';
 import { notifyZone } from '../shared/notifications';
 import { listZones, zoneAt } from '../shared/zones';
+import { defaultPriorityFor, isPriority, PRIORITIES } from '../shared/priority';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -124,8 +125,12 @@ async function autoAssignReport(report: Item): Promise<void> {
     const activeCrew = (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
       rules.isActiveCrew,
     );
-    const candidates = (await Promise.all(activeCrew.map(crewCandidate))).filter(
-      (candidate): candidate is rules.CrewCandidate => candidate !== null,
+    // BR-007: crews that let this report's task pass its start limit are skipped
+    const candidates = rules.withoutSkippedCrew(
+      (await Promise.all(activeCrew.map(crewCandidate))).filter(
+        (candidate): candidate is rules.CrewCandidate => candidate !== null,
+      ),
+      report.skippedCrewIds,
     );
     const choice = rules.chooseNearestCrew(
       point,
@@ -220,6 +225,9 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     type: fields.type,
     status: 'pending',
     zoneId,
+    // BR-004: the category default until image analysis (S7) or an admin changes it
+    priority: defaultPriorityFor(fields.type),
+    prioritySource: 'category_default',
     // Left out when unknown: LocationIndex keys on ward, and a null would break the write
     ward,
     address: fields.address,
@@ -472,6 +480,33 @@ export async function setReportStatus(
     ).catch((error) => console.error('Area report-resolution notification error:', error));
   }
   return { reportId, status };
+}
+
+/**
+ * PATCH /reports/{reportId}/priority: an admin sets the priority (BR-004). A task made for
+ * this report alone that has not started yet follows it, with a new SLA start limit
+ * counted from the task's creation (BR-007).
+ */
+export async function setReportPriority(
+  caller: Caller | null,
+  reportId: string | undefined,
+  priority: unknown,
+) {
+  if (!caller?.isAdmin) throw forbidden('Admin only');
+  if (!reportId) throw badRequest('reportId required');
+  if (!isPriority(priority)) {
+    throw badRequest(`priority must be one of: ${PRIORITIES.join(', ')}`);
+  }
+  const now = new Date().toISOString();
+  const before = await repo.setReportPriority(reportId, priority, now);
+  if (!before) throw notFound();
+
+  if (typeof before.assignedTaskId === 'string') {
+    await repo
+      .setSoleTaskPriority(before.assignedTaskId, reportId, priority, now)
+      .catch((error) => console.error('Could not move the task priority:', error));
+  }
+  return { reportId, priority };
 }
 
 // ── Photo uploads ──────────────────────────────────────────────────────────

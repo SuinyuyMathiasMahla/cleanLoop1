@@ -5,9 +5,10 @@ import { runWatchdog, WatchdogResult } from './service';
 
 export async function handler(_event: ScheduledEvent): Promise<WatchdogResult> {
   const result = await runWatchdog(new Date(), process.env.SLA_REPORT_ASSIGNMENT_MINUTES);
-  if (result.reportsEscalated || result.tasksEscalated) {
+  if (result.reportsEscalated || result.tasksEscalated || result.startsMissed) {
     console.log(
-      `Escalated ${result.reportsEscalated} reports and ${result.tasksEscalated} tasks past their SLA`,
+      `Escalated ${result.reportsEscalated} reports and ${result.tasksEscalated} tasks past their SLA; ` +
+        `${result.startsMissed} tasks missed their start limit, ${result.tasksReassigned} reassigned`,
     );
   }
   return result;

@@ -7,6 +7,9 @@ import * as rules from './rules';
 export interface WatchdogResult {
   reportsEscalated: number;
   tasksEscalated: number;
+  /** Tasks past their SLA start limit (BR-007), reassigned or flagged. */
+  startsMissed: number;
+  tasksReassigned: number;
 }
 
 /**
@@ -21,14 +24,22 @@ export async function runWatchdog(
   const minutes = rules.reportAssignmentMinutes(slaSetting);
   const at = now.toISOString();
 
-  const [reports, tasks] = await Promise.all([
+  const [reports, tasks, notStarted] = await Promise.all([
     repo.listPendingReportsBefore(rules.reportCutoff(now, minutes)),
     repo.listActiveTasksDueBefore(at),
+    repo.listTasksNotStartedBy(at),
   ]);
   const overdueReports = reports.filter((report) => rules.isReportPastSla(report, now, minutes));
   const overdueTasks = tasks.filter((task) => rules.isTaskOverdue(task, now));
-  if (overdueReports.length === 0 && overdueTasks.length === 0) {
-    return { reportsEscalated: 0, tasksEscalated: 0 };
+  const lateStarts = notStarted.filter((task) => rules.isTaskStartMissed(task, now));
+  const result: WatchdogResult = {
+    reportsEscalated: 0,
+    tasksEscalated: 0,
+    startsMissed: 0,
+    tasksReassigned: 0,
+  };
+  if (overdueReports.length === 0 && overdueTasks.length === 0 && lateStarts.length === 0) {
+    return result;
   }
 
   const adminIds = await repo.listAdminIds();
@@ -76,7 +87,44 @@ export async function runWatchdog(
     }
   }
 
-  return { reportsEscalated, tasksEscalated };
+  for (const task of lateStarts) {
+    try {
+      const reassign = rules.canReassign(task);
+      const message = rules.startMissedEscalation(task, reassign);
+      const crewIds = rules.crewMemberIds(task);
+      await Promise.all([
+        ...adminIds.map((userId) =>
+          repo.putNotificationOnce(
+            rules.escalationId('start', task.taskId, userId),
+            { userId, ...message.admin, taskId: task.taskId },
+            at,
+          ),
+        ),
+        ...crewIds.map((userId) =>
+          repo.putNotificationOnce(
+            rules.escalationId('start', task.taskId, userId),
+            { userId, ...message.crew, taskId: task.taskId },
+            at,
+          ),
+        ),
+      ]);
+      // A task that cannot be reassigned (it started meanwhile, or an admin planned it)
+      // is only flagged, so the alert is not repeated
+      if (reassign && (await repo.reassignTask(task, at))) {
+        result.startsMissed += 1;
+        result.tasksReassigned += 1;
+      } else if (await repo.markTaskStartMissed(task.taskId, at)) {
+        result.startsMissed += 1;
+      }
+    } catch (error) {
+      console.error(
+        `Could not handle the late start of task ${task.taskId}; the next run retries:`,
+        error,
+      );
+    }
+  }
+
+  return { ...result, reportsEscalated, tasksEscalated };
 }
 
 /**

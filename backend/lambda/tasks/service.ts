@@ -8,6 +8,14 @@ import {
   IMAGE_EXTENSIONS,
 } from '../shared/s3';
 import { notifyUsers, notifyZone } from '../shared/notifications';
+import {
+  byPriorityThenAge,
+  highestPriority,
+  isPriority,
+  PRIORITIES,
+  priorityOf,
+  startByFor,
+} from '../shared/priority';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
@@ -152,6 +160,13 @@ export async function createTask(caller: Caller, body: Record<string, any>) {
   const dueAt = rules.normalizeTaskDueAt(scheduledAt, body.dueAt);
   if (!dueAt) throw badRequest('scheduledAt and dueAt must be valid dates');
   await validateCrew(crewLeadId, crewIds ?? []);
+  if (body.priority !== undefined && !isPriority(body.priority)) {
+    throw badRequest(`priority must be one of: ${PRIORITIES.join(', ')}`);
+  }
+  // BR-004: the admin's choice, else the most urgent of the linked reports
+  const priority = isPriority(body.priority)
+    ? body.priority
+    : highestPriority((await repo.getReports(reportIds)).map((report) => report?.priority));
 
   const now = new Date().toISOString();
   const task = {
@@ -163,6 +178,9 @@ export async function createTask(caller: Caller, body: Record<string, any>) {
     crewLeadId,
     scheduledAt,
     dueAt,
+    priority,
+    // BR-007: the crew must start within the SLA hours of the scheduled time
+    startBy: startByFor(scheduledAt, priority),
     status: 'assigned',
     notes: notes ?? '',
     evidencePhotoKeys: [],
@@ -211,7 +229,8 @@ export async function listTasks(
   }
 
   if (caller.actor === 'crew') {
-    const tasks = await repo.listTasksForMember(caller.userId);
+    // S9: most urgent first, then oldest
+    const tasks = (await repo.listTasksForMember(caller.userId)).sort(byPriorityThenAge);
     return { tasks, total: tasks.length };
   }
 
@@ -254,8 +273,18 @@ export async function updateTask(
     await validateCrew(body.crewLeadId ?? before.crewLeadId, nextCrewIds);
   }
 
+  if (body.priority !== undefined && !isPriority(body.priority)) {
+    throw badRequest(`priority must be one of: ${PRIORITIES.join(', ')}`);
+  }
   const updates = rules.pickUpdates(body);
   if (Object.keys(updates).length === 0) throw badRequest('No updatable fields provided');
+  // BR-007: a new priority or a new time moves the start limit and re-arms the SLA check
+  if ('priority' in updates || 'scheduledAt' in updates) {
+    const from = String(updates.scheduledAt ?? before.scheduledAt ?? before.createdAt);
+    if (!Number.isNaN(new Date(from).getTime())) {
+      updates.startBy = startByFor(from, priorityOf(updates.priority ?? before.priority));
+    }
+  }
 
   const after = await repo.updateTask(before, updates, new Date().toISOString());
 

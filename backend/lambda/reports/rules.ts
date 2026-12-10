@@ -3,6 +3,7 @@
 
 import { haversineKm } from '../shared/geo';
 import { isZoneId } from '../shared/zones';
+import { priorityOf, startByFor } from '../shared/priority';
 
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
@@ -167,6 +168,15 @@ export function chooseNearestCrew(
   return { kind: 'assign', crew: nearest, distanceKm: nearestKm };
 }
 
+/** Candidates minus the crews on the report's skip list (set by BR-007 reassignment). */
+export function withoutSkippedCrew<T extends { userId: string }>(
+  candidates: T[],
+  skippedCrewIds: unknown,
+): T[] {
+  const skipped = new Set(Array.isArray(skippedCrewIds) ? skippedCrewIds : []);
+  return candidates.filter((candidate) => !skipped.has(candidate.userId));
+}
+
 export function maximumAssignDistanceKm(setting: string | undefined): number {
   const parsed = Number(setting);
   return setting && Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_ASSIGN_DISTANCE_KM;
@@ -174,12 +184,13 @@ export function maximumAssignDistanceKm(setting: string | undefined): number {
 
 /** The task automatic assignment creates for one report and its nearest crew member. */
 export function autoTaskFor(
-  report: { reportId: string; type?: unknown; description?: unknown },
+  report: { reportId: string; type?: unknown; description?: unknown; priority?: unknown },
   crewLeadId: string,
   taskId: string,
   now: Date,
 ) {
   const at = now.toISOString();
+  const priority = priorityOf(report.priority);
   return {
     taskId,
     title: `Clean ${report.type === 'overflow' ? 'overflowing bin' : 'illegal dumping'}`,
@@ -189,6 +200,9 @@ export function autoTaskFor(
     crewLeadId,
     scheduledAt: at,
     dueAt: new Date(now.getTime() + AUTO_TASK_DURATION_MS).toISOString(),
+    // BR-004 and BR-007: the report's priority, and when the crew must have started
+    priority,
+    startBy: startByFor(now, priority),
     status: 'assigned',
     evidencePhotoKeys: [] as string[],
     createdBy: 'automatic-assignment',

@@ -217,6 +217,22 @@ describe('automatic assignment', () => {
     );
   });
 
+  it('carries the report priority and its SLA start limit to the task (BR-007)', () => {
+    const now = new Date('2026-12-01T08:00:00.000Z');
+    const urgent = rules.autoTaskFor({ reportId: 'r3', priority: 'urgent' }, 'c', 't', now);
+    assert.equal(urgent.priority, 'urgent');
+    assert.equal(urgent.startBy, new Date(now.getTime() + 2 * 3600_000).toISOString());
+    const older = rules.autoTaskFor({ reportId: 'r4' }, 'c', 't', now);
+    assert.equal(older.priority, 'medium', 'reports from before priorities');
+    assert.equal(older.startBy, new Date(now.getTime() + 24 * 3600_000).toISOString());
+  });
+
+  it('skips the crews on the report skip list', () => {
+    const crew = [{ userId: 'a' }, { userId: 'b' }];
+    assert.deepEqual(rules.withoutSkippedCrew(crew, ['a']), [{ userId: 'b' }]);
+    assert.deepEqual(rules.withoutSkippedCrew(crew, undefined), crew);
+  });
+
   it('explains to admins why a report needs manual assignment', () => {
     assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
     assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');

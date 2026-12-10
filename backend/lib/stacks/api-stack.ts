@@ -103,6 +103,7 @@ export class ApiStack extends cdk.Stack {
     route('POST', '/reports/{reportId}/comments', reports);
     route('GET', '/reports/{reportId}/status', reports, 'public');
     route('PATCH', '/reports/{reportId}/status', reports);
+    route('PATCH', '/reports/{reportId}/priority', reports);
 
     // ── /tasks ────────────────────────────────────────────────────────────────
     route('POST', '/tasks', tasks);

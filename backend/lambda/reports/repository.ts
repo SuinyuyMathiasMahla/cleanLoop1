@@ -2,6 +2,7 @@
 // from docs/api/access-patterns.md; there is no Scan here.
 import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
 import { notificationExpiresAt } from '../shared/retention';
+import { type Priority, startByFor } from '../shared/priority';
 import { createTask } from '../tasks/repository';
 import { FEED_PARTITION } from './rules';
 import type { ProfileUpdate } from './rules';
@@ -167,6 +168,61 @@ export async function setReportStatus(
   } catch (error) {
     if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
     throw error;
+  }
+}
+
+/** Sets an admin's priority; returns the report as it was, or undefined if missing. */
+export async function setReportPriority(
+  reportId: string,
+  priority: Priority,
+  now: string,
+): Promise<Item | undefined> {
+  try {
+    const result = await dbUpdate({
+      TableName: REPORTS_TABLE,
+      Key: { reportId },
+      UpdateExpression: 'SET priority = :p, prioritySource = :src, updatedAt = :now',
+      ExpressionAttributeValues: { ':p': priority, ':src': 'admin', ':now': now },
+      ConditionExpression: 'attribute_exists(reportId)',
+      ReturnValues: 'ALL_OLD',
+    });
+    return result.Attributes;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Moves a not-yet-started task covering only this report to the new priority, with its
+ * SLA start limit counted again from the task's creation. Other tasks are left alone.
+ */
+export async function setSoleTaskPriority(
+  taskId: string,
+  reportId: string,
+  priority: Priority,
+  now: string,
+): Promise<void> {
+  const task = await getTask(taskId);
+  if (!task || task.status !== 'assigned') return;
+  if (!Array.isArray(task.reportIds) || task.reportIds.length !== 1) return;
+  if (task.reportIds[0] !== reportId || typeof task.createdAt !== 'string') return;
+  try {
+    await dbUpdate({
+      TableName: TASKS_TABLE,
+      Key: { taskId },
+      UpdateExpression: 'SET priority = :p, startBy = :by, updatedAt = :now',
+      ConditionExpression: '#s = :assigned',
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: {
+        ':p': priority,
+        ':by': startByFor(task.createdAt, priority),
+        ':now': now,
+        ':assigned': 'assigned',
+      },
+    });
+  } catch (error) {
+    if ((error as { name?: string }).name !== 'ConditionalCheckFailedException') throw error;
   }
 }
 

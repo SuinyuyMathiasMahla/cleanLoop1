@@ -4,6 +4,11 @@
 /** Used when the setting is missing or not a positive number. */
 export const DEFAULT_REPORT_ASSIGNMENT_MINUTES = 60;
 
+import { priorityOf, SLA_START_HOURS } from '../shared/priority';
+
+/** Tasks the crew has not started yet. `scheduled` is legacy. */
+export const NOT_STARTED_TASK_STATUSES = ['assigned', 'scheduled'] as const;
+
 /** Tasks still waiting on the crew. `scheduled` is legacy. */
 export const ACTIVE_TASK_STATUSES = ['assigned', 'scheduled', 'in_progress'] as const;
 
@@ -54,8 +59,62 @@ export function isTaskOverdue(task: Item, now: Date): boolean {
  * The same ID for the same alert to the same person, so a retry after a failure or a
  * second watchdog run never stores the alert twice.
  */
-export function escalationId(kind: 'report' | 'task', itemId: string, userId: string): string {
+export function escalationId(
+  kind: 'report' | 'task' | 'start',
+  itemId: string,
+  userId: string,
+): string {
+  if (kind === 'start') return `sla-start-${itemId}-${userId}`;
   return kind === 'report' ? `sla-report-${itemId}-${userId}` : `overdue-${itemId}-${userId}`;
+}
+
+/** Not started, past its SLA start limit (BR-007), and not handled yet. */
+export function isTaskStartMissed(task: Item, now: Date): boolean {
+  return (
+    (NOT_STARTED_TASK_STATUSES as readonly unknown[]).includes(task.status) &&
+    !task.startMissedAt &&
+    typeof task.startBy === 'string' &&
+    task.startBy <= now.toISOString()
+  );
+}
+
+/**
+ * Whether the watchdog may give the work to another crew (BR-007): only tasks automatic
+ * assignment made for one report. A task an admin planned is the admin's to change.
+ */
+export function canReassign(task: Item): boolean {
+  return (
+    task.createdBy === 'automatic-assignment' &&
+    Array.isArray(task.reportIds) &&
+    task.reportIds.length === 1 &&
+    typeof task.crewLeadId === 'string'
+  );
+}
+
+export function startMissedEscalation(task: Item, reassigned: boolean) {
+  const priority = priorityOf(task.priority);
+  const hours = SLA_START_HOURS[priority];
+  const limit = `${hours} hour${hours === 1 ? '' : 's'}`;
+  return {
+    admin: {
+      type: 'task_overdue',
+      title: 'Task not started in time',
+      body:
+        `Task "${task.title}" (${priority}) was not started within ${limit}. ` +
+        (reassigned ? 'Its report is back in the queue for another crew.' : 'Reassign it by hand.'),
+    },
+    crew: reassigned
+      ? {
+          type: 'task_updated',
+          title: 'Task given to another crew',
+          body: `"${task.title}" was not started within ${limit}, so it went to another crew.`,
+        }
+      : {
+          type: 'task_overdue',
+          title: 'Task not started in time',
+          body: `"${task.title}" should have started within ${limit}. Please start it now.`,
+        },
+  };
 }
 
 function waited(minutes: number): string {

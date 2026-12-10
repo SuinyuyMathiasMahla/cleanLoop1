@@ -79,6 +79,14 @@ const routes: Record<string, Route> = {
         bodyOf(request, schemas.setStatusBody).status,
       ),
     ),
+  'PATCH /reports/{reportId}/priority': async (caller, request, reportId) =>
+    ok(
+      await service.setReportPriority(
+        caller,
+        reportId,
+        bodyOf(request, schemas.setPriorityBody).priority,
+      ),
+    ),
 };
 
 export async function handler(event: ApiEvent): Promise<APIGatewayProxyResult> {

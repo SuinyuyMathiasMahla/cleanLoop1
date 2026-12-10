@@ -1,9 +1,9 @@
 // DynamoDB access for the SLA watchdog. Overdue items come from index queries (StatusIndex
-// on reports, DueIndex on tasks); there is no Scan here.
-import { dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+// on reports, DueIndex and StartIndex on tasks); there is no Scan here.
+import { dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { notificationExpiresAt } from '../shared/retention';
 import { listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
-import { ACTIVE_TASK_STATUSES } from './rules';
+import { ACTIVE_TASK_STATUSES, NOT_STARTED_TASK_STATUSES } from './rules';
 
 const REPORTS_TABLE = process.env.REPORTS_TABLE!;
 const TASKS_TABLE = process.env.TASKS_TABLE!;
@@ -54,6 +54,94 @@ export async function listActiveTasksDueBefore(now: string): Promise<Item[]> {
     ),
   );
   return pages.flat();
+}
+
+/** Tasks not started whose start limit has passed, one StartIndex query per status. */
+export async function listTasksNotStartedBy(now: string): Promise<Item[]> {
+  const pages = await Promise.all(
+    NOT_STARTED_TASK_STATUSES.map((status) =>
+      queryAll({
+        TableName: TASKS_TABLE,
+        IndexName: 'StartIndex',
+        KeyConditionExpression: '#s = :s AND startBy <= :now',
+        FilterExpression: 'attribute_not_exists(startMissedAt)',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':s': status, ':now': now },
+      }),
+    ),
+  );
+  return pages.flat();
+}
+
+/** Flags a missed start once; false when another run already did. */
+export async function markTaskStartMissed(taskId: string, now: string): Promise<boolean> {
+  try {
+    await dbUpdate({
+      TableName: TASKS_TABLE,
+      Key: { taskId },
+      UpdateExpression: 'SET startMissedAt = :now',
+      ConditionExpression: 'attribute_exists(taskId) AND attribute_not_exists(startMissedAt)',
+      ExpressionAttributeValues: { ':now': now },
+    });
+    return true;
+  } catch (error) {
+    if (isConditionFailure(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * BR-007 reassignment, in one transaction: the task is cancelled and flagged, and its
+ * report goes back to pending with the crew lead on its skip list, so automatic
+ * assignment picks someone else. False when the task started or was handled meanwhile.
+ */
+export async function reassignTask(task: Item, now: string): Promise<boolean> {
+  try {
+    await dbTransactWrite({
+      TransactItems: [
+        {
+          Update: {
+            TableName: TASKS_TABLE,
+            Key: { taskId: task.taskId },
+            UpdateExpression:
+              'SET #s = :cancelled, startMissedAt = :now, cancelReason = :reason, updatedAt = :now',
+            ConditionExpression: '#s = :assigned AND attribute_not_exists(startMissedAt)',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':cancelled': 'cancelled',
+              ':assigned': 'assigned',
+              ':reason': 'sla_start_missed',
+              ':now': now,
+            },
+          },
+        },
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: task.reportIds[0] },
+            UpdateExpression:
+              'SET #s = :pending, updatedAt = :now, ' +
+              'skippedCrewIds = list_append(if_not_exists(skippedCrewIds, :none), :crew) ' +
+              'REMOVE assignedTaskId, assignedAt, startedAt, assignedCrewId, assignedCrewName, assignedDistanceKm',
+            ConditionExpression: '#s = :assigned AND assignedTaskId = :taskId',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':pending': 'pending',
+              ':assigned': 'assigned',
+              ':taskId': task.taskId,
+              ':none': [],
+              ':crew': [task.crewLeadId],
+              ':now': now,
+            },
+          },
+        },
+      ],
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'TransactionCanceledException') return false;
+    throw error;
+  }
 }
 
 export async function listAdminIds(): Promise<string[]> {

@@ -31,6 +31,7 @@ export const UPDATABLE_FIELDS = [
   'scheduledAt',
   'dueAt',
   'notes',
+  'priority',
 ] as const;
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {

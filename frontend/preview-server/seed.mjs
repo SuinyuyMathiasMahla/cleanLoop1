@@ -80,6 +80,9 @@ export function createSeed({ empty = false } = {}) {
     assignedTaskId: null,
     // Fixed codes, so the guest tracker can be tried with the same code every time
     trackingCode: `PV${String(n).padStart(4, '0').replace(/0/g, 'A').replace(/1/g, 'B')}`,
+    // The category default (backend/lambda/shared/priority.ts)
+    priority: fields.type === 'dumping' ? 'high' : 'medium',
+    prioritySource: 'category_default',
     // Sample wards are named like the zones in backend/config/zones.json
     ...(fields.ward ? { zoneId: fields.ward.toLowerCase().replace(/\s+/g, '-') } : {}),
     ...fields,
@@ -201,6 +204,9 @@ export function createSeed({ empty = false } = {}) {
       crewIds: [],
       scheduledAt: hoursAgo(19),
       dueAt: hoursAhead(29),
+      // Medium: must start within 24 hours of creation (BR-007)
+      priority: 'medium',
+      startBy: hoursAhead(5),
       status: 'assigned',
       notes: '',
       evidencePhotoKeys: [],
@@ -217,6 +223,8 @@ export function createSeed({ empty = false } = {}) {
       crewIds: ['u-crew-3'],
       scheduledAt: hoursAgo(5),
       dueAt: hoursAhead(43),
+      priority: 'high',
+      startBy: hoursAhead(3),
       status: 'in_progress',
       notes: 'Bring gloves for the drain.',
       evidencePhotoKeys: [],
@@ -233,6 +241,8 @@ export function createSeed({ empty = false } = {}) {
       crewIds: [],
       scheduledAt: hoursAgo(70),
       dueAt: hoursAgo(22),
+      priority: 'medium',
+      startBy: hoursAgo(46),
       status: 'completed',
       notes: '',
       evidencePhotoKeys: ['__seed/photo-4.svg'],

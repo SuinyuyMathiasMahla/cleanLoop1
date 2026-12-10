@@ -68,6 +68,14 @@ export async function createTask(task: Item, extraItems: TransactItem[] = []): P
  * Applies an admin edit and brings the assignment items in line with the new crew, in one
  * transaction. A new due date clears the reminder flag so the crew is reminded again.
  */
+function removals(updates: Record<string, unknown>): string {
+  const keys = [
+    ...('dueAt' in updates ? ['reminderSentAt'] : []),
+    ...('startBy' in updates ? ['startMissedAt'] : []),
+  ];
+  return keys.length > 0 ? ` REMOVE ${keys.join(', ')}` : '';
+}
+
 export async function updateTask(
   before: Item,
   updates: Record<string, unknown>,
@@ -93,7 +101,8 @@ export async function updateTask(
         Update: {
           TableName: TASKS_TABLE,
           Key: { taskId: before.taskId },
-          UpdateExpression: `SET ${sets.join(', ')}${'dueAt' in updates ? ' REMOVE reminderSentAt' : ''}`,
+          // A moved due time earns a new reminder; a moved start limit a new SLA check
+          UpdateExpression: `SET ${sets.join(', ')}${removals(updates)}`,
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
           ConditionExpression: 'attribute_exists(taskId)',

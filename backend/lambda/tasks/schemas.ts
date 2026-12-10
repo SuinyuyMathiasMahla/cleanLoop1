@@ -15,6 +15,7 @@ const taskFields = {
   scheduledAt: isoDate.optional(),
   dueAt: isoDate.nullable().optional(),
   notes: text().optional(),
+  priority: text(20).optional(),
 };
 
 export const createTaskBody = body(taskFields);

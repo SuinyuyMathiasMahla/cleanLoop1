@@ -411,6 +411,39 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /reports/{reportId}/priority:
+    parameters:
+      - $ref: '#/components/parameters/ReportId'
+    patch:
+      tags: [Reports]
+      operationId: setReportPriority
+      x-status: implemented
+      summary: Set a report's priority (admin)
+      description: |
+        A task made for this report alone that has not started follows the new priority,
+        with its start limit counted again from the task's creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [priority]
+              properties:
+                priority: { $ref: '#/components/schemas/Priority' }
+      responses:
+        '200':
+          description: Priority set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reportId: { type: string }
+                  priority: { $ref: '#/components/schemas/Priority' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /reports/{reportId}/status:
     parameters:
       - $ref: '#/components/parameters/ReportId'
@@ -628,6 +661,11 @@ paths:
                 scheduledAt: { type: string, format: date-time }
                 dueAt: { type: string, format: date-time }
                 notes: { type: string }
+                priority:
+                  $ref: '#/components/schemas/Priority'
+                  description: |
+                    Default on create: the most urgent linked report. A new priority or
+                    scheduledAt moves startBy and re-arms the start-limit check.
       responses:
         '201':
           description: Task created
@@ -730,6 +768,11 @@ paths:
                 scheduledAt: { type: string, format: date-time }
                 dueAt: { type: string, format: date-time }
                 notes: { type: string }
+                priority:
+                  $ref: '#/components/schemas/Priority'
+                  description: |
+                    Default on create: the most urgent linked report. A new priority or
+                    scheduledAt moves startBy and re-arms the start-limit check.
       responses:
         '200':
           description: Fields updated
@@ -1263,6 +1306,12 @@ components:
         `overflow_bin` and `illegal_dumping` are accepted on input and stored as
         `overflow` and `dumping`.
 
+    Priority:
+      enum: [urgent, high, medium, low]
+      description: |
+        BR-004. A new report starts at its category default (illegal dumping High,
+        overflowing bin Medium) until an admin or image analysis changes it.
+
     ReportStatus:
       enum: [pending, assigned, in_progress, resolved]
       description: |
@@ -1328,6 +1377,8 @@ components:
         zoneId:
           type: string
           description: The collection zone of the coordinates (GET /zones); missing outside every zone
+        priority: { $ref: '#/components/schemas/Priority' }
+        prioritySource: { enum: [category_default, admin] }
         address: { type: string }
         lat: { type: [number, 'null'] }
         lng: { type: [number, 'null'] }
@@ -1404,6 +1455,17 @@ components:
         crewIds: { type: array, items: { type: string } }
         scheduledAt: { type: string, format: date-time }
         dueAt: { type: string, format: date-time }
+        priority: { $ref: '#/components/schemas/Priority' }
+        startBy:
+          type: string
+          format: date-time
+          description: |
+            SLA start limit (BR-007): scheduledAt plus 2, 8, 24 or 72 hours by priority. An
+            automatic task not started by then is cancelled with cancelReason
+            sla_start_missed and its report goes to another crew; other tasks get
+            startMissedAt and an admin alert.
+        startMissedAt: { type: string, format: date-time }
+        cancelReason: { type: string }
         status: { $ref: '#/components/schemas/TaskStatus' }
         notes: { type: string }
         evidencePhotoKeys: { type: array, items: { type: string } }

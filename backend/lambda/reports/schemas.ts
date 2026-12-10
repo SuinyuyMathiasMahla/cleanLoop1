@@ -30,9 +30,11 @@ export const uploadQuery = query({
 
 export const commentBody = body({ text: text(5000).optional() });
 export const setStatusBody = body({ status: text(40).optional() });
+export const setPriorityBody = body({ priority: text(20).optional() });
 export const profileBody = body({
   name: text(200).optional(),
   phone: text(40).optional(),
   language: text(5).optional(),
+  zoneId: text(60).optional(),
   // alerts passes through and is checked key by key in rules.parseProfileUpdate
 });

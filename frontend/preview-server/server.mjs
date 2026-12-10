@@ -19,6 +19,17 @@ const SLA = JSON.parse(
   readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
 );
 const SLA_SWEEP_MS = 60 * 1000;
+// Same rules as backend/lambda/shared/priority.ts (BR-004, BR-007)
+const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const SLA_START_HOURS = { urgent: 2, high: 8, medium: 24, low: 72 };
+const CATEGORY_PRIORITY = { dumping: 'high', overflow: 'medium' };
+const priorityOf = (p) => (PRIORITIES.includes(p) ? p : 'medium');
+const highestPriority = (list) => PRIORITIES.find((p) => list.includes(p)) ?? 'medium';
+const startByFor = (from, priority) =>
+  new Date(new Date(from).getTime() + SLA_START_HOURS[priority] * 3600_000).toISOString();
+const byPriorityThenAge = (a, b) =>
+  PRIORITIES.indexOf(priorityOf(a.priority)) - PRIORITIES.indexOf(priorityOf(b.priority)) ||
+  String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''));
 // The same collection zones the backend deploys with (backend/config/zones.json)
 const ZONES = JSON.parse(
   readFileSync(new URL('../../backend/config/zones.json', import.meta.url), 'utf8'),
@@ -318,8 +329,14 @@ function haversineKm(aLat, aLng, bLat, bLng) {
 }
 
 function autoAssign(report) {
+  // Crews that let this report's task pass its start limit are skipped (BR-007)
+  const skipped = report.skippedCrewIds ?? [];
   const crew = db.users.filter(
-    (u) => u.role === 'CREW' && u.status === 'active' && u.locationLat != null,
+    (u) =>
+      u.role === 'CREW' &&
+      u.status === 'active' &&
+      u.locationLat != null &&
+      !skipped.includes(u.userId),
   );
   const ranked = crew
     .map((c) => ({ c, km: haversineKm(report.lat, report.lng, c.locationLat, c.locationLng) }))
@@ -344,6 +361,8 @@ function autoAssign(report) {
     crewIds: [],
     scheduledAt: now(),
     dueAt: new Date(Date.now() + 48 * 3600_000).toISOString(),
+    priority: priorityOf(report.priority),
+    startBy: startByFor(now(), priorityOf(report.priority)),
     status: 'assigned',
     notes: '',
     evidencePhotoKeys: [],
@@ -462,6 +481,8 @@ async function saveReport({ caller, body }) {
     status: 'pending',
     trackingCode: newCode(),
     ...(zoneAt(lat, lng) ? { zoneId: zoneAt(lat, lng) } : {}),
+    priority: CATEGORY_PRIORITY[type] ?? 'medium',
+    prioritySource: 'category_default',
     // The real API names the ward from the coordinates with Google; here only a sent ward
     ...(cleanWard(body.ward) ? { ward: cleanWard(body.ward) } : {}),
     address: body.address ?? `${lat},${lng}`,
@@ -590,6 +611,20 @@ route('GET', '/reports/{reportId}/status', ({ params }) => {
     updatedAt: r.updatedAt,
   };
 });
+route('PATCH', '/reports/{reportId}/priority', ({ caller, params, body }) => {
+  if (!isAdmin(caller)) fail(403, 'Admin only');
+  if (!PRIORITIES.includes(body.priority))
+    fail(400, `priority must be one of: ${PRIORITIES.join(', ')}`);
+  const r = findReport(params.reportId);
+  Object.assign(r, { priority: body.priority, prioritySource: 'admin', updatedAt: now() });
+  // A not-started task for this report alone follows it
+  const t = db.tasks.find((x) => x.taskId === r.assignedTaskId);
+  if (t && t.status === 'assigned' && t.reportIds.length === 1) {
+    t.priority = body.priority;
+    t.startBy = startByFor(t.createdAt, body.priority);
+  }
+  return { reportId: r.reportId, priority: r.priority };
+});
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const allowed = ['pending', 'assigned', 'in_progress', 'resolved'];
@@ -635,6 +670,13 @@ route('POST', '/tasks', ({ caller, body }) => {
   if (!body.title || !body.scheduledAt) fail(400, 'title and scheduledAt are required');
   const scheduled = new Date(body.scheduledAt).getTime();
   const earliestDue = scheduled + 48 * 3600_000;
+  if (body.priority !== undefined && !PRIORITIES.includes(body.priority))
+    fail(400, `priority must be one of: ${PRIORITIES.join(', ')}`);
+  const priority =
+    body.priority ??
+    highestPriority(
+      db.reports.filter((r) => (body.reportIds ?? []).includes(r.reportId)).map((r) => r.priority),
+    );
   const task = {
     taskId: `t-${randomUUID().slice(0, 8)}`,
     title: body.title,
@@ -644,6 +686,8 @@ route('POST', '/tasks', ({ caller, body }) => {
     crewIds: body.crewIds ?? body.crewMemberIds ?? [],
     scheduledAt: body.scheduledAt,
     dueAt: new Date(Math.max(new Date(body.dueAt ?? 0).getTime(), earliestDue)).toISOString(),
+    priority,
+    startBy: startByFor(body.scheduledAt, priority),
     status: 'assigned',
     notes: body.notes ?? '',
     evidencePhotoKeys: [],
@@ -678,7 +722,8 @@ route('GET', '/tasks', ({ caller, query }) => {
     return { tasks: slice, total: slice.length, nextKey };
   }
   if (isCrew(caller)) {
-    const tasks = db.tasks.filter((t) => onTask(t, caller.userId));
+    // Most urgent first, then oldest (S9)
+    const tasks = db.tasks.filter((t) => onTask(t, caller.userId)).sort(byPriorityThenAge);
     return { tasks, total: tasks.length };
   }
   fail(403, 'Only admin or crew can list tasks');
@@ -710,10 +755,17 @@ route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
     'scheduledAt',
     'dueAt',
     'notes',
+    'priority',
   ];
+  if (body.priority !== undefined && !PRIORITIES.includes(body.priority))
+    fail(400, `priority must be one of: ${PRIORITIES.join(', ')}`);
   const updated = allowed.filter((k) => k in body);
   if (!updated.length) fail(400, 'No updatable fields provided');
   updated.forEach((k) => (t[k] = body[k]));
+  if ('priority' in body || 'scheduledAt' in body) {
+    t.startBy = startByFor(t.scheduledAt ?? t.createdAt, priorityOf(t.priority));
+    delete t.startMissedAt;
+  }
   t.updatedAt = now();
   return { taskId: t.taskId, updated };
 });
@@ -967,7 +1019,10 @@ function waited(minutes) {
   return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
-/** Escalates reports pending past their SLA and tasks past their due time, once each. */
+/**
+ * Escalates reports pending past their SLA, tasks past their due time, and tasks not
+ * started by their start limit (BR-007), once each. Like the Lambda watchdog.
+ */
 export function runSlaWatchdog(at = new Date()) {
   const minutes = SLA.reportAssignmentMinutes;
   const cutoff = new Date(at.getTime() - minutes * 60 * 1000).toISOString();
@@ -1012,7 +1067,68 @@ export function runSlaWatchdog(at = new Date()) {
     t.overdueAlertSentAt = nowIso;
     tasksEscalated += 1;
   }
-  return { reportsEscalated, tasksEscalated };
+
+  let startsMissed = 0;
+  let tasksReassigned = 0;
+  const lateStarts = db.tasks.filter(
+    (t) =>
+      ['assigned', 'scheduled'].includes(t.status) &&
+      !t.startMissedAt &&
+      typeof t.startBy === 'string' &&
+      t.startBy <= nowIso,
+  );
+  for (const t of lateStarts) {
+    const priority = priorityOf(t.priority);
+    const hours = SLA_START_HOURS[priority];
+    const limit = `${hours} hour${hours === 1 ? '' : 's'}`;
+    const report = db.reports.find((r) => r.reportId === t.reportIds[0]);
+    const reassign =
+      t.createdBy === 'automatic-assignment' &&
+      t.reportIds.length === 1 &&
+      t.status === 'assigned' &&
+      report?.status === 'assigned' &&
+      report.assignedTaskId === t.taskId;
+    for (const userId of admins)
+      notifyOnce(
+        `sla-start-${t.taskId}-${userId}`,
+        userId,
+        'task_overdue',
+        'Task not started in time',
+        `Task "${t.title}" (${priority}) was not started within ${limit}. ` +
+          (reassign ? 'Its report is back in the queue for another crew.' : 'Reassign it by hand.'),
+        { taskId: t.taskId },
+      );
+    for (const userId of [...new Set([t.crewLeadId, ...(t.crewIds ?? [])].filter(Boolean))])
+      notifyOnce(
+        `sla-start-${t.taskId}-${userId}`,
+        userId,
+        reassign ? 'task_updated' : 'task_overdue',
+        reassign ? 'Task given to another crew' : 'Task not started in time',
+        reassign
+          ? `"${t.title}" was not started within ${limit}, so it went to another crew.`
+          : `"${t.title}" should have started within ${limit}. Please start it now.`,
+        { taskId: t.taskId },
+      );
+    t.startMissedAt = nowIso;
+    startsMissed += 1;
+    if (reassign) {
+      Object.assign(t, {
+        status: 'cancelled',
+        cancelReason: 'sla_start_missed',
+        updatedAt: nowIso,
+      });
+      report.status = 'pending';
+      report.updatedAt = nowIso;
+      report.skippedCrewIds = [...(report.skippedCrewIds ?? []), t.crewLeadId];
+      report.assignedTaskId = null;
+      delete report.assignedAt;
+      delete report.startedAt;
+      tasksReassigned += 1;
+      // The Lambda picks it up on the next minute; the stand-in assigns it straight away
+      autoAssign(report);
+    }
+  }
+  return { reportsEscalated, tasksEscalated, startsMissed, tasksReassigned };
 }
 
 // ── Server ────────────────────────────────────────────────────────────────────
@@ -1041,8 +1157,11 @@ export function startPreviewServer() {
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
       // Runs the watchdog now instead of waiting for the next minute
+      // ?at= runs it as at that time, to check limits without waiting hours
       if (url.pathname === '/__sla-sweep' && req.method === 'POST') {
-        return send(res, 200, runSlaWatchdog());
+        const at = new Date(url.searchParams.get('at') ?? Date.now());
+        if (Number.isNaN(at.getTime())) return send(res, 400, { message: 'at is not a date' });
+        return send(res, 200, runSlaWatchdog(at));
       }
 
       const body = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)

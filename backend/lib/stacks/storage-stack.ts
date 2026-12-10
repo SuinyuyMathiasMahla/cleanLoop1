@@ -144,6 +144,15 @@ export class StorageStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
+    // Tasks not started yet by their SLA start limit (BR-007), for the watchdog. Sparse:
+    // tasks without a startBy stay out of it.
+    this.tasksTable.addGlobalSecondaryIndex({
+      indexName: 'StartIndex',
+      partitionKey: { name: 'status', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'startBy', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
     // ── TaskAssignmentsTable ──────────────────────────────────────────────────
     // One item per crew member on a task, written with the task in a transaction, so a
     // crew member's tasks are a query instead of a contains() scan (T4, T5).
