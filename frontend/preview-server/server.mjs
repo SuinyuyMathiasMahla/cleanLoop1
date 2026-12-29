@@ -482,17 +482,40 @@ function listByStatus(query, caller) {
 }
 route('GET', '/reports', ({ caller, query }) => {
   if (!caller) fail(403, 'Forbidden');
-  if (isAdmin(caller) || isCrew(caller)) {
-    const ward = query.get('ward');
-    if (ward) {
-      const items = db.reports.filter((r) => r.ward === ward).sort(newestFirst);
-      const { slice, nextKey } = page(items, query);
-      return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
-    }
-    return listByStatus(query, caller);
-  }
-  return mine(caller, query);
+  if (!isAdmin(caller) && !isCrew(caller)) return mine(caller, query);
+  const items = db.reports.filter((r) => fitsFilters(r, query)).sort(newestFirst);
+  const { slice, nextKey } = page(items, query);
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 });
+
+// Same rules as matchesFilter in backend/lambda/reports/rules.ts, plus status and dates.
+const searchable = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+function fitsFilters(r, query) {
+  const instant = (name) => {
+    const value = query.get(name);
+    if (!value) return undefined;
+    if (!/^\d{4}-\d\d-\d\dT/.test(value) || Number.isNaN(Date.parse(value))) {
+      fail(400, `Invalid query field "${name}": Invalid datetime`);
+    }
+    return new Date(value).toISOString();
+  };
+  const from = instant('dateFrom');
+  const to = instant('dateTo');
+  const type = query.get('type') === 'illegal_dumping' ? 'dumping' : query.get('type');
+  const wanted = searchable(query.get('search')).trim().replace(/^#/, '');
+  return (
+    (!query.get('status') || r.status === query.get('status')) &&
+    (!query.get('ward') || r.ward === query.get('ward')) &&
+    (!type || r.type === (type === 'overflow_bin' ? 'overflow' : type)) &&
+    (!from || r.createdAt >= from) &&
+    (!to || r.createdAt <= to) &&
+    [r.address, r.ward, r.trackingCode, r.reportId].some((v) => searchable(v).includes(wanted))
+  );
+}
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
 route('GET', '/reports/public/authenticated', ({ caller, query }) => listByStatus(query, caller));
 function mine(caller, query) {

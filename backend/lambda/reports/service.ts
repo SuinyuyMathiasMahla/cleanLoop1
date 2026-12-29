@@ -339,14 +339,35 @@ async function pageOf(page: repo.Page, caller: Caller | null) {
 interface ListQuery {
   status?: string;
   ward?: string;
+  type?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
   limit?: string;
   lastKey?: string;
 }
 
-/** GET /reports: staff see all reports; citizens their own; guests the public feed. */
+/** Dates are stored as `toISOString` writes them, and compared as text. */
+const instantOf = (value: string | undefined) =>
+  value ? new Date(value).toISOString() : undefined;
+
+/** GET /reports: staff see and search all reports; citizens their own; guests the public feed. */
 export async function listReports(caller: Caller | null, query: ListQuery) {
   if (caller?.isStaff) {
-    const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
+    const page = {
+      limit: clampPageLimit(query.limit, 50),
+      startKey: startKeyFrom(query.lastKey),
+      from: instantOf(query.dateFrom),
+      to: instantOf(query.dateTo),
+    };
+    if (query.type || query.search || (query.status && query.ward)) {
+      const found = await repo.findReports(
+        query,
+        (report) => rules.matchesFilter(report, query),
+        page,
+      );
+      return pageOf(found, caller);
+    }
     if (query.status) return pageOf(await repo.listReportsByStatus(query.status, page), caller);
     if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller);
     return pageOf(await repo.listAllReports(page), caller);

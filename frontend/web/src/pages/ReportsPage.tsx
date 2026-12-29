@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useReportStore, Report, ReportStatus } from '../store/reportStore';
+import { useReportStore, Report, ReportStatus, ReportType } from '../store/reportStore';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select } from '../components/common/Input';
@@ -14,7 +14,7 @@ import { ago, fmtDateTime, typeLabel, useT } from '../i18n';
 import { downloadCsv } from '../utils/csv';
 
 const STATUSES: ReportStatus[] = ['pending', 'assigned', 'in_progress', 'resolved'];
-const TYPES = ['overflow', 'illegal_dumping', 'damaged_bin', 'missed_collection'];
+const TYPES: ReportType[] = ['overflow', 'dumping'];
 
 /** The crew a report went to (falls back to the id, then the legacy field). */
 const crewOf = (r: Report): string | null =>
@@ -23,12 +23,12 @@ const crewOf = (r: Report): string | null =>
 export function ReportsPage() {
   const tr = useT();
   const {
-    reports,
-    total,
-    isLoading,
-    error: loadError,
+    list: reports,
+    cursors,
+    listLoading: isLoading,
+    listError: loadError,
     filters,
-    fetchReports,
+    fetchList,
     updateStatus,
     deleteReport,
     setFilters,
@@ -45,13 +45,13 @@ export function ReportsPage() {
   const debounced = useDebounce(search, 400);
 
   useEffect(() => {
-    setFilters({ search: debounced || undefined, page: 1 });
+    setFilters({ search: debounced || undefined });
     // setFilters is stable; only the typed text matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced]);
 
   useEffect(() => {
-    void fetchReports();
+    void fetchList();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
@@ -63,9 +63,9 @@ export function ReportsPage() {
     }
   }, [selectedReport, setSelectedReport]);
 
-  // If the API doesn't return a total, fall back to the number of rows loaded.
-  const shownTotal = total || reports.length;
-  const pages = Math.max(1, Math.ceil(shownTotal / filters.limit));
+  // The API pages by position and gives no total, so count what has been paged through.
+  const hasNext = cursors.length > filters.page;
+  const counted = (filters.page - 1) * filters.limit + reports.length;
   const filtered = !!(
     filters.status ||
     filters.type ||
@@ -124,7 +124,6 @@ export function ReportsPage() {
       search: undefined,
       dateFrom: undefined,
       dateTo: undefined,
-      page: 1,
     });
   };
 
@@ -132,7 +131,7 @@ export function ReportsPage() {
     <Page>
       <PageHead
         title={tr.reports.title}
-        sub={tr.reports.sub(shownTotal)}
+        sub={hasNext ? tr.reports.subMore(counted) : tr.reports.sub(counted)}
         actions={
           <Button
             variant="tonal"
@@ -157,14 +156,14 @@ export function ReportsPage() {
             <Chip
               label={tr.common.all}
               on={!filters.status}
-              onClick={() => setFilters({ status: undefined, page: 1 })}
+              onClick={() => setFilters({ status: undefined })}
             />
             {STATUSES.map((s) => (
               <Chip
                 key={s}
                 label={tr.status[s]}
                 on={filters.status === s}
-                onClick={() => setFilters({ status: s, page: 1 })}
+                onClick={() => setFilters({ status: s })}
               />
             ))}
           </div>
@@ -181,7 +180,7 @@ export function ReportsPage() {
             <Select
               label={tr.reports.type}
               value={filters.type || ''}
-              onChange={(e) => setFilters({ type: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ type: e.target.value || undefined })}
               placeholder={tr.reports.allTypes}
               options={TYPES.map((t) => ({ value: t, label: typeLabel(tr, t) }))}
               className="col-span-2 lg:col-span-1"
@@ -190,13 +189,13 @@ export function ReportsPage() {
               label={tr.reports.from}
               type="date"
               value={filters.dateFrom || ''}
-              onChange={(e) => setFilters({ dateFrom: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ dateFrom: e.target.value || undefined })}
             />
             <Input
               label={tr.reports.to}
               type="date"
               value={filters.dateTo || ''}
-              onChange={(e) => setFilters({ dateTo: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ dateTo: e.target.value || undefined })}
             />
             {filtered && (
               <Button
@@ -219,7 +218,7 @@ export function ReportsPage() {
         {isLoading ? (
           <TableSkeleton rows={8} cols={5} />
         ) : loadError && reports.length === 0 ? (
-          <LoadError onRetry={() => void fetchReports()} />
+          <LoadError onRetry={() => void fetchList()} />
         ) : reports.length === 0 ? (
           filtered ? (
             <EmptyState
@@ -340,11 +339,9 @@ export function ReportsPage() {
           </>
         )}
 
-        {pages > 1 && (
+        {(filters.page > 1 || hasNext) && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
-            <span className="text-sm text-muted">
-              {tr.common.pageOf(filters.page, pages)} · {tr.common.results(shownTotal)}
-            </span>
+            <span className="text-sm text-muted">{tr.common.page(filters.page)}</span>
             <div className="flex gap-2">
               <Button
                 variant="tonal"
@@ -359,7 +356,7 @@ export function ReportsPage() {
                 variant="tonal"
                 size="sm"
                 iconRight="chevronRight"
-                disabled={filters.page >= pages}
+                disabled={!hasNext}
                 onClick={() => setFilters({ page: filters.page + 1 })}
               >
                 {tr.common.next}

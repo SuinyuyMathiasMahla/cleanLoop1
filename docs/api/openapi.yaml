@@ -145,13 +145,33 @@ paths:
       x-status: implemented
       summary: List reports for the caller's role
       description: |
-        Admin and crew: all reports, newest first, optionally by `status` or `ward`, paged.
-        Citizen: the caller's own reports, newest first (same as `/reports/mine`).
+        Admin and crew: all reports, newest first, paged. Every filter given must match.
+        With `type` or `search`, a page can hold fewer than `limit` reports, or none, and
+        still have a `nextKey`: keep following it until it is null.
+        Citizen: the caller's own reports, newest first (same as `/reports/mine`); the
+        filters are ignored.
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
         - name: ward
           in: query
           schema: { type: string }
+        - name: type
+          in: query
+          schema: { enum: [overflow, dumping, overflow_bin, illegal_dumping] }
+        - name: search
+          in: query
+          description: |
+            Text to find in the address, ward, tracking code or report ID, ignoring case and
+            accents.
+          schema: { type: string, maxLength: 120 }
+        - name: dateFrom
+          in: query
+          description: Only reports sent at or after this instant
+          schema: { type: string, format: date-time }
+        - name: dateTo
+          in: query
+          description: Only reports sent at or before this instant
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/LastKey'
       responses:
@@ -160,6 +180,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReportPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
 
   /reports/guest:
     post:

@@ -21,9 +21,15 @@ export const createReportBody = body({
     .optional(),
 });
 
+const instant = z.string().datetime({ offset: true });
+
 export const listReportsQuery = query({
   status: text(40).optional(),
   ward: text(120).optional(),
+  type: text(40).optional(),
+  search: text(120).optional(),
+  dateFrom: instant.optional(),
+  dateTo: instant.optional(),
   limit: limitParam.optional(),
   lastKey: cursorParam.optional(),
 });
