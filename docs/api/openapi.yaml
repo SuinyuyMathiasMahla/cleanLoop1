@@ -1297,15 +1297,21 @@ components:
           type: [string, 'null']
           description: Null when unknown, including older reports that stored coordinates
         address: { type: string }
-        lat: { type: [number, 'null'] }
-        lng: { type: [number, 'null'] }
+        lat:
+          type: [number, 'null']
+          description: Exact for staff and the sender, rounded to three decimals (about 100 m) for others
+        lng:
+          type: [number, 'null']
+          description: Rounded like `lat`
         description: { type: string }
         createdAt: { type: string, format: date-time }
         steps: { $ref: '#/components/schemas/ReportSteps' }
         crewName:
           type: [string, 'null']
           description: The crew lead's first name once the report is assigned
-        submitterName: { type: string }
+        submitterName:
+          type: string
+          description: Only for staff and for the citizen who sent the report; left out for everyone else
         photoUrl: { type: [string, 'null'], format: uri }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
         completedAt: { type: [string, 'null'], format: date-time }

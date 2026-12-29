@@ -218,7 +218,19 @@ function stepsOf(r, task) {
 }
 const firstName = (name) => (typeof name === 'string' && name.trim().split(/\s+/)[0]) || null;
 
-function presentReport(r, viewerId) {
+// Same rules as backend/lambda/reports/rules.ts: seesReporterDetails, roundCoordinate,
+// roundAddress. Only staff and the sender see the name and the exact position.
+const roundCoordinate = (v) => {
+  if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return v;
+  return Math.round(Number(v) * 1000) / 1000;
+};
+const roundAddress = (a) =>
+  typeof a === 'string' && COORDS.test(a) ? a.split(',').map(roundCoordinate).join(',') : a;
+
+function presentReport(r, caller) {
+  const viewerId = caller?.userId;
+  const showReporter =
+    isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
   const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
@@ -229,13 +241,17 @@ function presentReport(r, viewerId) {
     ward: cleanWard(r.ward),
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
-    address,
-    lat,
-    lng,
+    address: showReporter ? address : roundAddress(address),
+    lat: showReporter ? lat : roundCoordinate(lat),
+    lng: showReporter ? lng : roundCoordinate(lng),
     description,
     createdAt,
-    submitterName:
-      userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+    ...(showReporter
+      ? {
+          submitterName:
+            userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+        }
+      : {}),
     photoUrl: fileUrl(r.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
@@ -442,11 +458,11 @@ route('POST', '/reports', (ctx) => {
 });
 route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
-function listByStatus(query, viewerId) {
+function listByStatus(query, caller) {
   const status = query.get('status');
   const items = db.reports.filter((r) => !status || r.status === status).sort(newestFirst);
   const { slice, nextKey } = page(items, query);
-  return { reports: slice.map((r) => presentReport(r, viewerId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports', ({ caller, query }) => {
   if (!caller) fail(403, 'Forbidden');
@@ -455,20 +471,20 @@ route('GET', '/reports', ({ caller, query }) => {
     if (ward) {
       const items = db.reports.filter((r) => r.ward === ward).sort(newestFirst);
       const { slice, nextKey } = page(items, query);
-      return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+      return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
     }
-    return listByStatus(query, caller.userId);
+    return listByStatus(query, caller);
   }
   return mine(caller, query);
 });
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
 route('GET', '/reports/public/authenticated', ({ caller, query }) =>
-  listByStatus(query, caller?.userId),
+  listByStatus(query, caller),
 );
 function mine(caller, query) {
   const items = db.reports.filter((r) => r.submittedBy === caller.userId).sort(newestFirst);
   const { slice, nextKey } = page(items, query, 20);
-  return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports/mine', ({ caller, query }) => {
   if (!caller) fail(403, 'Authentication required');
@@ -482,7 +498,7 @@ route('GET', '/reports/guest/presigned-upload', ({ query }) =>
   uploadLink('guest-uploads/', query.get('contentType')),
 );
 route('GET', '/reports/{reportId}', ({ caller, params }) => ({
-  report: presentReport(findReport(params.reportId), caller?.userId),
+  report: presentReport(findReport(params.reportId), caller),
 }));
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');

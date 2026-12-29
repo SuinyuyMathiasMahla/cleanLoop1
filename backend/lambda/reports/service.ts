@@ -264,11 +264,19 @@ export async function createReport(caller: Caller | null, body: Record<string, a
 
 // ── Listing and reading ────────────────────────────────────────────────────
 
-async function enrichReports(reports: Item[], viewerId?: string) {
+const viewerOf = (caller: Caller | null): rules.Viewer => ({
+  userId: caller?.userId,
+  isStaff: caller?.isStaff,
+});
+
+async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
   return Promise.all(
     reports.map(async (report) => {
+      const showReporter = rules.seesReporterDetails(report, viewer);
       const [author, task, photoUrl] = await Promise.all([
-        report.submittedBy ? repo.getUser(report.submittedBy) : Promise.resolve(undefined),
+        showReporter && report.submittedBy
+          ? repo.getUser(report.submittedBy)
+          : Promise.resolve(undefined),
         report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
         report.photoKey ? getPresignedGetUrl(MEDIA_BUCKET, report.photoKey) : Promise.resolve(null),
       ]);
@@ -287,23 +295,23 @@ async function enrichReports(reports: Item[], viewerId?: string) {
                 (task?.crewLeadId ? (await repo.getUser(task.crewLeadId))?.name : undefined),
             );
       return {
-        ...rules.publicFields(report),
+        ...rules.publicFields(report, showReporter),
         steps: rules.reportSteps(report, task),
         crewName,
-        submitterName: rules.displayName(author, report),
+        ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
         photoUrl,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
-        ...rules.likeSummary(report.likedBy, viewerId),
+        ...rules.likeSummary(report.likedBy, viewer.userId),
         comments: report.comments ?? [],
       };
     }),
   );
 }
 
-async function pageOf(page: repo.Page, viewerId?: string) {
+async function pageOf(page: repo.Page, caller: Caller | null) {
   return {
-    reports: await enrichReports(page.items, viewerId),
+    reports: await enrichReports(page.items, viewerOf(caller)),
     nextKey: encodeCursor(page.lastKey),
   };
 }
@@ -319,10 +327,9 @@ interface ListQuery {
 export async function listReports(caller: Caller | null, query: ListQuery) {
   if (caller?.isStaff) {
     const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
-    if (query.status)
-      return pageOf(await repo.listReportsByStatus(query.status, page), caller.userId);
-    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller.userId);
-    return pageOf(await repo.listAllReports(page), caller.userId);
+    if (query.status) return pageOf(await repo.listReportsByStatus(query.status, page), caller);
+    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller);
+    return pageOf(await repo.listAllReports(page), caller);
   }
   if (caller) return listMyReports(caller, { limit: query.limit ?? '50', lastKey: query.lastKey });
   return listPublicReports(null, query);
@@ -335,7 +342,7 @@ export async function listMyReports(caller: Caller | null, query: ListQuery) {
     limit: clampPageLimit(query.limit, 20, 100),
     startKey: startKeyFrom(query.lastKey),
   });
-  return pageOf(page, caller.userId);
+  return pageOf(page, caller);
 }
 
 /** GET /reports/public: the community feed, newest first, by status or all of it. */
@@ -345,12 +352,12 @@ export async function listPublicReports(caller: Caller | null, query: ListQuery)
   const result = status
     ? await repo.listReportsByStatus(status, page)
     : await repo.listAllReports(page);
-  return pageOf(result, caller?.userId);
+  return pageOf(result, caller);
 }
 
 export async function getReport(caller: Caller | null, reportId: string | undefined) {
   const report = await loadReport(reportId);
-  const [enriched] = await enrichReports([report], caller?.userId);
+  const [enriched] = await enrichReports([report], viewerOf(caller));
   return { report: enriched };
 }
 

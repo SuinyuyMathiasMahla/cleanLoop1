@@ -247,6 +247,26 @@ describe('reading reports', () => {
     assert.ok(!('photoKey' in view));
   });
 
+  it('shows the reporter only to staff and to themselves', () => {
+    const report = { submittedBy: 'u1' };
+    assert.equal(rules.seesReporterDetails(report), false);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'u2' }), false);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'u1' }), true);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'crew1', isStaff: true }), true);
+    // A guest report has no sender to match, so a guest never counts as its sender
+    assert.equal(rules.seesReporterDetails({}, {}), false);
+  });
+
+  it('rounds the public position to about 100 m, and keeps it exact for staff', () => {
+    const report = { lat: 4.15274, lng: '9.29061', address: '4.15274, 9.29061' };
+    const shown = rules.publicFields(report);
+    assert.deepEqual([shown.lat, shown.lng, shown.address], [4.153, 9.291, '4.153,9.291']);
+    const exact = rules.publicFields(report, true);
+    assert.deepEqual([exact.lat, exact.lng], [4.15274, '9.29061']);
+    assert.equal(rules.publicFields({ address: 'Molyko, Buea' }).address, 'Molyko, Buea');
+    assert.equal(rules.publicFields({ lat: null }).lat, null);
+  });
+
   it('hides coordinates stored as a ward by older apps', () => {
     assert.equal(rules.publicFields({ ward: '4.1527,9.2415' }).ward, null);
     assert.equal(rules.publicFields({ ward: ' Molyko ' }).ward, 'Molyko');

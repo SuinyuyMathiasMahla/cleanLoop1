@@ -229,9 +229,43 @@ export function typeLabel(type: unknown, language: Language = 'en'): string {
 
 // ── Reading reports ────────────────────────────────────────────────────────
 
+/** Who is reading a report; both left out for guests. */
+export interface Viewer {
+  userId?: string;
+  isStaff?: boolean;
+}
+
+/** Staff, and the citizen who sent the report, see its exact position and who sent it. */
+export function seesReporterDetails(
+  report: { submittedBy?: unknown },
+  viewer: Viewer = {},
+): boolean {
+  return !!viewer.isStaff || (!!viewer.userId && report.submittedBy === viewer.userId);
+}
+
+/** Three decimals is about 100 m: enough to follow a report, too coarse to name a house. */
+export function roundCoordinate(value: unknown): unknown {
+  if (value === null || value === undefined || value === '') return value;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(number * 1000) / 1000 : value;
+}
+
+/** An address that is only a pair of coordinates is rounded like the position itself. */
+export function roundAddress(address: unknown): unknown {
+  if (typeof address !== 'string' || !COORDINATES.test(address)) return address;
+  return address.split(',').map(roundCoordinate).join(',');
+}
+
 /** The fields anyone may see; no names, phone numbers or photo keys. */
-export function publicFields(report: Record<string, unknown>) {
-  const { reportId, type, status, address, lat, lng, description, createdAt } = report;
+export function publicFields(report: Record<string, unknown>, exactPosition = false) {
+  const { reportId, type, status, description, createdAt } = report;
+  const { address, lat, lng } = exactPosition
+    ? report
+    : {
+        address: roundAddress(report.address),
+        lat: roundCoordinate(report.lat),
+        lng: roundCoordinate(report.lng),
+      };
   const trackingCode = typeof report.trackingCode === 'string' ? report.trackingCode : null;
   return {
     reportId,
