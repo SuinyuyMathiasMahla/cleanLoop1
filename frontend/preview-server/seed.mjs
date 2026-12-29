@@ -5,6 +5,20 @@
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const hoursAhead = (h) => new Date(Date.now() + h * 3600_000).toISOString();
 
+// Openly licensed photos from ./photos; README.md credits each one.
+const photo = (name) => `__seed/${name}.jpg`;
+
+/** One photo per sample report, in order; longer lists go round again. */
+export const REPORT_PHOTOS = [
+  'street-bags',
+  'roadside-heap',
+  'full-container',
+  'blocked-drain',
+  'loose-litter',
+  'market-street',
+  'dumped-bags',
+].map(photo);
+
 // `empty: true` keeps the accounts but no reports, tasks or alerts, to see every screen
 // as a brand-new council and brand-new users would.
 export function createSeed({ empty = false } = {}) {
@@ -71,7 +85,7 @@ export function createSeed({ empty = false } = {}) {
   const report = (n, fields) => ({
     reportId: `r-${String(n).padStart(3, '0')}`,
     description: '',
-    photoKey: `__seed/photo-${((n - 1) % 4) + 1}.png`,
+    photoKey: REPORT_PHOTOS[(n - 1) % REPORT_PHOTOS.length],
     likedBy: [],
     comments: [],
     assignedTaskId: null,
@@ -230,7 +244,7 @@ export function createSeed({ empty = false } = {}) {
       dueAt: hoursAgo(22),
       status: 'completed',
       notes: '',
-      evidencePhotoKeys: ['__seed/photo-4.png'],
+      evidencePhotoKeys: [photo('clean-gate')],
       companionAttendance: [],
       createdBy: 'automatic-assignment',
       createdAt: hoursAgo(70),

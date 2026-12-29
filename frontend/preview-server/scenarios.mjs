@@ -6,7 +6,7 @@
 // `scenario` parameter of the preview sign-in link. Add new scenarios here; the server,
 // the phone helper and the screen capture all read this list.
 
-import { createSeed } from './seed.mjs';
+import { createSeed, REPORT_PHOTOS } from './seed.mjs';
 
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -43,7 +43,7 @@ function addReports(db, count) {
         i % 4 === 0
           ? 'Les sacs débordent sur la chaussée depuis plusieurs jours et les taxis doivent contourner le tas. Bags spill onto the road and taxis drive around the pile.'
           : '',
-      photoKey: `__seed/photo-${(i % 4) + 1}.png`,
+      photoKey: REPORT_PHOTOS[i % REPORT_PHOTOS.length],
       likedBy: i % 6 === 0 ? ['u-citizen-2', 'u-crew-2'] : [],
       comments: [],
       assignedTaskId: null,
@@ -82,6 +82,20 @@ export const SCENARIOS = {
   empty: {
     description: 'Accounts only, no reports, tasks or alerts: the first-day empty states.',
     build: () => createSeed({ empty: true }),
+  },
+  'first-login': {
+    description:
+      'A city in use, seen by a citizen who has just joined: no reports or alerts of theirs.',
+    build: () => {
+      const db = createSeed();
+      for (const r of db.reports) {
+        if (r.submittedBy !== 'u-citizen-1') continue;
+        r.submittedBy = 'u-citizen-2';
+        r.submittedByName = 'Ben Sample';
+      }
+      db.notifications = db.notifications.filter((n) => n.userId !== 'u-citizen-1');
+      return db;
+    },
   },
   busy: {
     description:

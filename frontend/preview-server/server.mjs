@@ -7,7 +7,6 @@
 import http from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { crc32, deflateSync } from 'node:zlib';
 import { DEFAULT_SCENARIO, SCENARIOS } from './scenarios.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
@@ -937,71 +936,14 @@ route('DELETE', '/notifications/{notificationId}', ({ caller, params }) => {
   return { notificationId: params.notificationId, deleted: true };
 });
 
-// ── Placeholder photos for the seed data ──────────────────────────────────────
-function seedPhoto(n) {
-  const palette = [
-    ['#2f6f4f', 'Overflowing bin'],
-    ['#7a5a3a', 'Dumped waste'],
-    ['#3c5a7a', 'Blocked drain'],
-    ['#4f6f2f', 'Cleared site'],
-  ];
-  const [color, label] = palette[(n - 1) % palette.length];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
-<rect width="800" height="600" fill="${color}"/><rect x="250" y="190" width="300" height="260" rx="24" fill="#ffffff22" stroke="#fff" stroke-width="6"/>
-<rect x="230" y="160" width="340" height="40" rx="12" fill="#fff"/>
-<text x="400" y="520" font-family="Arial" font-size="40" fill="#fff" text-anchor="middle">${label}</text>
-<text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
-}
-
-/**
- * The same sample photos as PNG, because the native image component cannot draw SVG.
- * A plain 400x300 picture of a bin on the scenario colour, encoded without any library.
- */
-const pngCache = new Map();
-function seedPhotoPng(n) {
-  if (pngCache.has(n)) return pngCache.get(n);
-  const colours = [
-    [0x2f, 0x6f, 0x4f],
-    [0x7a, 0x5a, 0x3a],
-    [0x3c, 0x5a, 0x7a],
-    [0x4f, 0x6f, 0x2f],
-  ];
-  const [r, g, b] = colours[(n - 1) % colours.length];
-  const w = 400;
-  const h = 300;
-  // Lid and body of a bin, as white outlines
-  const inLid = (x, y) => x >= 115 && x < 285 && y >= 80 && y < 100;
-  const inBody = (x, y) =>
-    x >= 125 && x < 275 && y >= 95 && y < 225 && !(x >= 131 && x < 269 && y >= 101 && y < 219);
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y += 1) {
-    const row = y * (w * 3 + 1);
-    raw[row] = 0; // no filter
-    for (let x = 0; x < w; x += 1) {
-      const white = inLid(x, y) || inBody(x, y);
-      raw.set(white ? [255, 255, 255] : [r, g, b], row + 1 + x * 3);
-    }
+// ── Photos for the seed data ──────────────────────────────────────────────────
+/** A sample photo from ./photos, or nothing when no file has that name. */
+function seedPhoto(name) {
+  try {
+    return readFileSync(new URL(`./photos/${name}.jpg`, import.meta.url));
+  } catch {
+    return undefined;
   }
-  const chunk = (type, data) => {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([len, body, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
-  const png = Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-  pngCache.set(n, png);
-  return png;
 }
 
 // ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
@@ -1090,9 +1032,9 @@ export function startPreviewServer() {
           db.uploads.set(key, { body: await readBody(req), type: req.headers['content-type'] });
           return send(res, 200, '', 'text/plain');
         }
-        const seed = key.match(/^__seed\/photo-(\d)\.(svg|png)$/);
-        if (seed?.[2] === 'svg') return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
-        if (seed) return send(res, 200, seedPhotoPng(Number(seed[1])), 'image/png');
+        const seed = key.match(/^__seed\/([a-z-]+)\.jpg$/);
+        const sample = seed && seedPhoto(seed[1]);
+        if (sample) return send(res, 200, sample, 'image/jpeg');
         const file = db.uploads.get(key);
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }
