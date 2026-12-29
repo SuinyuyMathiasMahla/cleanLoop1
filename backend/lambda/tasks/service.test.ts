@@ -1,0 +1,75 @@
+import { beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { ddb } from '../shared/dynamo';
+
+process.env.REPORTS_TABLE = 'reports';
+process.env.TASKS_TABLE = 'tasks';
+process.env.TASK_ASSIGNMENTS_TABLE = 'task-assignments';
+process.env.NOTIFICATIONS_TABLE = 'notifications';
+process.env.USERS_TABLE = 'users';
+
+type Row = Record<string, any>;
+
+// The two conditions a release depends on, checked against stored rows as DynamoDB would.
+let task: Row | undefined;
+let reports: Record<string, Row>;
+
+async function fakeSend(command: { constructor: { name: string }; input: Row }) {
+  const { input } = command;
+  switch (command.constructor.name) {
+    case 'GetCommand':
+      return { Item: task };
+    case 'UpdateCommand': {
+      assert.equal(input.TableName, 'reports');
+      const report = reports[input.Key.reportId];
+      const values = input.ExpressionAttributeValues;
+      const condition: string = input.ConditionExpression ?? '';
+      if (
+        (condition.includes('#s <> :resolved') && report.status === values[':resolved']) ||
+        (condition.includes('assignedTaskId = :taskId') &&
+          report.assignedTaskId !== values[':taskId'])
+      ) {
+        throw Object.assign(new Error('refused'), { name: 'ConditionalCheckFailedException' });
+      }
+      report.status = values[':pending'] ?? values[':s'];
+      delete report.assignedTaskId;
+      return {};
+    }
+    case 'TransactWriteCommand':
+    case 'DeleteCommand':
+      task = undefined;
+      return {};
+    default:
+      return {};
+  }
+}
+
+describe('deleting a task', () => {
+  beforeEach(() => {
+    ddb.send = fakeSend as unknown as typeof ddb.send;
+    task = {
+      taskId: 't1',
+      title: 'Clean overflowing bin',
+      status: 'in_progress',
+      crewLeadId: 'crew1',
+      crewIds: [],
+      reportIds: ['open', 'cleaned', 'moved'],
+    };
+    reports = {
+      open: { status: 'in_progress', assignedTaskId: 't1' },
+      cleaned: { status: 'resolved', assignedTaskId: 't1' },
+      moved: { status: 'assigned', assignedTaskId: 't2' },
+    };
+  });
+
+  it('releases only its own unfinished reports', async () => {
+    const { deleteTask } = await import('./service');
+    const result = await deleteTask({ userId: 'admin1', actor: 'admin' }, 't1');
+
+    assert.deepEqual(result, { taskId: 't1', deleted: true });
+    assert.equal(task, undefined);
+    assert.equal(reports.open.status, 'pending');
+    assert.equal(reports.cleaned.status, 'resolved');
+    assert.deepEqual(reports.moved, { status: 'assigned', assignedTaskId: 't2' });
+  });
+});

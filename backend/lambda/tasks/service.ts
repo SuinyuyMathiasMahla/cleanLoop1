@@ -412,11 +412,8 @@ export async function deleteTask(caller: Caller, taskId: string | undefined) {
   const task = await loadTask(taskId);
 
   const now = new Date().toISOString();
-  for (const reportId of (task.reportIds as string[]) ?? []) {
-    await repo
-      .unlinkReport(reportId, task, now)
-      .catch((e) => console.error(`Failed to unlink report ${reportId}:`, e));
-  }
+  // As when it is cancelled: a cleaned report stays resolved
+  await moveReports(task, 'cancelled', now);
   await notifyCrew(
     rules.taskMemberIds(task),
     'Task removed',
