@@ -9,7 +9,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { sendTaskAssignmentEmail } from '../shared/emails';
-import { notifyCitizenCommunity, notifyUsers } from '../shared/notifications';
+import { notifyReportResolved, notifyUsers } from '../shared/notifications';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -20,7 +20,6 @@ const s3 = new S3Client({});
 const eb = new EventBridgeClient({});
 const cognito = new CognitoIdentityProviderClient({});
 const USER_POOL_ID = process.env.USER_POOL_ID!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
 const STAGE = process.env.STAGE ?? 'dev';
@@ -87,10 +86,6 @@ async function alertAdminsForManualAssignment(report: Item, distanceKm?: number)
       ),
     ),
   );
-}
-
-function notifyCommunity(details: Parameters<typeof notifyCitizenCommunity>[2], exclude?: string) {
-  return notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, details, exclude);
 }
 
 // ── Automatic assignment ───────────────────────────────────────────────────
@@ -262,20 +257,6 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     if (!stored) throw notFound();
     return { report: rules.createdView(stored) };
   }
-
-  await notifyCommunity(
-    {
-      type: 'report_new',
-      title: 'New community report',
-      body: `A ${rules.typeLabel(report.type)} issue was reported at ${report.address}.`,
-      fr: {
-        title: 'Nouveau signalement',
-        body: `Un signalement (${rules.typeLabel(report.type, 'fr')}) a été fait à ${report.address}.`,
-      },
-      reportId: report.reportId,
-    },
-    caller?.userId,
-  ).catch((error) => console.error('Community report notification error:', error));
 
   // Awaited: work left running after the response is frozen with the function. Automatic
   // assignment starts from this event, and the sweep every minute covers a lost one.
@@ -481,16 +462,9 @@ export async function setReportStatus(
   if (!before) throw notFound();
 
   if (status === 'resolved' && before.status !== 'resolved') {
-    await notifyCommunity({
-      type: 'report_resolved',
-      title: 'Report resolved',
-      body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
-      fr: {
-        title: 'Signalement réglé',
-        body: `Le problème de déchets signalé à ${before.address ?? "l'endroit indiqué"} a été réglé.`,
-      },
-      reportId,
-    }).catch((error) => console.error('Community report-resolution notification error:', error));
+    await notifyReportResolved(NOTIFICATIONS_TABLE, before).catch((error) =>
+      console.error('Report-resolved notification error:', error),
+    );
   }
   return { reportId, status };
 }

@@ -71,11 +71,9 @@ describe('report lifecycle', () => {
     assert.equal((await as.crew2.get(`/tasks/${taskId}`)).status, 403, 'other crews cannot see it');
   });
 
-  test('other citizens hear about the new report', async () => {
+  test('other citizens are not alerted about it', async () => {
     const notes = await as.neighbour.get('/notifications');
-    assert.ok(
-      notes.body.data.some((n) => n.type === 'report_new' && n.reportId === report.reportId),
-    );
+    assert.ok(!notes.body.data.some((n) => n.reportId === report.reportId));
   });
 
   test('the crew starts the task and the report moves to in progress', async () => {
@@ -126,6 +124,11 @@ describe('report lifecycle', () => {
     assert.ok(
       notes.body.data.some((n) => n.type === 'report_resolved' && n.taskId === taskId),
       'the citizen is told the report was resolved',
+    );
+    const others = await as.neighbour.get('/notifications');
+    assert.ok(
+      !others.body.data.some((n) => n.taskId === taskId || n.reportId === report.reportId),
+      'nobody else is',
     );
   });
 

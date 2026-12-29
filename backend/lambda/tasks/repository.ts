@@ -3,7 +3,7 @@
 import { dbBatchGet, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { ACTIVE_TASK_STATUSES, TASK_STATUSES, TaskStatus, taskMemberIds } from './rules';
 
-export { forEachUserWithRole, getUser, getUsers, listUsersWithRole } from '../shared/users';
+export { getUser, getUsers, listUsersWithRole } from '../shared/users';
 
 const TASKS_TABLE = process.env.TASKS_TABLE!;
 const TASK_ASSIGNMENTS_TABLE = process.env.TASK_ASSIGNMENTS_TABLE!;

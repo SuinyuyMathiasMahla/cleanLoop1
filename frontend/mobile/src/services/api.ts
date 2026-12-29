@@ -358,7 +358,7 @@ export const notificationsApi = {
 
 // ---------- Profile ----------
 
-/** Missing means on. community: city reports and cleanups. tasks: crew task pushes. */
+/** Missing means on. community: pushes about the citizen's own reports. tasks: crew task pushes. */
 export interface AlertPrefs {
   community: boolean;
   tasks: boolean;

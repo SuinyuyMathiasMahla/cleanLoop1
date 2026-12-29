@@ -191,6 +191,17 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+/** Only the person who sent the report hears that it is resolved. */
+const notifyResolved = (r, taskId) =>
+  r.submittedBy &&
+  notify(
+    r.submittedBy,
+    'report_resolved',
+    'Report resolved',
+    `The waste issue you reported at ${r.address} has been resolved.`,
+    { reportId: r.reportId, taskId },
+  );
+
 // Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
 // normalizeCode.
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
@@ -454,17 +465,6 @@ async function saveReport({ caller, body }) {
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  db.users
-    .filter((u) => u.role === 'CITIZEN' && u.userId !== caller?.userId)
-    .forEach((u) =>
-      notify(
-        u.userId,
-        'report_new',
-        'New community report',
-        `A ${type === 'overflow' ? 'overflowing bin' : 'illegal dumping'} issue was reported at ${report.address}.`,
-        { reportId: report.reportId },
-      ),
-    );
   autoAssign(report);
   return [201, { report: createdView(report) }];
 }
@@ -568,13 +568,7 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   const wasResolved = r.status === 'resolved';
   Object.assign(r, { status: body.status, updatedAt: now() });
   if (body.status === 'resolved' && !wasResolved) {
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The waste issue reported at ${r.address} has been resolved.`,
-      { reportId: r.reportId },
-    );
+    notifyResolved(r);
   }
   return { reportId: r.reportId, status: r.status };
 });
@@ -742,14 +736,11 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   if (status === 'cancelled') releaseReports(t);
   if (status === 'completed') {
     t.completedAt = now();
-    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The crew completed "${t.title}".`,
-      { taskId: t.taskId },
+    const open = db.reports.filter(
+      (r) => t.reportIds.includes(r.reportId) && r.status !== 'resolved',
     );
+    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
+    open.filter((r) => r.status === 'resolved').forEach((r) => notifyResolved(r, t.taskId));
   }
   return { taskId: t.taskId, status };
 });

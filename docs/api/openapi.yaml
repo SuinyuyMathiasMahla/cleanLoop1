@@ -118,8 +118,8 @@ paths:
       x-status: implemented
       summary: Submit a report as a signed-in citizen
       description: |
-        Saves the report as `pending`, notifies the community, publishes `ReportCreated`
-        and starts automatic assignment to the nearest active crew within
+        Saves the report as `pending` and publishes `ReportCreated`, which starts
+        automatic assignment to the nearest active crew within
         MAX_AUTO_ASSIGN_DISTANCE_KM (default 25 km). Without coordinates, or with no
         crew in range, admins are alerted for manual assignment (at most once a day per
         report). The new flow replaces this with `createReportDraft` and `submitReport`.
@@ -418,7 +418,7 @@ paths:
       summary: Set a report's status (admin)
       description: |
         Accepts any status from any status today. Marking `resolved` notifies the
-        community. See `docs/api/state-machines.md` for the transitions it should allow.
+        citizen who sent it. See `docs/api/state-machines.md` for the transitions it should allow.
       requestBody:
         required: true
         content:
@@ -748,7 +748,7 @@ paths:
         stored on the task and sent to its crew. Starting the task moves its reports to
         `in_progress`; cancelling returns them to `pending`, and automatic assignment does
         not give them to the same crew lead again. Completing resolves them and
-        notifies the community.
+        notifies the citizens who sent them.
       requestBody:
         required: true
         content:
@@ -1344,7 +1344,8 @@ components:
     AlertPrefs:
       type: object
       description: |
-        Missing means on. `community`: new reports and cleanups in the city (citizens).
+        Missing means on. `community`: push messages when the citizen's own report is
+        resolved; they still appear in the app. The name dates from city-wide alerts.
         `tasks`: push messages about the crew's own tasks; they still appear in the app.
       additionalProperties: false
       properties:
@@ -1427,11 +1428,7 @@ components:
         notificationId: { type: string, format: uuid }
         id: { type: string, description: Same as notificationId }
         userId: { type: string }
-        type:
-          {
-            type: string,
-            examples: [task_assigned, task_updated, report_new, report_resolved, general],
-          }
+        type: { type: string, examples: [task_assigned, task_updated, report_resolved, general] }
         title: { type: string }
         body: { type: string }
         taskId: { type: [string, 'null'] }
