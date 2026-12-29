@@ -583,20 +583,40 @@ route('GET', '/reports/{reportId}/status', ({ params }) => {
     updatedAt: r.updatedAt,
   };
 });
+const tidyReason = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
+
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const allowed = ['pending', 'assigned', 'in_progress', 'resolved'];
   if (!allowed.includes(body.status)) fail(400, `status must be one of: ${allowed.join(', ')}`);
   const r = findReport(params.reportId);
-  const wasResolved = r.status === 'resolved';
-  Object.assign(r, { status: body.status, updatedAt: now() });
-  if (body.status === 'resolved' && !wasResolved) {
-    notifyResolved(r);
-  }
+  if (r.status === body.status) return { reportId: r.reportId, status: r.status };
+  if (r.status !== 'resolved' || body.status !== 'pending')
+    fail(409, 'Only a cleaned report can be reopened. Every other step follows its task');
+  const reason = tidyReason(body.reason);
+  if (!reason) fail(400, 'A reason is required to reopen a report');
+  if (reason.length > 500) fail(400, 'The reason must be 500 characters or fewer');
+  Object.assign(r, {
+    status: 'pending',
+    assignedTaskId: null,
+    reopenedAt: now(),
+    reopenedBy: caller.userId,
+    reopenReason: reason,
+    updatedAt: now(),
+  });
+  for (const field of ['assignedAt', 'startedAt', 'completedAt']) delete r[field];
+  // The real API assigns it again on the next sweep, within a minute
   return { reportId: r.reportId, status: r.status };
 });
 
 // Tasks
+const TASK_STEPS = {
+  scheduled: ['assigned', 'in_progress', 'cancelled'],
+  assigned: ['assigned', 'in_progress', 'completed', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};
 const onTask = (t, userId) => t.crewLeadId === userId || t.crewIds.includes(userId);
 function setReports(task, from, to) {
   for (const r of db.reports) {
@@ -720,8 +740,7 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   const t = findTask(params.taskId);
   const { status } = body;
   if (isAdmin(caller)) {
-    if (!['scheduled', 'assigned', 'in_progress', 'completed', 'cancelled'].includes(status))
-      fail(400, 'status is not valid');
+    if (!Object.hasOwn(TASK_STEPS, String(status))) fail(400, 'status is not valid');
   } else if (isCrew(caller)) {
     if (!['in_progress', 'completed'].includes(status))
       fail(400, 'crew can only set: in_progress, completed');
@@ -730,14 +749,19 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
       fail(403, 'Only the crew head can complete the task and submit evidence');
   } else fail(403, 'Forbidden');
 
-  const reason = typeof body.reason === 'string' ? body.reason.trim().replace(/\s+/g, ' ') : '';
+  const reason = tidyReason(body.reason);
   if (status === 'cancelled') {
     if (!reason) fail(400, 'A reason is required to cancel a task');
     if (reason.length > 500) fail(400, 'The reason must be 500 characters or fewer');
+  }
+  if (status === t.status) return { taskId: t.taskId, status };
+  if (!TASK_STEPS[t.status].includes(status))
+    fail(409, `A task that is ${t.status} cannot become ${status}`);
+  if (status === 'cancelled') {
     Object.assign(t, { cancelReason: reason, cancelledAt: now(), cancelledBy: caller.userId });
   }
 
-  if (status === 'completed' && isCrew(caller)) {
+  if (status === 'completed') {
     const keys = Array.isArray(body.evidencePhotoKeys) ? body.evidencePhotoKeys : [];
     if (!keys.length) fail(400, 'At least one evidence photo is required to complete a task');
     for (const key of keys) await checkUpload(key, `evidence/${t.taskId}/`);

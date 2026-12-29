@@ -52,7 +52,7 @@ interface ReportState {
   fetchReports: () => Promise<void>;
   fetchList: () => Promise<void>;
   fetchReport: (id: string) => Promise<void>;
-  updateStatus: (id: string, status: ReportStatus) => Promise<void>;
+  reopenReport: (id: string, reason: string) => Promise<void>;
   deleteReport: (id: string) => Promise<void>;
   setFilters: (filters: Partial<ReportFilters>) => void;
   setSelectedReport: (report: Report | null) => void;
@@ -128,21 +128,20 @@ export const useReportStore = create<ReportState>((set, get) => ({
     }
   },
 
-  updateStatus: async (id: string, status: ReportStatus) => {
-    try {
-      await reportsApi.updateStatus(id, status);
-      set((state) => ({
-        reports: state.reports.map((r) => (r.reportId === id ? { ...r, status } : r)),
-        list: state.list.map((r) => (r.reportId === id ? { ...r, status } : r)),
-        selectedReport:
-          state.selectedReport?.reportId === id
-            ? { ...state.selectedReport, status }
-            : state.selectedReport,
-      }));
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to update status' });
-      throw err;
-    }
+  reopenReport: async (id: string, reason: string) => {
+    await reportsApi.reopen(id, reason);
+    const reopen = (r: Report): Report =>
+      r.reportId === id
+        ? {
+            ...r,
+            status: 'pending',
+            assignedTo: undefined,
+            assignedCrewId: undefined,
+            assignedCrewName: undefined,
+            assignedTaskId: undefined,
+          }
+        : r;
+    set((state) => ({ reports: state.reports.map(reopen), list: state.list.map(reopen) }));
   },
 
   deleteReport: async (id: string) => {

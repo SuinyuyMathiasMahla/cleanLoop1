@@ -68,8 +68,8 @@ export function isReportStatus(value: unknown): value is ReportStatus {
 
 /**
  * The target report lifecycle from docs/api/state-machines.md, including the new-flow
- * states. `PATCH /reports/{id}/status` does not enforce it yet: that needs the team's
- * agreement (SCRUM-47).
+ * states. Nearly every step follows from the report's task; see checkReopen for the one
+ * an admin takes directly.
  */
 const TARGET_TRANSITIONS: Record<string, readonly string[]> = {
   awaiting_media: ['submitted', 'expired'],
@@ -91,9 +91,32 @@ export function isTargetTransition(from: unknown, to: unknown): boolean {
   );
 }
 
-/** Reopening a resolved report will need a reason, as cancelling a task does. */
-export function needsReason(from: unknown, to: unknown): boolean {
-  return from === 'resolved' && to === 'pending';
+export const MAX_REOPEN_REASON_LENGTH = 500;
+
+/**
+ * An admin may only reopen a cleaned report, and must say why. Every other status follows
+ * the report's task, so setting one here would leave the two telling different stories.
+ */
+export function checkReopen(
+  from: unknown,
+  to: ReportStatus,
+  rawReason: unknown,
+): { reason: string } | { status: 400 | 409; message: string } {
+  if (from !== 'resolved' || to !== 'pending') {
+    return {
+      status: 409,
+      message: 'Only a cleaned report can be reopened. Every other step follows its task',
+    };
+  }
+  const reason = typeof rawReason === 'string' ? rawReason.trim().replace(/\s+/g, ' ') : '';
+  if (!reason) return { status: 400, message: 'A reason is required to reopen a report' };
+  if (reason.length > MAX_REOPEN_REASON_LENGTH) {
+    return {
+      status: 400,
+      message: `The reason must be ${MAX_REOPEN_REASON_LENGTH} characters or fewer`,
+    };
+  }
+  return { reason };
 }
 
 // ── Finding reports ────────────────────────────────────────────────────────

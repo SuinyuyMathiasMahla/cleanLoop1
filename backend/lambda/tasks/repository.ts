@@ -124,14 +124,15 @@ export async function deleteTask(task: Item): Promise<void> {
   });
 }
 
+/** Returns false, and changes nothing, when the task has left the status it had in `task`. */
 export async function setTaskStatus(
-  taskId: string,
+  task: Item,
   status: TaskStatus,
   now: string,
   extra: Record<string, unknown> = {},
-): Promise<void> {
+): Promise<boolean> {
   const names: Record<string, string> = { '#s': 'status' };
-  const values: Record<string, unknown> = { ':s': status, ':now': now };
+  const values: Record<string, unknown> = { ':s': status, ':now': now, ':before': task.status };
   const sets = ['#s = :s', 'updatedAt = :now'];
   if (status === 'completed') sets.push('completedAt = :now');
   for (const [key, value] of Object.entries(extra)) {
@@ -139,14 +140,20 @@ export async function setTaskStatus(
     values[`:${key}`] = value;
     sets.push(`#${key} = :${key}`);
   }
-  await dbUpdate({
-    TableName: TASKS_TABLE,
-    Key: { taskId },
-    UpdateExpression: `SET ${sets.join(', ')}`,
-    ExpressionAttributeNames: names,
-    ExpressionAttributeValues: values,
-    ConditionExpression: 'attribute_exists(taskId)',
-  });
+  try {
+    await dbUpdate({
+      TableName: TASKS_TABLE,
+      Key: { taskId: task.taskId },
+      UpdateExpression: `SET ${sets.join(', ')}`,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ConditionExpression: '#s = :before',
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
 }
 
 /** T2: tasks in one status, on StatusIndex. */

@@ -436,10 +436,11 @@ paths:
       tags: [Reports]
       operationId: setReportStatus
       x-status: implemented
-      summary: Set a report's status (admin)
+      summary: Reopen a cleaned report (admin)
       description: |
-        Accepts any status from any status today. Marking `resolved` notifies the
-        citizen who sent it. See `docs/api/state-machines.md` for the transitions it should allow.
+        Moves a `resolved` report back to `pending` with a `reason`, and frees it from its
+        finished task, so it is assigned again. Any other change answers 409: a report
+        otherwise follows its task. Sending the status it already has changes nothing.
       requestBody:
         required: true
         content:
@@ -449,6 +450,10 @@ paths:
               required: [status]
               properties:
                 status: { $ref: '#/components/schemas/ReportStatus' }
+                reason:
+                  type: string
+                  maxLength: 500
+                  description: Required to reopen the report
       responses:
         '200':
           description: Status set
@@ -461,6 +466,8 @@ paths:
                   status: { $ref: '#/components/schemas/ReportStatus' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /v2/reports:
     post:
@@ -765,10 +772,11 @@ paths:
       x-status: implemented
       summary: Move a task through its lifecycle
       description: |
-        Admin may set any task status. Crew on the task may set `in_progress` or
-        `completed`; only the crew lead may complete, and must send at least one evidence
-        photo uploaded for this task (JPEG, PNG or WebP, 10 MB at most) and attendance for
-        every companion. Cancelling needs a `reason` (500 characters at most), which is
+        Allows only the steps in `docs/api/state-machines.md`, for every role, and answers
+        409 to any other. Sending the status the task already has is a safe retry. Crew on
+        the task may set `in_progress` or `completed`; among crew only the lead may complete.
+        Completing needs, from an admin too, at least one evidence photo uploaded for this
+        task (JPEG, PNG or WebP, 10 MB at most) and attendance for every companion. Cancelling needs a `reason` (500 characters at most), which is
         stored on the task and sent to its crew. Starting the task moves its reports to
         `in_progress`; cancelling returns them to `pending`, and automatic assignment does
         not give them to the same crew lead again. Completing resolves them and
@@ -807,6 +815,8 @@ paths:
                   status: { $ref: '#/components/schemas/TaskStatus' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /tasks/{taskId}/evidence-upload:
     parameters:
@@ -1233,6 +1243,11 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Forbidden:
       description: Not signed in, or the role may not do this
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: The current state does not allow this change
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

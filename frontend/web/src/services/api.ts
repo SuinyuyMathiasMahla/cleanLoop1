@@ -86,7 +86,8 @@ function clearAuth() {
 export const reportsApi = {
   list: (params?: Record<string, unknown>) => api.get('/reports', { params }),
   get: (id: string) => api.get(`/reports/${id}`),
-  updateStatus: (id: string, status: string) => api.patch(`/reports/${id}/status`, { status }),
+  reopen: (id: string, reason: string) =>
+    api.patch(`/reports/${id}/status`, { status: 'pending', reason }),
   delete: (id: string) => api.delete(`/reports/${id}`),
 };
 

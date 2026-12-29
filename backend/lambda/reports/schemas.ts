@@ -40,7 +40,10 @@ export const uploadQuery = query({
 });
 
 export const commentBody = body({ text: text(5000).optional() });
-export const setStatusBody = body({ status: text(40).optional() });
+export const setStatusBody = body({
+  status: text(40).optional(),
+  reason: text(2000).optional(),
+});
 export const profileBody = body({
   name: text(200).optional(),
   phone: text(40).optional(),

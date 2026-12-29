@@ -38,12 +38,27 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     assert.equal(rules.isTargetTransition('pending', undefined), false);
   });
 
-  it('asks for a reason only to reopen a resolved report', () => {
-    assert.equal(rules.needsReason('resolved', 'pending'), true);
-    assert.equal(rules.needsReason('assigned', 'pending'), false);
+  it('lets an admin reopen a cleaned report with a reason', () => {
+    assert.deepEqual(rules.checkReopen('resolved', 'pending', ' Still\n dirty '), {
+      reason: 'Still dirty',
+    });
+    for (const reason of [undefined, '  ', 42, 'x'.repeat(501)]) {
+      const refused = rules.checkReopen('resolved', 'pending', reason);
+      assert.ok('status' in refused && refused.status === 400);
+    }
   });
 
-  it('knows the statuses an admin may set today', () => {
+  it('refuses every other step an admin could set by hand', () => {
+    for (const from of rules.REPORT_STATUSES) {
+      for (const to of rules.REPORT_STATUSES) {
+        if (from === 'resolved' && to === 'pending') continue;
+        const refused = rules.checkReopen(from, to, 'Because');
+        assert.ok('status' in refused && refused.status === 409, `${from} to ${to}`);
+      }
+    }
+  });
+
+  it('knows the statuses a report has', () => {
     for (const status of ['pending', 'assigned', 'in_progress', 'resolved']) {
       assert.equal(rules.isReportStatus(status), true);
     }

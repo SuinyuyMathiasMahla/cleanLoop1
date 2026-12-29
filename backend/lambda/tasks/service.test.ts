@@ -18,7 +18,7 @@ async function fakeSend(command: { constructor: { name: string }; input: Row }) 
   const { input } = command;
   switch (command.constructor.name) {
     case 'GetCommand':
-      return { Item: task };
+      return { Item: input.TableName === 'reports' ? reports[input.Key.reportId] : task };
     case 'UpdateCommand': {
       assert.equal(input.TableName, 'reports');
       const report = reports[input.Key.reportId];
@@ -31,8 +31,8 @@ async function fakeSend(command: { constructor: { name: string }; input: Row }) 
       ) {
         throw Object.assign(new Error('refused'), { name: 'ConditionalCheckFailedException' });
       }
-      report.status = values[':pending'] ?? values[':s'];
-      delete report.assignedTaskId;
+      report.status = values[':pending'] ?? values[':resolved'];
+      if (values[':pending']) delete report.assignedTaskId;
       return {};
     }
     case 'TransactWriteCommand':
@@ -71,5 +71,29 @@ describe('deleting a task', () => {
     assert.equal(reports.open.status, 'pending');
     assert.equal(reports.cleaned.status, 'resolved');
     assert.deepEqual(reports.moved, { status: 'assigned', assignedTaskId: 't2' });
+  });
+});
+
+describe('asking again to complete a finished task', () => {
+  it('finishes the reports the first request missed, and no others', async () => {
+    ddb.send = fakeSend as unknown as typeof ddb.send;
+    task = {
+      taskId: 't1',
+      status: 'completed',
+      crewLeadId: 'crew1',
+      crewIds: [],
+      reportIds: ['missed', 'reopened', 'moved'],
+    };
+    reports = {
+      missed: { status: 'in_progress', assignedTaskId: 't1' },
+      reopened: { status: 'pending' },
+      moved: { status: 'assigned', assignedTaskId: 't2' },
+    };
+    const { setTaskStatus } = await import('./service');
+    await setTaskStatus({ userId: 'crew1', actor: 'crew' }, 't1', { status: 'completed' });
+
+    assert.equal(reports.missed.status, 'resolved');
+    assert.equal(reports.reopened.status, 'pending');
+    assert.equal(reports.moved.status, 'assigned');
   });
 });

@@ -117,7 +117,7 @@ describe('role checks', () => {
       { name: 'X', email: 'x@preview.test', temporaryPassword: 'x', location: 'Molyko' },
     ],
     ['post', '/tasks', { title: 'X', scheduledAt: '2026-12-09T08:00:00Z' }],
-    ['patch', '/reports/r-any/status', { status: 'resolved' }],
+    ['patch', '/reports/r-any/status', { status: 'pending', reason: 'X' }],
     ['del', '/reports/r-any'],
     ['post', '/notifications/send', { title: 'X', message: 'Y' }],
     ['post', '/notifications', { userId: 'u-citizen-1', title: 'X', message: 'Y' }],
@@ -188,6 +188,13 @@ describe('role checks', () => {
     const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const forged = `${b64({ alg: 'none' })}.${b64({ sub: 'u-nobody', 'custom:role': 'ADMIN' })}.x`;
     assert.equal((await client(standIn.base, forged).get('/crew')).status, 403);
+  });
+
+  test('an admin cannot complete a task without evidence', async () => {
+    const { tasks } = (await as.admin.get('/tasks?limit=500')).body;
+    const open = tasks.find((t) => t.status === 'in_progress');
+    const res = await as.admin.patch(`/tasks/${open.taskId}/status`, { status: 'completed' });
+    assert.equal(res.status, 400);
   });
 
   test('an admin can use the admin routes', async () => {

@@ -68,6 +68,23 @@ test.describe('admin portal', () => {
     await expect(dialog).toBeHidden();
   });
 
+  test('a cleaned report is reopened with a reason', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const row = page.getByRole('row', { name: /Mile 17 motor park/ });
+    await expect(page.getByRole('button', { name: 'Reopen report' })).toHaveCount(2);
+    await row.getByRole('button', { name: 'Reopen report' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Reopen this report?' });
+    const confirm = dialog.getByRole('button', { name: 'Reopen report' });
+    await confirm.click();
+    await expect(dialog.getByText('Give a reason for reopening this report')).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Reason' }).fill('Half of it is still there');
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText('Waiting');
+    await expect(row.getByRole('button', { name: 'Reopen report' })).toHaveCount(0);
+  });
+
   test('task status menu saves through PATCH /tasks/{id}/status and updates the counts', async ({
     page,
   }) => {
