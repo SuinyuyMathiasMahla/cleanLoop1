@@ -217,6 +217,13 @@ describe('automatic assignment', () => {
     );
   });
 
+  it('tells the chosen crew where to go and by when, in both languages', () => {
+    const text = rules.autoAssignmentText({ address: 'Molyko' }, '2026-12-03T08:00:00.000Z');
+    assert.match(text.body, /near Molyko.*03\/12\/2026/);
+    assert.match(text.fr.body, /près de Molyko.*03\/12\/2026/);
+    assert.match(rules.autoAssignmentText({}, '2026-12-03T08:00:00.000Z').body, /your area/);
+  });
+
   it('explains to admins why a report needs manual assignment', () => {
     assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
     assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');

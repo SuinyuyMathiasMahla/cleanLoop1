@@ -8,7 +8,8 @@ import {
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
-import { notifyCitizenCommunity } from '../shared/notifications';
+import { sendTaskAssignmentEmail } from '../shared/emails';
+import { notifyCitizenCommunity, notifyUsers } from '../shared/notifications';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -108,6 +109,29 @@ async function crewCandidate(profile: Item): Promise<rules.CrewCandidate | null>
   return { userId: profile.userId, name: profile.name, ...coordinates };
 }
 
+/** The same alerts as a task made by an admin: in the app, by push and by email. */
+async function notifyAutoAssignment(
+  crew: Item,
+  task: ReturnType<typeof rules.autoTaskFor>,
+  report: Item,
+) {
+  const recipient = {
+    userId: crew.userId,
+    // With task alerts off the message is still kept in the app, just not pushed.
+    expoPushToken: crew.alerts?.tasks === false ? undefined : crew.expoPushToken,
+    language: crew.language,
+  };
+  await Promise.all([
+    notifyUsers(NOTIFICATIONS_TABLE, [recipient], {
+      type: 'task_assigned',
+      ...rules.autoAssignmentText(report, task.dueAt),
+      taskId: task.taskId,
+      reportId: report.reportId,
+    }),
+    crew.email ? sendTaskAssignmentEmail(crew.email, crew.name, task) : undefined,
+  ]);
+}
+
 /** Best effort: a failure here never undoes the report. */
 async function autoAssignReport(report: Item): Promise<void> {
   try {
@@ -151,17 +175,8 @@ async function autoAssignReport(report: Item): Promise<void> {
     console.log(
       `Auto-assigned report ${report.reportId} to crew ${choice.crew.userId}, ${choice.distanceKm.toFixed(2)} km away`,
     );
-    await repo.putNotification(
-      {
-        userId: choice.crew.userId,
-        type: 'task_assigned',
-        title: 'New task assigned',
-        body: `You have been assigned to a report near ${report.address ?? 'your area'}. It is due ${new Date(task.dueAt).toLocaleString()}.`,
-        taskId: task.taskId,
-        reportId: report.reportId,
-      },
-      task.createdAt,
-    );
+    const crewProfile = activeCrew.find((profile) => profile.userId === choice.crew.userId);
+    if (crewProfile) await notifyAutoAssignment(crewProfile, task, report);
   } catch (e) {
     const name = (e as { name?: string }).name;
     if (name === 'TransactionCanceledException') {
@@ -170,6 +185,14 @@ async function autoAssignReport(report: Item): Promise<void> {
     }
     console.error('Auto-assign error (non-fatal):', e);
   }
+}
+
+/** Runs on ReportCreated, in its own invocation, so the sender never waits for it. */
+export async function processCreatedReport(reportId: unknown): Promise<number> {
+  const report = typeof reportId === 'string' ? await repo.getReport(reportId) : undefined;
+  if (!report || report.status !== 'pending') return 0;
+  await autoAssignReport(report);
+  return 1;
 }
 
 /** Runs every minute: reads pending reports, oldest first, and tries to assign each. */
@@ -239,26 +262,27 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     caller?.userId,
   ).catch((error) => console.error('Community report notification error:', error));
 
-  eb.send(
-    new PutEventsCommand({
-      Entries: [
-        {
-          Source: 'cleanloop.reports',
-          DetailType: 'ReportCreated',
-          Detail: JSON.stringify({
-            reportId: report.reportId,
-            ward: report.ward,
-            type: report.type,
-            status: 'pending',
-          }),
-          EventBusName: `cleanloop-events-${STAGE}`,
-        },
-      ],
-    }),
-  ).catch((e) => console.error('EventBridge error:', e));
-
-  // Started without waiting; the sweep every minute retries anything it misses
-  autoAssignReport(report).catch((e) => console.error('autoAssignReport error:', e));
+  // Awaited: work left running after the response is frozen with the function. Automatic
+  // assignment starts from this event, and the sweep every minute covers a lost one.
+  await eb
+    .send(
+      new PutEventsCommand({
+        Entries: [
+          {
+            Source: 'cleanloop.reports',
+            DetailType: 'ReportCreated',
+            Detail: JSON.stringify({
+              reportId: report.reportId,
+              ward: report.ward,
+              type: report.type,
+              status: 'pending',
+            }),
+            EventBusName: `cleanloop-events-${STAGE}`,
+          },
+        ],
+      }),
+    )
+    .catch((e) => console.error('EventBridge error:', e));
   return { report };
 }
 

@@ -202,6 +202,19 @@ export function autoTaskFor(
   };
 }
 
+/** What the chosen crew member is told, in both app languages. */
+export function autoAssignmentText(report: { address?: unknown }, dueAt: string) {
+  const day = (locale: string) => new Date(dueAt).toLocaleDateString(locale, { timeZone: 'UTC' });
+  return {
+    title: 'New task assigned',
+    body: `You have been assigned to a report near ${report.address ?? 'your area'}. It is due ${day('en-GB')}.`,
+    fr: {
+      title: 'Nouvelle tâche',
+      body: `Un signalement près de ${report.address ?? 'votre zone'} vous a été attribué. À terminer avant le ${day('fr-FR')}.`,
+    },
+  };
+}
+
 /** Rounded to 100 m, as stored on the report. */
 export function roundDistanceKm(distanceKm: number): number {
   return Math.round(distanceKm * 10) / 10;

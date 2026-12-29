@@ -11,7 +11,7 @@ import { notifyCitizenCommunity, notifyUsers } from '../shared/notifications';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
-import { sendDueReminderEmail, sendTaskAssignmentEmail } from './emails';
+import { sendDueReminderEmail, sendTaskAssignmentEmail } from '../shared/emails';
 
 const s3 = new S3Client({});
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
