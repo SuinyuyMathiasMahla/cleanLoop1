@@ -136,6 +136,16 @@ describe('report lifecycle', () => {
     const link = await as.crew.get(`/tasks/${taskId}/evidence-upload?contentType=image/png`);
     assert.equal(link.status, 403);
   });
+
+  test('deleting the finished task leaves the cleaned report resolved', async () => {
+    const res = await as.admin.del(`/tasks/${taskId}`);
+    assert.equal(res.status, 200);
+    const status = await as.citizen.get(`/reports/${report.reportId}/status`);
+    assert.equal(status.body.status, 'resolved');
+
+    const tasks = await as.admin.get('/tasks?limit=500');
+    assert.ok(!tasks.body.tasks.some((t) => t.reportIds.includes(report.reportId)));
+  });
 });
 
 describe('a task that is taken back', () => {

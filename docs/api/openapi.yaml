@@ -717,8 +717,11 @@ paths:
       tags: [Tasks]
       operationId: deleteTask
       x-status: implemented
-      summary: Delete a task (admin); its reports go back to pending
-      description: Automatic assignment does not give those reports to the same crew lead again.
+      summary: Delete a task (admin); its unfinished reports go back to pending
+      description: |
+        Resolved reports stay resolved, and reports since moved to another task are left
+        alone. Automatic assignment does not give the released ones to the same crew lead
+        again.
       responses:
         '200':
           description: Deleted

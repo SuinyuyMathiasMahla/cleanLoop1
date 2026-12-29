@@ -87,7 +87,7 @@ stateDiagram-v2
     note right of assigned
         Admin PATCH /tasks/{id}/status can set scheduled, assigned, in_progress,
         completed or cancelled from any status, with no evidence.
-        DELETE /tasks/{id} removes the task and returns its reports to pending.
+        DELETE /tasks/{id} removes the task and returns its unfinished reports to pending.
     end note
 ```
 
