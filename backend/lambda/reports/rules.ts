@@ -172,6 +172,15 @@ export function chooseNearestCrew(
   return { kind: 'assign', crew: nearest, distanceKm: nearestKm };
 }
 
+/** Candidates minus the crews this report was already taken back from. */
+export function withoutSkippedCrew<T extends { userId: string }>(
+  candidates: T[],
+  skippedCrewIds: unknown,
+): T[] {
+  const skipped = new Set(Array.isArray(skippedCrewIds) ? skippedCrewIds : []);
+  return candidates.filter((candidate) => !skipped.has(candidate.userId));
+}
+
 export function maximumAssignDistanceKm(setting: string | undefined): number {
   const parsed = Number(setting);
   return setting && Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_ASSIGN_DISTANCE_KM;
@@ -225,12 +234,15 @@ export function manualAlertReason(distanceKm?: number): string {
 }
 
 export function manualAlertBody(
-  report: { reportId: string; address?: unknown },
+  report: { reportId: string; address?: unknown; skippedCrewIds?: unknown },
   distanceKm?: number,
 ): string {
+  const wasTakenBack = Array.isArray(report.skippedCrewIds) && report.skippedCrewIds.length > 0;
   const distance =
     distanceKm === undefined
-      ? 'No active crew member has a recorded location.'
+      ? wasTakenBack
+        ? 'Its task was cancelled or removed, and no other active crew member has a recorded location.'
+        : 'No active crew member has a recorded location.'
       : `The closest crew member is ${distanceKm.toFixed(1)} km away.`;
   return `Report ${report.reportId} at ${report.address ?? 'an unknown location'} remains pending. ${distance}`;
 }

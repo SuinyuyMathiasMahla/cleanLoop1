@@ -13,12 +13,12 @@ stateDiagram-v2
     [*] --> pending: POST /reports or /reports/guest / notify community, ReportCreated
     pending --> assigned: automatic assignment [crew within 25 km] / create task, notify crew
     pending --> assigned: admin creates a task with this report
-    assigned --> pending: admin deletes the task
+    assigned --> pending: admin deletes the task / skip its crew lead next time
     assigned --> in_progress: crew starts the task
     in_progress --> resolved: crew lead completes the task / notify community
     assigned --> resolved: crew lead completes the task / notify community
-    assigned --> pending: task cancelled
-    in_progress --> pending: task cancelled or deleted
+    assigned --> pending: task cancelled / skip its crew lead next time
+    in_progress --> pending: task cancelled or deleted / skip its crew lead next time
     pending --> pending: SLA sweep every minute [no crew in range] / alert admins, once a day
     resolved --> [*]
     note right of assigned

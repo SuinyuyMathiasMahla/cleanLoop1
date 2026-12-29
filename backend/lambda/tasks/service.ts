@@ -326,7 +326,7 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
     reportIds.map((reportId) =>
       status === 'in_progress'
         ? repo.startReport(reportId, task.taskId, now)
-        : repo.releaseReport(reportId, task.taskId, now),
+        : repo.releaseReport(reportId, task, now),
     ),
   );
   results.forEach((result, index) => {
@@ -459,7 +459,7 @@ export async function deleteTask(caller: Caller, taskId: string | undefined) {
   const now = new Date().toISOString();
   for (const reportId of (task.reportIds as string[]) ?? []) {
     await repo
-      .unlinkReport(reportId, now)
+      .unlinkReport(reportId, task, now)
       .catch((e) => console.error(`Failed to unlink report ${reportId}:`, e));
   }
   await notifyCrew(

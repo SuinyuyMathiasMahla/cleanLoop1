@@ -308,31 +308,38 @@ export async function startReport(reportId: string, taskId: string, now: string)
   });
 }
 
-export async function releaseReport(reportId: string, taskId: string, now: string): Promise<void> {
+/** Remembers the lead a report was taken back from, so automatic assignment passes them over. */
+const SKIP_CREW = 'skippedCrewIds = list_append(if_not_exists(skippedCrewIds, :noCrew), :skipped)';
+const skippedCrewOf = (task: Item) => ({
+  ':noCrew': [],
+  ':skipped': task.crewLeadId ? [task.crewLeadId] : [],
+});
+
+export async function releaseReport(reportId: string, task: Item, now: string): Promise<void> {
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression:
-      'SET #s = :pending, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
+    UpdateExpression: `SET #s = :pending, updatedAt = :now, ${SKIP_CREW} REMOVE assignedTaskId, assignedAt, startedAt`,
     ExpressionAttributeNames: { '#s': 'status' },
     ExpressionAttributeValues: {
       ':pending': 'pending',
       ':resolved': 'resolved',
-      ':taskId': taskId,
+      ':taskId': task.taskId,
       ':now': now,
+      ...skippedCrewOf(task),
     },
     ConditionExpression: '#s <> :resolved AND assignedTaskId = :taskId',
   });
 }
 
 /** Used when a task is deleted: its reports go back to pending whatever their state. */
-export async function unlinkReport(reportId: string, now: string): Promise<void> {
+export async function unlinkReport(reportId: string, task: Item, now: string): Promise<void> {
   await dbUpdate({
     TableName: REPORTS_TABLE,
     Key: { reportId },
-    UpdateExpression: 'SET #s = :s, updatedAt = :now REMOVE assignedTaskId, assignedAt, startedAt',
+    UpdateExpression: `SET #s = :s, updatedAt = :now, ${SKIP_CREW} REMOVE assignedTaskId, assignedAt, startedAt`,
     ExpressionAttributeNames: { '#s': 'status' },
-    ExpressionAttributeValues: { ':s': 'pending', ':now': now },
+    ExpressionAttributeValues: { ':s': 'pending', ':now': now, ...skippedCrewOf(task) },
   });
 }
 

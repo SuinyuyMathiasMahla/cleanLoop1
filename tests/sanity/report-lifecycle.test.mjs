@@ -135,6 +135,43 @@ describe('report lifecycle', () => {
   });
 });
 
+describe('a task that is taken back', () => {
+  const leadOf = async (reportId) => {
+    const tasks = await as.admin.get('/tasks?limit=500');
+    const open = tasks.body.tasks.filter(
+      (t) => t.reportIds.includes(reportId) && t.status === 'assigned',
+    );
+    assert.equal(open.length, 1, 'the report has one open task');
+    return open[0];
+  };
+
+  for (const way of ['cancelled', 'deleted']) {
+    test(`a report whose task was ${way} goes to another crew`, async () => {
+      const res = await as.citizen.post('/reports', {
+        type: 'overflow_bin',
+        ...NEAR_MOLYKO,
+        address: 'Taken back street, Molyko',
+      });
+      const { reportId } = res.body.report;
+      const first = await leadOf(reportId);
+      assert.equal(first.crewLeadId, 'u-crew-lead');
+
+      const taken =
+        way === 'cancelled'
+          ? await as.admin.patch(`/tasks/${first.taskId}/status`, {
+              status: 'cancelled',
+              reason: 'Truck broke down',
+            })
+          : await as.admin.del(`/tasks/${first.taskId}`);
+      assert.equal(taken.status, 200);
+
+      const second = await leadOf(reportId);
+      assert.notEqual(second.taskId, first.taskId);
+      assert.notEqual(second.crewLeadId, first.crewLeadId);
+    });
+  }
+});
+
 describe('reports out of range', () => {
   test('a report further than 25 km from every crew stays pending for an admin', async () => {
     const res = await as.citizen.post('/reports', {

@@ -224,6 +224,16 @@ describe('automatic assignment', () => {
     assert.match(rules.autoAssignmentText({}, '2026-12-03T08:00:00.000Z').body, /your area/);
   });
 
+  it('passes over a crew the report was already taken back from', () => {
+    const crew = [{ userId: 'c1' }, { userId: 'c2' }];
+    assert.deepEqual(rules.withoutSkippedCrew(crew, ['c1']), [{ userId: 'c2' }]);
+    assert.deepEqual(rules.withoutSkippedCrew(crew, undefined), crew);
+    assert.match(
+      rules.manualAlertBody({ reportId: 'r1', skippedCrewIds: ['c1'] }),
+      /cancelled or removed, and no other/,
+    );
+  });
+
   it('explains to admins why a report needs manual assignment', () => {
     assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
     assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');

@@ -718,6 +718,7 @@ paths:
       operationId: deleteTask
       x-status: implemented
       summary: Delete a task (admin); its reports go back to pending
+      description: Automatic assignment does not give those reports to the same crew lead again.
       responses:
         '200':
           description: Deleted
@@ -745,7 +746,8 @@ paths:
         photo uploaded for this task (JPEG, PNG or WebP, 10 MB at most) and attendance for
         every companion. Cancelling needs a `reason` (500 characters at most), which is
         stored on the task and sent to its crew. Starting the task moves its reports to
-        `in_progress`; cancelling returns them to `pending`. Completing resolves them and
+        `in_progress`; cancelling returns them to `pending`, and automatic assignment does
+        not give them to the same crew lead again. Completing resolves them and
         notifies the community.
       requestBody:
         required: true

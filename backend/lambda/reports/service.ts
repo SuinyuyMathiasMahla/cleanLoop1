@@ -140,8 +140,11 @@ async function autoAssignReport(report: Item): Promise<void> {
       return;
     }
     const point = { lat: Number(report.lat), lng: Number(report.lng) };
-    const activeCrew = (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
-      rules.isActiveCrew,
+    const activeCrew = rules.withoutSkippedCrew(
+      (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
+        rules.isActiveCrew,
+      ) as (Item & { userId: string })[],
+      report.skippedCrewIds,
     );
     const candidates = (await Promise.all(activeCrew.map(crewCandidate))).filter(
       (candidate): candidate is rules.CrewCandidate => candidate !== null,

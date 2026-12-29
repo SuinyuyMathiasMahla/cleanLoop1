@@ -284,7 +284,11 @@ function haversineKm(aLat, aLng, bLat, bLng) {
 
 function autoAssign(report) {
   const crew = db.users.filter(
-    (u) => u.role === 'CREW' && u.status === 'active' && u.locationLat != null,
+    (u) =>
+      u.role === 'CREW' &&
+      u.status === 'active' &&
+      u.locationLat != null &&
+      !report.skippedCrewIds?.includes(u.userId),
   );
   const ranked = crew
     .map((c) => ({ c, km: haversineKm(report.lat, report.lng, c.locationLat, c.locationLng) }))
@@ -578,9 +582,17 @@ function setReports(task, from, to) {
       r.assignedTaskId = null;
       delete r.assignedAt;
       delete r.startedAt;
+      r.skippedCrewIds = [...(r.skippedCrewIds ?? []), task.crewLeadId];
     }
     if (to === 'resolved') r.completedAt = now();
   }
+}
+/** The real API hands a released report to another crew on its next sweep, within a minute. */
+function releaseReports(task) {
+  setReports(task, ['assigned', 'in_progress'], 'pending');
+  db.reports
+    .filter((r) => task.reportIds.includes(r.reportId) && r.status === 'pending')
+    .forEach(autoAssign);
 }
 route('POST', '/tasks', ({ caller, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -672,7 +684,7 @@ route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
 route('DELETE', '/tasks/{taskId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const t = findTask(params.taskId);
-  setReports(t, ['assigned', 'in_progress'], 'pending');
+  releaseReports(t);
   db.tasks = db.tasks.filter((x) => x !== t);
   return { taskId: t.taskId, deleted: true };
 });
@@ -717,7 +729,7 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   t.status = status;
   t.updatedAt = now();
   if (status === 'in_progress') setReports(t, ['assigned'], 'in_progress');
-  if (status === 'cancelled') setReports(t, ['assigned', 'in_progress'], 'pending');
+  if (status === 'cancelled') releaseReports(t);
   if (status === 'completed') {
     t.completedAt = now();
     setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
