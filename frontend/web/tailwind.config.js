@@ -22,7 +22,7 @@ module.exports = {
         tonal: 'rgb(var(--primary) / 0.1)',
       },
       fontFamily: {
-        sans: ['Jost', '"Century Gothic"', 'Futura', 'Helvetica', 'Arial', 'sans-serif'],
+        sans: ['Figtree', 'system-ui', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
       },
       borderRadius: { card: '24px', hero: '32px', field: '16px' },
       letterSpacing: { display: '-0.035em', head: '-0.025em', body: '-0.01em' },

@@ -356,7 +356,7 @@ export function DashboardPage() {
             </div>
           ) : crew.length === 0 ? (
             <EmptyState
-              icon="group"
+              icon="crew"
               title={tr.board.crewEmpty}
               description={tr.board.crewEmptyBody}
             />

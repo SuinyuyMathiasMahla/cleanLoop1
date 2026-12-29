@@ -9,7 +9,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { BeforeAfter, Card, Empty, Skeleton } from '@/ui/blocks';
 import { Icon, IconName, Press, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
-import { brand, radius, space } from '@/theme/tokens';
+import { brand, font, radius, space } from '@/theme/tokens';
 import { dayLabel, formatTime, timeAgo, useT } from '@/i18n';
 import { afterPhoto, reportIdOf } from '@/utils/reports';
 
@@ -178,11 +178,7 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                       <Icon name={ICON[n.type] ?? 'bell'} size={18} color={c.onAvatar} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <T
-                        v="label"
-                        style={!n.read && { fontFamily: 'Jost_700Bold' }}
-                        numberOfLines={2}
-                      >
+                      <T v="label" style={!n.read && { fontFamily: font.bold }} numberOfLines={2}>
                         {n.title}
                       </T>
                       <T v="small" muted numberOfLines={2}>

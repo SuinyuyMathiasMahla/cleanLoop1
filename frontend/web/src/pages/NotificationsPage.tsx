@@ -180,7 +180,7 @@ export function NotificationsPage() {
                 </p>
               </div>
               <p className="mt-3 flex items-center gap-1.5 px-1 text-xs text-white/60">
-                <Icon name="group" size={14} />
+                <Icon name="crew" size={14} />
                 {recipientLabel(form.recipients)}
               </p>
             </div>
@@ -234,7 +234,7 @@ export function NotificationsPage() {
                       <div className="mt-2 flex flex-wrap gap-2">
                         {n.recipients && (
                           <span className="inline-flex h-7 items-center gap-1 rounded-full bg-sage px-2.5 text-xs font-semibold text-black">
-                            <Icon name="group" size={14} />
+                            <Icon name="crew" size={14} />
                             {recipientLabel(n.recipients)}
                           </span>
                         )}

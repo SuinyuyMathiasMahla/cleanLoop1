@@ -10,7 +10,7 @@ import { Field, useShake } from '@/ui/Field';
 import { Icon, T } from '@/ui/core';
 import { HowCard } from './home';
 import { useTheme, useThemeStore } from '@/theme/theme';
-import { radius, space } from '@/theme/tokens';
+import { font, radius, space } from '@/theme/tokens';
 import { useLangStore, useT } from '@/i18n';
 import { initialsOf } from '@/utils/format';
 
@@ -180,7 +180,7 @@ export function ProfileView({
           accessible
           accessibilityLabel={`${impact.headline.join(' ')} ${impact.sub}`}
         >
-          <T v="display" color={c.onHero} style={{ fontFamily: 'Jost_500Medium' }}>
+          <T v="display" color={c.onHero} style={{ fontFamily: font.medium }}>
             {impact.headline[0]}
           </T>
           <T v="display" color={c.onHero}>

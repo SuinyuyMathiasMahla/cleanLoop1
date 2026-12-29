@@ -63,14 +63,14 @@ export default function GuestLanding() {
           <Button
             label={tr.common.signUp}
             onPress={() => router.navigate('/auth/register')}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1 }}
           />
           <Button
             label={tr.guest.status}
             variant="tonal"
             icon="search"
             onPress={() => router.navigate('/(guest)/status')}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1 }}
           />
         </View>
         {error ? <Banner icon="offline" text={tr.common.slow} onPress={refresh} /> : null}

@@ -12,7 +12,7 @@ import { ReportSocial } from '@/components/ReportSocial';
 import { BeforeAfter, Card, Chip, Empty, SectionHead, StepRing, Tracker } from '@/ui/blocks';
 import { Icon, IconName, Press, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
-import { brand, maxContentWidth, radius, space } from '@/theme/tokens';
+import { brand, font, maxContentWidth, radius, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
 import {
   AnyReport,
@@ -386,7 +386,7 @@ export function HowCard({ action, onAction }: { action?: string; onAction?: () =
               }}
             />
             <Icon name={icons[i]} size={24} />
-            <T v="caption" style={{ fontFamily: 'Jost_600SemiBold' }} numberOfLines={1}>
+            <T v="caption" style={{ fontFamily: font.semibold }} numberOfLines={1}>
               {s}
             </T>
           </View>

@@ -16,7 +16,7 @@ const NAV: { to: string; icon: IconName; iconOn?: IconName; key: NavKey; badge?:
   { to: '/reports', icon: 'reports', iconOn: 'reportsOn', key: 'reports', badge: true },
   { to: '/tasks', icon: 'tasks', iconOn: 'tasksOn', key: 'tasks' },
   { to: '/task-records', icon: 'document', key: 'records' },
-  { to: '/crew', icon: 'group', key: 'crew' },
+  { to: '/crew', icon: 'crew', key: 'crew' },
   { to: '/crew-statistics', icon: 'chart', key: 'stats' },
   { to: '/notifications', icon: 'megaphone', key: 'notify' },
 ];

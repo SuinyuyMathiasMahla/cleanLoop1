@@ -17,7 +17,7 @@ import { Button } from './Button';
 import { RingMark } from './Logo';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/theme/theme';
-import { brand, maxContentWidth, motion, radius, space } from '@/theme/tokens';
+import { brand, font, maxContentWidth, motion, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 
 // ---------- Card ----------
@@ -181,7 +181,7 @@ export function Tracker({ status }: { status?: string }) {
         {s < 3 ? (
           <T v="small" muted>
             {tr.status.next}{' '}
-            <T v="small" style={{ fontFamily: 'Jost_600SemiBold' }}>
+            <T v="small" style={{ fontFamily: font.semibold }}>
               {tr.status.steps[s + 1]}
             </T>
           </T>

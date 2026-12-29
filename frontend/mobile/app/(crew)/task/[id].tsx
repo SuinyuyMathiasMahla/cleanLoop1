@@ -26,7 +26,7 @@ import { Banner, Card, Group, Row, Skeleton } from '@/ui/blocks';
 import { Icon, Press, T, haptic } from '@/ui/core';
 import { TaskStatusTag } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
-import { brand, radius, space } from '@/theme/tokens';
+import { brand, font, radius, space } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
 import { isNotStarted } from '@/utils/tasks';
 
@@ -356,7 +356,7 @@ export default function TaskDetail() {
                             <T
                               v="caption"
                               color={value === v && v ? c.onPrimary : c.ink}
-                              style={{ fontFamily: 'Jost_600SemiBold' }}
+                              style={{ fontFamily: font.semibold }}
                             >
                               {v ? tr.crew.present : tr.crew.absent}
                             </T>

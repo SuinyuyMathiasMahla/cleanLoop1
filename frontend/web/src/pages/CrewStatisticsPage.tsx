@@ -173,7 +173,7 @@ export function CrewStatisticsPage() {
         ) : error ? (
           <LoadError onRetry={() => void load()} />
         ) : rows.length === 0 ? (
-          <EmptyState icon="group" title={tr.stats.emptyTitle} description={tr.stats.emptyBody} />
+          <EmptyState icon="crew" title={tr.stats.emptyTitle} description={tr.stats.emptyBody} />
         ) : rows.every((r) => r.assigned === 0 && r.completed === 0) ? (
           <EmptyState
             icon="medal"

@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName, Press, T } from './core';
 import { useTheme } from '@/theme/theme';
-import { radius } from '@/theme/tokens';
+import { font, radius } from '@/theme/tokens';
 
 export interface TabSpec {
   name: string;
@@ -72,7 +72,7 @@ export function FloatingTabBar({
                 v="caption"
                 color={on ? c.ink : c.muted}
                 numberOfLines={1}
-                style={{ fontFamily: 'Jost_600SemiBold' }}
+                style={{ fontFamily: font.semibold }}
               >
                 {tab.label}
               </T>
@@ -81,7 +81,7 @@ export function FloatingTabBar({
                   <T
                     v="caption"
                     color={c.onPrimary}
-                    style={{ fontSize: 11, lineHeight: 14, fontFamily: 'Jost_700Bold' }}
+                    style={{ fontSize: 11, lineHeight: 14, fontFamily: font.bold }}
                   >
                     {tab.badge > 9 ? '9+' : tab.badge}
                   </T>

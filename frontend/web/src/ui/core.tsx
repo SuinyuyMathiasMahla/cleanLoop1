@@ -4,7 +4,7 @@ import { ICONS, IconName } from './icons';
 
 export type { IconName };
 
-/** A Solar icon. It takes the text colour of its parent. */
+/** A MingCute icon. It takes the text colour of its parent. */
 export function Icon({
   name,
   size = 20,

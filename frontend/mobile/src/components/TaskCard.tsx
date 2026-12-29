@@ -4,7 +4,7 @@ import type { Task } from '@/services/api';
 import { Card } from '@/ui/blocks';
 import { Icon, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
-import { brand, radius } from '@/theme/tokens';
+import { brand, font, radius } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
 import { isOverdue } from '@/utils/tasks';
 
@@ -30,7 +30,7 @@ export function TaskStatusTag({ task }: { task: Task }) {
       <T
         v="caption"
         color={strong ? c.onPrimary : task.status === 'completed' ? brand.black : c.ink}
-        style={{ fontFamily: 'Jost_600SemiBold' }}
+        style={{ fontFamily: font.semibold }}
       >
         {tr.crew.taskStatus[key] ?? key}
       </T>

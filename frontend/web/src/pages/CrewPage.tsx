@@ -264,7 +264,7 @@ export function CrewPage() {
       ) : crew.length === 0 ? (
         <div className="rounded-card bg-surface">
           <EmptyState
-            icon="group"
+            icon="crew"
             title={tr.crew.emptyTitle}
             description={tr.crew.emptyBody}
             action={
