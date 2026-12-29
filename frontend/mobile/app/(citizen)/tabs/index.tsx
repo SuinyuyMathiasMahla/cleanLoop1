@@ -91,7 +91,13 @@ export default function CitizenHome() {
         ) : myLoaded ? (
           <View style={{ gap: space.md }}>
             <SectionHead
-              title={moving > 1 ? tr.home.yoursMany(moving) : tr.home.yours}
+              title={
+                moving > 1
+                  ? tr.home.yoursMany(moving)
+                  : followed.length > 1
+                    ? tr.reports.title
+                    : tr.home.yours
+              }
               action={tr.common.seeAll}
               onAction={seeMine}
             />
@@ -99,7 +105,7 @@ export default function CitizenHome() {
               <FollowedReports reports={followed} onOpen={open} />
             ) : (
               <Empty
-                icon="checkCircle"
+                scene="clean"
                 title={tr.home.allDone}
                 body={tr.home.allDoneBody(
                   latest.address || typeLabel(tr, latest.type),

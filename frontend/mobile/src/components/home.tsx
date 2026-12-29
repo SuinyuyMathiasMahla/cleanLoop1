@@ -160,7 +160,7 @@ export function FollowedReports({
                 style={styles.bubble}
               >
                 <StepRing status={status}>
-                  <Thumb uri={r.photoUrl} size={58} round />
+                  <Thumb uri={cardPhoto(r)} size={58} round />
                 </StepRing>
                 <View style={[styles.bubbleLabel, on && { backgroundColor: c.primary }]}>
                   <T v="caption" color={on ? c.onPrimary : c.ink} numberOfLines={1}>
@@ -176,6 +176,9 @@ export function FollowedReports({
     </View>
   );
 }
+
+/** A cleaned report is shown by its cleanup photo, when the crew sent one. */
+const cardPhoto = (r: AnyReport) => (isCleaned(r) && afterPhoto(r)) || r.photoUrl;
 
 function Thumb({ uri, size, round }: { uri?: string; size: number; round?: boolean }) {
   const c = useTheme();
@@ -205,7 +208,7 @@ function LiveCard({ report, onPress }: { report: AnyReport; onPress: () => void 
             {place} · {timeAgo(tr, report.updatedAt ?? report.createdAt)}
           </T>
         </View>
-        <Thumb uri={(isCleaned(report) && afterPhoto(report)) || report.photoUrl} size={64} />
+        <Thumb uri={cardPhoto(report)} size={64} />
         <Icon name="chevronRight" size={20} color={c.muted} />
       </View>
       <View style={{ marginTop: 16 }}>
@@ -271,6 +274,8 @@ export function NeighbourFeed({
       ) : null}
       {posts.length === 0 ? (
         <Empty
+          scene={reports.length ? undefined : 'city'}
+          icon="filter"
           title={emptyTitle}
           body={emptyBody}
           action={filter === 'all' ? undefined : tr.home.showAll}
@@ -364,32 +369,60 @@ const STATUS_ICON: Record<string, IconName> = {
   resolved: 'checkCircle',
 };
 
-/** "How a report travels": the four steps, taught before they are needed. */
+/**
+ * "How a report travels": the four steps on the same ring the citizen's own photos get, so
+ * it is already familiar when the first report goes out. Tap a step to read what happens.
+ */
 export function HowCard({ action, onAction }: { action?: string; onAction?: () => void }) {
   const tr = useT();
   const c = useTheme();
-  const icons = ['send', 'crew', 'pin', 'checkCircle'] as const;
+  const [at, setAt] = useState(0);
+  const step = STEPS[at];
   return (
     <Card>
-      <T v="h2">{tr.home.how}</T>
-      <T v="small" muted style={{ marginTop: 6 }}>
-        {tr.home.howBody}
+      <T v="h2" accessibilityRole="header">
+        {tr.home.how}
       </T>
+      <View style={styles.howNow} accessibilityLiveRegion="polite">
+        <StepRing status={step} size={88}>
+          <View style={[styles.howIcon, styles.center, { backgroundColor: c.primary }]}>
+            <Icon name={HOW_ICON[step]} size={32} color={c.onPrimary} />
+          </View>
+        </StepRing>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="title">{tr.status.steps[at]}</T>
+          <T v="small" muted style={{ minHeight: 57 }}>
+            {tr.home.howSteps[at]}
+          </T>
+        </View>
+      </View>
       <View style={styles.howRow}>
-        {tr.status.steps.map((s, i) => (
-          <View key={s} style={{ flex: 1, gap: 8 }}>
+        {STEPS.map((s, i) => (
+          <Press
+            key={s}
+            onPress={() => setAt(i)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: i === at }}
+            accessibilityLabel={`${tr.status.step(i + 1)}, ${tr.status.steps[i]}`}
+            style={styles.howStep}
+          >
             <View
               style={{
                 height: 8,
                 borderRadius: 4,
-                backgroundColor: i === 0 ? c.barDone : c.barOff,
+                backgroundColor:
+                  i === at || at === STEPS.length - 1 ? c.barNow : i < at ? c.barDone : c.barOff,
               }}
             />
-            <Icon name={icons[i]} size={24} />
-            <T v="caption" style={{ fontFamily: font.semibold }} numberOfLines={1}>
-              {s}
+            <T
+              v="caption"
+              color={i === at ? c.ink : c.muted}
+              style={{ fontFamily: font.semibold }}
+              numberOfLines={1}
+            >
+              {tr.status.steps[i]}
             </T>
-          </View>
+          </Press>
         ))}
       </View>
       {action && onAction ? (
@@ -398,6 +431,14 @@ export function HowCard({ action, onAction }: { action?: string; onAction?: () =
     </Card>
   );
 }
+
+const STEPS = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
+const HOW_ICON: Record<(typeof STEPS)[number], IconName> = {
+  pending: 'camera',
+  assigned: 'crew',
+  in_progress: 'broom',
+  resolved: 'check',
+};
 
 /** Cleaned reports nearby as before-and-after cards; one sideways row on phones. */
 export function CleanedFeed({
@@ -425,7 +466,7 @@ export function CleanedFeed({
         onAction={onSeeAll}
       />
       {reports.length === 0 ? (
-        <Empty title={emptyTitle} body={emptyBody} />
+        <Empty scene="city" title={emptyTitle} body={emptyBody} />
       ) : (
         <ScrollView
           horizontal
@@ -549,7 +590,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  howRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  howNow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 14 },
+  howIcon: { width: 68, height: 68, borderRadius: 34 },
+  howRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  howStep: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 8, borderRadius: 12 },
   rx: { flexDirection: 'row', gap: 16, marginTop: 4 },
   rxItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 });

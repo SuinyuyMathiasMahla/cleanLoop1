@@ -84,26 +84,28 @@ export default function ReportsScreen() {
               </T>
             ) : null}
           </View>
-          <View
-            style={[styles.views, { backgroundColor: c.surface }]}
-            accessibilityRole="radiogroup"
-          >
-            {views.map((v) => {
-              const on = v.key === view;
-              return (
-                <Press
-                  key={v.key}
-                  onPress={() => setView(v.key)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={v.label}
-                  style={[styles.viewBtn, on && { backgroundColor: c.primary }]}
-                >
-                  <Icon name={v.icon} size={20} color={on ? c.onPrimary : c.muted} />
-                </Press>
-              );
-            })}
-          </View>
+          {source.length > 0 ? (
+            <View
+              style={[styles.views, { backgroundColor: c.surface }]}
+              accessibilityRole="radiogroup"
+            >
+              {views.map((v) => {
+                const on = v.key === view;
+                return (
+                  <Press
+                    key={v.key}
+                    onPress={() => setView(v.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={v.label}
+                    style={[styles.viewBtn, on && { backgroundColor: c.primary }]}
+                  >
+                    <Icon name={v.icon} size={20} color={on ? c.onPrimary : c.muted} />
+                  </Press>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
         <OutboxCard kind="citizen" />
 
@@ -126,12 +128,26 @@ export default function ReportsScreen() {
             ))}
           </View>
         ) : source.length === 0 ? (
-          <Empty
-            title={tr.reports.emptyTitle}
-            body={scope === 'mine' ? tr.reports.emptyBody : tr.reports.emptyCommunity}
-            action={scope === 'mine' ? tr.home.first : undefined}
-            onAction={() => router.navigate('/(citizen)/tabs/report')}
-          />
+          scope === 'mine' ? (
+            <Empty
+              scene="reports"
+              title={tr.reports.emptyTitle}
+              body={tr.reports.emptyBody}
+              action={tr.home.first}
+              actionIcon="camera"
+              onAction={() => router.navigate('/(citizen)/tabs/report')}
+              secondary={{ label: tr.reports.seeCity, onPress: () => setScope('community') }}
+            />
+          ) : (
+            <Empty
+              scene="city"
+              title={tr.home.feedEmpty.all[0]}
+              body={tr.home.feedEmpty.all[1]}
+              action={tr.home.report}
+              actionIcon="camera"
+              onAction={() => router.navigate('/(citizen)/tabs/report')}
+            />
+          )
         ) : view === 'grid' ? (
           <Grid reports={source} onOpen={open} />
         ) : view === 'list' ? (

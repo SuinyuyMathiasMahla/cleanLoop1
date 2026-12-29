@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures';
+import { API, test, expect } from '../fixtures';
 import { signInMobile, takePhoto } from './helpers';
 
 // citizen@preview.test (Ada Preview) has three reports: r-001 waiting, r-004 on site and
@@ -114,5 +114,32 @@ test.describe('citizen', () => {
     await sheet.getByRole('button', { name: 'Send' }).click();
     await expect(sheet).toContainText('Thank you, crew.');
     await expect(sheet).toContainText('Ada Preview');
+  });
+});
+
+test.describe('citizen with no reports', () => {
+  test('first sign-in explains the four steps and shows the city', async ({ page, request }) => {
+    await request.post(`${API}/__reset?data=first-login`);
+    await signInMobile(page, 'citizen@preview.test');
+    await expect(page.getByRole('heading', { name: 'How a report travels' })).toBeVisible();
+    await page.getByRole('button', { name: 'Step 3 of 4, On site' }).click();
+    await expect(page.getByText('The crew has arrived and is cleaning up.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Behind Bonduma junction/ })).toBeVisible();
+  });
+
+  test('Reports offers a first report or the city instead', async ({ page, request }) => {
+    await request.post(`${API}/__reset?data=first-login`);
+    await signInMobile(page, 'citizen@preview.test');
+    await page.getByRole('tab', { name: 'Reports' }).click();
+    await expect(page.getByRole('heading', { name: 'No reports yet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send your first report' })).toBeVisible();
+    await page.getByRole('button', { name: 'See reports around Buea' }).click();
+    await expect(page.getByRole('button', { name: /^Behind Bonduma junction/ })).toBeVisible();
+  });
+
+  test('a city with no reports says what will appear', async ({ page, request }) => {
+    await request.post(`${API}/__reset?data=empty`);
+    await signInMobile(page, 'citizen@preview.test');
+    await expect(page.getByRole('heading', { name: 'Be the first in Buea' })).toBeVisible();
   });
 });

@@ -970,12 +970,26 @@ Order of work, one page at a time and each reviewed before the next: citizen Hom
 report, my reports, report page, alerts, profile; guest home, tracking, sign in and sign up;
 crew home, tasks, task page, record; then the portal, starting with the board.
 
+### Font and icons for these patterns
+
+These replace Jost and Solar in both apps, wherever earlier sections name them.
+
+- **Figtree** (SIL Open Font License): round and plain like the lettering of Spotify and
+  Instagram, and easier to read than Jost at 12 to 14 px, French accents included.
+- **MingCute** (Apache 2.0): a 2 px rounded line with a filled partner for the selected
+  state, the way Instagram and WhatsApp mark the open tab. The refuse sack is our own.
+
 ### Citizen Home
 
 Top to bottom it answers: report something, what happened to mine, what is around me.
 
 - The mountain card shrinks to a strip once someone has reported before. A new account still
   gets the full card and the four steps explained.
+- First sign-in: tap a step to read what happens, on the same ring reports get later. The
+  city's real reports follow, so the page is never blank.
+- Empty screens and sections get a drawn scene: Buea under the mountain, with the four-step
+  ring as the sun, unlit when nothing is reported and full when all is clean; blank report
+  cards on Reports. A filter with no match keeps the short form.
 - My reports stay in the row until cleaned and for seven days after.
 - The feed leaves out reports already followed above and shows three posts at a time, so
   photos load only when asked for.

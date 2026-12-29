@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
 import { RingMark } from './Logo';
+import { Scene, SceneName } from './Scene';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/theme/theme';
 import { brand, font, maxContentWidth, motion, radius, space } from '@/theme/tokens';
@@ -282,46 +283,82 @@ export function BeforeAfter({
 
 // ---------- Empty and message states ----------
 
+/**
+ * What a list, search or screen says when it has nothing to show. A whole empty screen or
+ * section gets a `scene`; a filter with no match gets the short form with an icon.
+ */
 export function Empty({
   title,
   body,
   action,
   onAction,
+  actionIcon,
+  secondary,
   icon,
+  scene,
 }: {
   title: string;
   body?: string;
   action?: string;
   onAction?: () => void;
+  actionIcon?: IconName;
+  secondary?: { label: string; onPress: () => void };
   icon?: IconName;
+  scene?: SceneName;
 }) {
   const c = useTheme();
   return (
-    <Card style={styles.empty}>
-      <View style={styles.emptyRow}>
-        {icon ? (
-          <View style={[styles.emptyIcon, { backgroundColor: c.surface2 }]}>
-            <Icon name={icon} size={26} />
-          </View>
-        ) : (
-          <RingMark size={52} />
-        )}
-        <View style={{ flex: 1 }}>
-          <T v="title">{title}</T>
-          {body ? (
-            <T v="small" muted style={{ marginTop: 4 }}>
-              {body}
+    <Card style={scene ? styles.emptyScene : undefined}>
+      {scene ? (
+        <>
+          <Scene name={scene} />
+          <View style={styles.emptyWords}>
+            <T v="h2" center accessibilityRole="header">
+              {title}
             </T>
-          ) : null}
+            {body ? (
+              <T v="body" muted center style={{ maxWidth: 400 }}>
+                {body}
+              </T>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <View style={styles.emptyRow}>
+          {icon ? (
+            <View style={[styles.emptyIcon, { backgroundColor: c.surface2 }]}>
+              <Icon name={icon} size={26} />
+            </View>
+          ) : (
+            <RingMark size={52} />
+          )}
+          <View style={{ flex: 1 }}>
+            <T v="title">{title}</T>
+            {body ? (
+              <T v="small" muted style={{ marginTop: 4 }}>
+                {body}
+              </T>
+            ) : null}
+          </View>
         </View>
-      </View>
+      )}
       {action && onAction ? (
         <Button
           label={action}
+          icon={actionIcon}
           onPress={onAction}
           variant="primary"
           full
           style={{ marginTop: space.lg }}
+        />
+      ) : null}
+      {secondary ? (
+        <Button
+          label={secondary.label}
+          onPress={secondary.onPress}
+          variant="tonal"
+          full
+          style={{ marginTop: space.sm }}
         />
       ) : null}
     </Card>
@@ -667,7 +704,14 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
-  empty: { gap: 0 },
+  emptyScene: { padding: 12 },
+  emptyWords: {
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 18,
+    paddingBottom: 8,
+    paddingHorizontal: 8,
+  },
   emptyRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   emptyIcon: {
     width: 52,
