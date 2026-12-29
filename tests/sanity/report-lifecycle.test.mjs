@@ -71,11 +71,9 @@ describe('report lifecycle', () => {
     assert.equal((await as.crew2.get(`/tasks/${taskId}`)).status, 403, 'other crews cannot see it');
   });
 
-  test('other citizens hear about the new report', async () => {
+  test('other citizens are not alerted about it', async () => {
     const notes = await as.neighbour.get('/notifications');
-    assert.ok(
-      notes.body.data.some((n) => n.type === 'report_new' && n.reportId === report.reportId),
-    );
+    assert.ok(!notes.body.data.some((n) => n.reportId === report.reportId));
   });
 
   test('the crew starts the task and the report moves to in progress', async () => {
@@ -127,11 +125,85 @@ describe('report lifecycle', () => {
       notes.body.data.some((n) => n.type === 'report_resolved' && n.taskId === taskId),
       'the citizen is told the report was resolved',
     );
+    const others = await as.neighbour.get('/notifications');
+    assert.ok(
+      !others.body.data.some((n) => n.taskId === taskId || n.reportId === report.reportId),
+      'nobody else is',
+    );
   });
 
   test('a finished task takes no more evidence', async () => {
     const link = await as.crew.get(`/tasks/${taskId}/evidence-upload?contentType=image/png`);
     assert.equal(link.status, 403);
+  });
+});
+
+describe('a task that is taken back', () => {
+  const leadOf = async (reportId) => {
+    const tasks = await as.admin.get('/tasks?limit=500');
+    const open = tasks.body.tasks.filter(
+      (t) => t.reportIds.includes(reportId) && t.status === 'assigned',
+    );
+    assert.equal(open.length, 1, 'the report has one open task');
+    return open[0];
+  };
+
+  for (const way of ['cancelled', 'deleted']) {
+    test(`a report whose task was ${way} goes to another crew`, async () => {
+      const res = await as.citizen.post('/reports', {
+        type: 'overflow_bin',
+        ...NEAR_MOLYKO,
+        address: 'Taken back street, Molyko',
+      });
+      const { reportId } = res.body.report;
+      const first = await leadOf(reportId);
+      assert.equal(first.crewLeadId, 'u-crew-lead');
+
+      const taken =
+        way === 'cancelled'
+          ? await as.admin.patch(`/tasks/${first.taskId}/status`, {
+              status: 'cancelled',
+              reason: 'Truck broke down',
+            })
+          : await as.admin.del(`/tasks/${first.taskId}`);
+      assert.equal(taken.status, 200);
+
+      const second = await leadOf(reportId);
+      assert.notEqual(second.taskId, first.taskId);
+      assert.notEqual(second.crewLeadId, first.crewLeadId);
+    });
+  }
+});
+
+describe('sending the same report again', () => {
+  const payload = {
+    type: 'overflow_bin',
+    ...NEAR_MOLYKO,
+    address: 'Sent twice street, Molyko',
+    clientKey: 'sanity-0123456789abcdef',
+  };
+
+  test('a retry returns the first report and stores nothing new', async () => {
+    const first = await as.citizen.post('/reports', payload);
+    const again = await as.citizen.post('/reports', payload);
+    assert.equal(again.status, 201);
+    assert.equal(again.body.report.reportId, first.body.report.reportId);
+    assert.equal(again.body.report.trackingCode, first.body.report.trackingCode);
+
+    const mine = await as.citizen.get('/reports/mine?limit=100');
+    assert.equal(mine.body.reports.filter((r) => r.address === payload.address).length, 1);
+  });
+
+  test('the same key from someone else is a separate report', async () => {
+    const mine = await as.citizen.post('/reports', payload);
+    const theirs = await as.neighbour.post('/reports', payload);
+    assert.equal(theirs.status, 201);
+    assert.notEqual(theirs.body.report.reportId, mine.body.report.reportId);
+  });
+
+  test('a key too short to be random is refused', async () => {
+    const res = await as.citizen.post('/reports', { ...payload, clientKey: 'abc' });
+    assert.equal(res.status, 400);
   });
 });
 

@@ -7,15 +7,14 @@ import {
   getPresignedPutUrl,
   IMAGE_EXTENSIONS,
 } from '../shared/s3';
-import { notifyCitizenCommunity, notifyUsers } from '../shared/notifications';
+import { notifyReportResolved, notifyUsers } from '../shared/notifications';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
-import { sendDueReminderEmail, sendTaskAssignmentEmail } from './emails';
+import { sendDueReminderEmail, sendTaskAssignmentEmail } from '../shared/emails';
 
 const s3 = new S3Client({});
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 
 export class ServiceError extends Error {
@@ -110,51 +109,6 @@ async function notifyCrew(userIds: string[], title: string, body: string, taskId
       ),
     ),
   );
-}
-
-async function notifyCommunityTaskCompleted(task: Item, resolvedReports: Item[]) {
-  if (resolvedReports.length > 0) {
-    await Promise.all(
-      resolvedReports.map((report) =>
-        notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, {
-          type: 'report_resolved',
-          title: 'Report resolved',
-          body: `The waste issue reported at ${report.address ?? 'the reported location'} has been resolved.`,
-          fr: {
-            title: 'Signalement réglé',
-            body: `Le problème de déchets signalé à ${report.address ?? "l'endroit indiqué"} a été réglé.`,
-          },
-          reportId: report.reportId,
-          taskId: task.taskId,
-        }),
-      ),
-    );
-    return;
-  }
-
-  // A task with no reports: tell citizens and crew that the cleanup happened
-  const now = new Date().toISOString();
-  await repo.forEachUserWithRole(['CITIZEN', 'citizen', 'CREW', 'crew'], async (users) => {
-    logFailures(
-      'Failed to create notification',
-      await Promise.allSettled(
-        users
-          .filter((user) => !!user.userId)
-          .map((user) =>
-            repo.putNotification(
-              {
-                userId: user.userId,
-                type: 'task_updated',
-                title: 'Community cleanup completed',
-                body: `The crew completed "${task.title}".`,
-                taskId: task.taskId,
-              },
-              now,
-            ),
-          ),
-      ),
-    );
-  });
 }
 
 // ── POST /tasks ────────────────────────────────────────────────────────────
@@ -326,7 +280,7 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
     reportIds.map((reportId) =>
       status === 'in_progress'
         ? repo.startReport(reportId, task.taskId, now)
-        : repo.releaseReport(reportId, task.taskId, now),
+        : repo.releaseReport(reportId, task, now),
     ),
   );
   results.forEach((result, index) => {
@@ -337,7 +291,7 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
   });
 }
 
-async function resolveReports(task: Item, wasCompleted: boolean, now: string) {
+async function resolveReports(task: Item, now: string) {
   const reportIds: string[] = task.reportIds ?? [];
   const before = await repo.getReports(reportIds);
   const results = await Promise.allSettled(
@@ -347,11 +301,12 @@ async function resolveReports(task: Item, wasCompleted: boolean, now: string) {
     (report, index): report is Item =>
       !!report && report.status !== 'resolved' && results[index]?.status === 'fulfilled',
   );
-  if (resolvedNow.length > 0 || (!wasCompleted && reportIds.length === 0)) {
-    await notifyCommunityTaskCompleted(task, resolvedNow).catch((error) =>
-      console.error('Community task-completion notification error:', error),
-    );
-  }
+  logFailures(
+    'Report-resolved notification error',
+    await Promise.allSettled(
+      resolvedNow.map((report) => notifyReportResolved(NOTIFICATIONS_TABLE, report, task.taskId)),
+    ),
+  );
 }
 
 export async function setTaskStatus(
@@ -383,7 +338,7 @@ export async function setTaskStatus(
   await repo.setTaskStatus(task.taskId, status, now, extra);
 
   await moveReports(task, status, now);
-  if (status === 'completed') await resolveReports(task, task.status === 'completed', now);
+  if (status === 'completed') await resolveReports(task, now);
 
   const label = rules.STATUS_LABELS[status as rules.TaskStatus] ?? status;
   await notifyCrew(
@@ -459,7 +414,7 @@ export async function deleteTask(caller: Caller, taskId: string | undefined) {
   const now = new Date().toISOString();
   for (const reportId of (task.reportIds as string[]) ?? []) {
     await repo
-      .unlinkReport(reportId, now)
+      .unlinkReport(reportId, task, now)
       .catch((e) => console.error(`Failed to unlink report ${reportId}:`, e));
   }
   await notifyCrew(

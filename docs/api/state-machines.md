@@ -10,15 +10,15 @@ report flow needs them. GitHub renders the diagrams. Transition labels read
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending: POST /reports or /reports/guest / notify community, ReportCreated
+    [*] --> pending: POST /reports or /reports/guest / ReportCreated
     pending --> assigned: automatic assignment [crew within 25 km] / create task, notify crew
     pending --> assigned: admin creates a task with this report
-    assigned --> pending: admin deletes the task
+    assigned --> pending: admin deletes the task / skip its crew lead next time
     assigned --> in_progress: crew starts the task
-    in_progress --> resolved: crew lead completes the task / notify community
-    assigned --> resolved: crew lead completes the task / notify community
-    assigned --> pending: task cancelled
-    in_progress --> pending: task cancelled or deleted
+    in_progress --> resolved: crew lead completes the task / notify reporter
+    assigned --> resolved: crew lead completes the task / notify reporter
+    assigned --> pending: task cancelled / skip its crew lead next time
+    in_progress --> pending: task cancelled or deleted / skip its crew lead next time
     pending --> pending: SLA sweep every minute [no crew in range] / alert admins, once a day
     resolved --> [*]
     note right of assigned
@@ -49,7 +49,7 @@ stateDiagram-v2
 
     pending --> assigned: TaskAssigned (automatic or admin)
     assigned --> in_progress: crew starts the task
-    in_progress --> resolved: crew lead completes the task [evidence, attendance] / notify reporter and community
+    in_progress --> resolved: crew lead completes the task [evidence, attendance] / notify reporter
     assigned --> pending: task cancelled or deleted
     in_progress --> pending: task cancelled or deleted
     resolved --> pending: admin reopens [reason given] / new task needed
@@ -81,7 +81,7 @@ Rules:
 stateDiagram-v2
     [*] --> assigned: admin POST /tasks, or automatic assignment / notify crew
     assigned --> in_progress: crew on the task
-    in_progress --> completed: crew lead [1+ evidence photo, attendance for every companion] / resolve reports, notify community
+    in_progress --> completed: crew lead [1+ evidence photo, attendance for every companion] / resolve reports, notify their reporters
     assigned --> completed: crew lead [same guards]
     completed --> [*]
     note right of assigned

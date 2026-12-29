@@ -256,10 +256,9 @@ export function createSeed({ empty = false } = {}) {
     note(
       1,
       'u-citizen-1',
-      'report_new',
-      'New community report',
-      'A dumping issue was reported behind Bonduma junction.',
-      { reportId: 'r-002' },
+      'general',
+      'Cleanup day on Saturday',
+      'Bring gloves and meet at Bonduma junction at 8:00.',
     ),
     note(
       4,

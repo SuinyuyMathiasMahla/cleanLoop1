@@ -191,6 +191,17 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+/** Only the person who sent the report hears that it is resolved. */
+const notifyResolved = (r, taskId) =>
+  r.submittedBy &&
+  notify(
+    r.submittedBy,
+    'report_resolved',
+    'Report resolved',
+    `The waste issue you reported at ${r.address} has been resolved.`,
+    { reportId: r.reportId, taskId },
+  );
+
 // Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
 // normalizeCode.
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
@@ -218,7 +229,19 @@ function stepsOf(r, task) {
 }
 const firstName = (name) => (typeof name === 'string' && name.trim().split(/\s+/)[0]) || null;
 
-function presentReport(r, viewerId) {
+// Same rules as backend/lambda/reports/rules.ts: seesReporterDetails, roundCoordinate,
+// roundAddress. Only staff and the sender see the name and the exact position.
+const roundCoordinate = (v) => {
+  if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return v;
+  return Math.round(Number(v) * 1000) / 1000;
+};
+const roundAddress = (a) =>
+  typeof a === 'string' && COORDS.test(a) ? a.split(',').map(roundCoordinate).join(',') : a;
+
+function presentReport(r, caller) {
+  const viewerId = caller?.userId;
+  const showReporter =
+    isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
   const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
@@ -229,13 +252,17 @@ function presentReport(r, viewerId) {
     ward: cleanWard(r.ward),
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
-    address,
-    lat,
-    lng,
+    address: showReporter ? address : roundAddress(address),
+    lat: showReporter ? lat : roundCoordinate(lat),
+    lng: showReporter ? lng : roundCoordinate(lng),
     description,
     createdAt,
-    submitterName:
-      userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+    ...(showReporter
+      ? {
+          submitterName:
+            userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+        }
+      : {}),
     photoUrl: fileUrl(r.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
@@ -268,7 +295,11 @@ function haversineKm(aLat, aLng, bLat, bLng) {
 
 function autoAssign(report) {
   const crew = db.users.filter(
-    (u) => u.role === 'CREW' && u.status === 'active' && u.locationLat != null,
+    (u) =>
+      u.role === 'CREW' &&
+      u.status === 'active' &&
+      u.locationLat != null &&
+      !report.skippedCrewIds?.includes(u.userId),
   );
   const ranked = crew
     .map((c) => ({ c, km: haversineKm(report.lat, report.lng, c.locationLat, c.locationLng) }))
@@ -394,12 +425,25 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
+const createdView = ({
+  likedBy: _likes,
+  comments: _comments,
+  sentKey: _key,
+  skippedCrewIds: _skipped,
+  ...stored
+}) => stored;
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
+  if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
+    fail(400, 'Invalid body field "clientKey"');
+  const sentKey = body.clientKey && `${caller?.userId ?? 'guest'}:${body.clientKey}`;
+  const already = sentKey && db.reports.find((r) => r.sentKey === sentKey);
+  if (already) return [201, { report: createdView(already) }];
   if (body.photoKey)
     await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
+    ...(sentKey ? { sentKey } : {}),
     type,
     status: 'pending',
     trackingCode: newCode(),
@@ -421,20 +465,8 @@ async function saveReport({ caller, body }) {
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  db.users
-    .filter((u) => u.role === 'CITIZEN' && u.userId !== caller?.userId)
-    .forEach((u) =>
-      notify(
-        u.userId,
-        'report_new',
-        'New community report',
-        `A ${type === 'overflow' ? 'overflowing bin' : 'illegal dumping'} issue was reported at ${report.address}.`,
-        { reportId: report.reportId },
-      ),
-    );
   autoAssign(report);
-  const { likedBy: _likes, comments: _comments, ...stored } = report;
-  return [201, { report: stored }];
+  return [201, { report: createdView(report) }];
 }
 route('POST', '/reports', (ctx) => {
   if (!ctx.caller) fail(403, 'Forbidden');
@@ -442,11 +474,11 @@ route('POST', '/reports', (ctx) => {
 });
 route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
-function listByStatus(query, viewerId) {
+function listByStatus(query, caller) {
   const status = query.get('status');
   const items = db.reports.filter((r) => !status || r.status === status).sort(newestFirst);
   const { slice, nextKey } = page(items, query);
-  return { reports: slice.map((r) => presentReport(r, viewerId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports', ({ caller, query }) => {
   if (!caller) fail(403, 'Forbidden');
@@ -455,20 +487,18 @@ route('GET', '/reports', ({ caller, query }) => {
     if (ward) {
       const items = db.reports.filter((r) => r.ward === ward).sort(newestFirst);
       const { slice, nextKey } = page(items, query);
-      return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+      return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
     }
-    return listByStatus(query, caller.userId);
+    return listByStatus(query, caller);
   }
   return mine(caller, query);
 });
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
-route('GET', '/reports/public/authenticated', ({ caller, query }) =>
-  listByStatus(query, caller?.userId),
-);
+route('GET', '/reports/public/authenticated', ({ caller, query }) => listByStatus(query, caller));
 function mine(caller, query) {
   const items = db.reports.filter((r) => r.submittedBy === caller.userId).sort(newestFirst);
   const { slice, nextKey } = page(items, query, 20);
-  return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports/mine', ({ caller, query }) => {
   if (!caller) fail(403, 'Authentication required');
@@ -482,7 +512,7 @@ route('GET', '/reports/guest/presigned-upload', ({ query }) =>
   uploadLink('guest-uploads/', query.get('contentType')),
 );
 route('GET', '/reports/{reportId}', ({ caller, params }) => ({
-  report: presentReport(findReport(params.reportId), caller?.userId),
+  report: presentReport(findReport(params.reportId), caller),
 }));
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -538,13 +568,7 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   const wasResolved = r.status === 'resolved';
   Object.assign(r, { status: body.status, updatedAt: now() });
   if (body.status === 'resolved' && !wasResolved) {
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The waste issue reported at ${r.address} has been resolved.`,
-      { reportId: r.reportId },
-    );
+    notifyResolved(r);
   }
   return { reportId: r.reportId, status: r.status };
 });
@@ -562,9 +586,17 @@ function setReports(task, from, to) {
       r.assignedTaskId = null;
       delete r.assignedAt;
       delete r.startedAt;
+      r.skippedCrewIds = [...(r.skippedCrewIds ?? []), task.crewLeadId];
     }
     if (to === 'resolved') r.completedAt = now();
   }
+}
+/** The real API hands a released report to another crew on its next sweep, within a minute. */
+function releaseReports(task) {
+  setReports(task, ['assigned', 'in_progress'], 'pending');
+  db.reports
+    .filter((r) => task.reportIds.includes(r.reportId) && r.status === 'pending')
+    .forEach(autoAssign);
 }
 route('POST', '/tasks', ({ caller, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -656,7 +688,7 @@ route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
 route('DELETE', '/tasks/{taskId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const t = findTask(params.taskId);
-  setReports(t, ['assigned', 'in_progress'], 'pending');
+  releaseReports(t);
   db.tasks = db.tasks.filter((x) => x !== t);
   return { taskId: t.taskId, deleted: true };
 });
@@ -701,17 +733,14 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   t.status = status;
   t.updatedAt = now();
   if (status === 'in_progress') setReports(t, ['assigned'], 'in_progress');
-  if (status === 'cancelled') setReports(t, ['assigned', 'in_progress'], 'pending');
+  if (status === 'cancelled') releaseReports(t);
   if (status === 'completed') {
     t.completedAt = now();
-    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The crew completed "${t.title}".`,
-      { taskId: t.taskId },
+    const open = db.reports.filter(
+      (r) => t.reportIds.includes(r.reportId) && r.status !== 'resolved',
     );
+    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
+    open.filter((r) => r.status === 'resolved').forEach((r) => notifyResolved(r, t.taskId));
   }
   return { taskId: t.taskId, status };
 });

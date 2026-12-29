@@ -63,8 +63,8 @@ function addNotifications(db, userId, count) {
     db.notifications.push({
       notificationId: `n-bulk-${userId}-${i}`,
       userId,
-      type: ['report_new', 'task_updated', 'report_resolved'][i % 3],
-      title: ['New community report', 'Work started', 'Report resolved'][i % 3],
+      type: ['general', 'task_updated', 'report_resolved'][i % 3],
+      title: ['Cleanup day', 'Work started', 'Report resolved'][i % 3],
       body: `Update ${i + 1} for a report in ${WARDS[i % WARDS.length][0]}.`,
       taskId: null,
       reportId: null,

@@ -82,8 +82,15 @@ const routes: Record<string, Route> = {
 
 export async function handler(event: ApiEvent): Promise<APIGatewayProxyResult> {
   try {
-    if ((event as unknown as { source?: string }).source === 'aws.events') {
+    const { source, detail } = event as unknown as {
+      source?: string;
+      detail?: { reportId?: unknown };
+    };
+    if (source === 'aws.events') {
       return ok({ processed: await service.processPendingReports() });
+    }
+    if (source === 'cleanloop.reports') {
+      return ok({ processed: await service.processCreatedReport(detail?.reportId) });
     }
     const request = toApiRequest(event);
     console.log(`${request.method} ${request.path}`);

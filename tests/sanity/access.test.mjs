@@ -65,18 +65,37 @@ describe('guest reports', () => {
     assert.equal(res.body.reportId, reportId);
   });
 
-  test('the public report view does not show the guest phone number', async () => {
+  test('the public report view does not show who sent it', async () => {
     const res = await guest.get(`/reports/${reportId}`);
     assert.equal(res.status, 200);
     assert.ok(!res.text.includes(guestPhone));
+    assert.ok(!res.text.includes(guestName));
     assert.ok(!('guestPhone' in res.body.report));
+    assert.ok(!('submitterName' in res.body.report));
   });
 
-  test('the public feed does not show the guest phone number', async () => {
+  test('the public feed names nobody and rounds every position', async () => {
     const res = await guest.get('/reports/public?limit=500');
     assert.equal(res.status, 200);
     assert.ok(res.body.reports.some((r) => r.reportId === reportId));
     assert.ok(!res.text.includes(guestPhone));
+    for (const r of res.body.reports) {
+      assert.ok(!('submitterName' in r));
+      for (const value of [r.lat, r.lng]) {
+        if (value != null) assert.equal(value, Math.round(value * 1000) / 1000);
+      }
+    }
+  });
+
+  test('citizens see the name on their own reports only, staff on all of them', async () => {
+    const feed = await as.citizen.get('/reports/public/authenticated?limit=500');
+    const mine = await as.citizen.get('/reports/mine?limit=100');
+    const own = new Set(mine.body.reports.map((r) => r.reportId));
+    assert.ok(own.size > 0);
+    for (const r of feed.body.reports) assert.equal('submitterName' in r, own.has(r.reportId));
+
+    const seenByAdmin = await as.admin.get(`/reports/${reportId}`);
+    assert.equal(seenByAdmin.body.report.submitterName, guestName);
   });
 
   test('a guest cannot use a photo key from a signed-in upload folder', async () => {
