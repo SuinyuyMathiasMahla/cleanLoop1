@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
 import { RingMark } from './Logo';
+import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/theme/theme';
 import { brand, maxContentWidth, motion, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
@@ -119,6 +120,46 @@ export function StepBar({
           ]}
         />
       ))}
+    </View>
+  );
+}
+
+/** The same four steps as a ring around a photo, for places too small for the bar. */
+export function StepRing({
+  status,
+  size = 72,
+  children,
+}: {
+  status?: string;
+  size?: number;
+  children: React.ReactNode;
+}) {
+  const c = useTheme();
+  const s = stepOf(status);
+  const stroke = 4;
+  const r = (size - stroke) / 2;
+  const gap = 0.16; // radians left open between two steps, round caps included
+  const point = (angle: number) =>
+    `${size / 2 + r * Math.sin(angle)} ${size / 2 - r * Math.cos(angle)}`;
+  return (
+    <View
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        {[0, 1, 2, 3].map((i) => (
+          <Path
+            key={i}
+            d={`M ${point((i * Math.PI) / 2 + gap)} A ${r} ${r} 0 0 1 ${point(((i + 1) * Math.PI) / 2 - gap)}`}
+            stroke={s === 3 || i === s ? c.barNow : i < s ? c.barDone : c.barOff}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            fill="none"
+          />
+        ))}
+      </Svg>
+      {children}
     </View>
   );
 }

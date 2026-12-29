@@ -940,3 +940,48 @@ first"; a quiet area sees an invitation instead of the feed. Strings exist in En
 French. Checked at 375x667, 390x844, 412x915, 344x882, 540x720, 768x1024, 820x1180, 853x1280,
 1024x1366 and 1366x768: no sideways overflow, Report waste above the fold everywhere, text
 contrast 4.5:1 or more in both themes.
+
+## 7. Patterns from popular apps
+
+The Scrum Master asked for a redesign of every page built on the habits people already have
+from the apps they use daily. The look (sections 5 and 6) stays; what changes is how pages
+work. A pattern is used only where it answers a real question on that page, and it has to
+hold up on a cheap phone with slow data, in English and French.
+
+| Pattern                                              | Seen in             | In CleanLoop                                                                                              |
+| ---------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| Round photos with a ring, in a row at the top        | Instagram, WhatsApp | My reports on Home. The ring is the four steps, so progress shows without opening anything                |
+| One live card: what, where, what comes next          | Uber                | The chosen report, the crew's current task, the citizen's tracking page                                   |
+| Posts: place, photo, reactions                       | Instagram, Facebook | Reports around the city, with before and after photos once cleaned                                        |
+| Filter chips above a list, one tap                   | WhatsApp, Spotify   | Home feed, reports, tasks, alerts and the portal's lists                                                  |
+| Tabs by the thumb, main action always there          | WhatsApp, Instagram | The floating pill and camera key, on every main page                                                      |
+| Show it now, send it in the background               | Instagram, WhatsApp | Thanks, comments, read alerts; a photo starts uploading while the note is typed; sent, waiting and failed |
+| A list of conversations: unread first, latest line   | WhatsApp            | Alerts grouped by report, each opening that report                                                        |
+| A thread with updates in order                       | WhatsApp            | A report's page: steps, crew photos and comments in one timeline                                          |
+| Now playing: a slim bar that stays while you move on | Spotify             | The crew's open task, and a report on its way, above the tabs on pages other than Home                    |
+| Library: search, sort, pin, list or grid             | Spotify             | My reports, and saved views in the portal                                                                 |
+| A yearly look back                                   | Spotify             | Your impact, on Profile                                                                                   |
+
+Left out on purpose: endless scrolling and autoplay (data cost), disappearing content,
+follower counts and streaks (nothing here should reward reporting more than is true), and
+actions reachable only by a hidden gesture such as a double tap or a swipe.
+
+Order of work, one page at a time and each reviewed before the next: citizen Home, new
+report, my reports, report page, alerts, profile; guest home, tracking, sign in and sign up;
+crew home, tasks, task page, record; then the portal, starting with the board.
+
+### Citizen Home
+
+Top to bottom it answers: report something, what happened to mine, what is around me.
+
+- The mountain card shrinks to a strip once someone has reported before. A new account still
+  gets the full card and the four steps explained.
+- My reports stay in the row until cleaned and for seven days after.
+- The feed leaves out reports already followed above and shows three posts at a time, so
+  photos load only when asked for.
+
+Sources: [WhatsApp's 2024 design update](https://www.meta.com/design-at-meta/blog/whatsapp-user-interface-update/),
+[Spotify's Your Library](https://newsroom.spotify.com/2021-04-29/listeners-can-explore-their-spotify-collections-faster-and-easier-with-a-new-your-library-2/),
+[Uber's live trip status](https://www.uber.com/blog/live-activity-on-ios/),
+[Instagram on perceived speed](https://highscalability.com/3-secrets-to-lightning-fast-mobile-design-at-instagram/).
+The other rows come from knowing the apps, not from a published source.

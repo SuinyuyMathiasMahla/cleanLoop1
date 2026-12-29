@@ -34,7 +34,7 @@ function AuthGate() {
   useEffect(() => {
     if (!user) {
       useNotificationStore.getState().reset();
-      useReportStore.setState({ myReports: [], allReports: [] });
+      useReportStore.setState({ myReports: [], myLoaded: false, allReports: [] });
     }
   }, [user]);
 

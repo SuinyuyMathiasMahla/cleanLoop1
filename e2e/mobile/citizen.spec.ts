@@ -17,6 +17,37 @@ test.describe('citizen', () => {
     ).toBeVisible();
   });
 
+  test('Home follows the report picked from the row', async ({ page }) => {
+    const card = page.getByRole('button', { name: /^Checkpoint, along the stream/ });
+    await expect(card).toHaveCount(0);
+    await page.getByRole('button', { name: /^Show Checkpoint, along the stream/ }).click();
+    await expect(card).toBeVisible();
+    await card.click();
+    await expect(page.getByRole('heading', { name: 'Chi is on site' })).toBeVisible();
+  });
+
+  test('Home filters what happens around the city', async ({ page }) => {
+    const cleaned = page.getByRole('button', { name: /^Mile 17 motor park/ });
+    const waiting = page.getByRole('button', { name: /^Behind Bonduma junction/ });
+    await expect(waiting).toBeVisible();
+    await page.getByRole('button', { name: 'Cleaned', exact: true }).click();
+    await expect(cleaned).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await page.getByRole('button', { name: 'On the way', exact: true }).click();
+    await expect(waiting).toBeVisible();
+    await expect(cleaned).toHaveCount(0);
+  });
+
+  test('Home without a connection offers to try again', async ({ page }) => {
+    const lists = /\/reports\/(mine|public)/;
+    await page.route(lists, (route) => route.abort());
+    await page.reload();
+    await expect(page.getByText('No connection yet')).toBeVisible();
+    await page.unroute(lists);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Your reports, 2 on the way' })).toBeVisible();
+  });
+
   test('My reports loads the next page with See all', async ({ page }) => {
     // Force a page size of 2 (the app asks for 20) so the three seeded reports span two
     // pages and the "See all" request with `lastKey` is exercised.

@@ -40,11 +40,6 @@ export function newestFirst<T extends AnyReport>(list: T[]): T[] {
   );
 }
 
-/** The report a citizen most wants to see: the latest one still on its way. */
-export function activeReport<T extends AnyReport>(mine: T[]): T | undefined {
-  return newestFirst(mine.filter((r) => !isCleaned(r)))[0];
-}
-
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
 
 /** The report's ward name, or nothing when the field holds coordinates instead. */
@@ -105,6 +100,33 @@ export function cleanedThisWeek(all: AnyReport[], ward?: string, now = Date.now(
       isCleaned(r) &&
       now - time((r.completedAt as string | undefined) ?? r.updatedAt) <= WEEK_MS &&
       (!ward || wardOf(r) === ward),
+  );
+}
+
+/** Home follows a report until it is cleaned, and for a week after, so good news is seen. */
+export function followedReports<T extends AnyReport>(mine: T[], now = Date.now()): T[] {
+  return [
+    ...newestFirst(mine.filter((r) => !isCleaned(r))),
+    ...newestFirst(cleanedThisWeek(mine, undefined, now) as T[]),
+  ];
+}
+
+export type FeedFilter = 'all' | 'near' | 'moving' | 'cleaned';
+
+/** The neighbourhood feed: newest first, without the reports Home already follows above. */
+export function feedReports<T extends AnyReport>(
+  all: T[],
+  filter: FeedFilter,
+  { ward, followed }: { ward?: string; followed: AnyReport[] },
+): T[] {
+  const above = new Set(followed.filter((r) => !isCleaned(r)).map(reportIdOf));
+  return newestFirst(
+    all.filter((r) => {
+      if (above.has(reportIdOf(r))) return false;
+      if (filter === 'near') return !!ward && wardOf(r) === ward;
+      if (filter === 'moving') return !isCleaned(r);
+      return filter === 'all' || isCleaned(r);
+    }),
   );
 }
 

@@ -1,27 +1,36 @@
 import React, { useCallback, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { BrandHeader, Screen } from '@/ui/Screen';
-import { Banner, NumberTile, SectionHead, Skeleton } from '@/ui/blocks';
-import { CleanedFeed, HeroCard, HowCard, TrackerCard } from '@/components/home';
+import { Banner, Empty, SectionHead, Skeleton } from '@/ui/blocks';
+import { FollowedReports, HeroCard, HowCard, NeighbourFeed, ReportStrip } from '@/components/home';
 import { OutboxCard } from '@/components/OutboxCard';
 import { useReportStore } from '@/store/reportStore';
-import { useT } from '@/i18n';
+import { timeAgo, typeLabel, useT } from '@/i18n';
 import { space } from '@/theme/tokens';
 import {
-  activeReport,
-  cleanedThisWeek,
+  AnyReport,
+  followedReports,
   homeWard,
   isCleaned,
   newestFirst,
   reportIdOf,
 } from '@/utils/reports';
 
+/** Home answers three things in order: report, what happened to mine, what is around me. */
 export default function CitizenHome() {
   const router = useRouter();
   const tr = useT();
-  const { publicReports, myReports, isLoading, error, fetchPublicReports, fetchMyReports } =
-    useReportStore();
+  const {
+    publicReports,
+    publicLoaded,
+    myReports,
+    myLoaded,
+    isLoading,
+    error,
+    fetchPublicReports,
+    fetchMyReports,
+  } = useReportStore();
 
   const load = useCallback(() => {
     fetchPublicReports();
@@ -35,13 +44,13 @@ export default function CitizenHome() {
   );
 
   const ward = homeWard(myReports);
-  const active = activeReport(myReports);
-  const moving = myReports.filter((r) => !isCleaned(r)).length;
-  const cleaned = myReports.filter(isCleaned).length;
-  const feed = useMemo(() => newestFirst(publicReports.filter(isCleaned)), [publicReports]);
-  const nearby = cleanedThisWeek(publicReports, ward).length;
-  const firstLoad = isLoading && myReports.length === 0 && publicReports.length === 0;
+  const followed = useMemo(() => followedReports(myReports), [myReports]);
+  const moving = followed.filter((r) => !isCleaned(r)).length;
+  const latest = newestFirst(myReports)[0];
+  const newcomer = myLoaded && myReports.length === 0;
   const report = () => router.navigate('/(citizen)/tabs/report');
+  const open = (r: AnyReport) => router.navigate(`/(citizen)/report/${reportIdOf(r)}`);
+  const seeMine = () => router.navigate('/(citizen)/tabs/my-reports');
 
   return (
     <Screen
@@ -50,72 +59,65 @@ export default function CitizenHome() {
       refreshing={isLoading}
       onRefresh={load}
     >
-      <View style={styles.wrap}>
-        <HeroCard
-          place={ward ?? 'Buea'}
-          title={tr.home.hero}
-          sub={tr.home.heroSub}
-          action={tr.home.report}
-          onAction={report}
-        />
+      <View style={{ gap: space.xl }}>
+        {newcomer ? (
+          <HeroCard
+            place="Buea"
+            title={tr.home.hero}
+            sub={tr.home.heroSub}
+            action={tr.home.report}
+            onAction={report}
+          />
+        ) : (
+          <ReportStrip onPress={report} />
+        )}
 
         <OutboxCard kind="citizen" />
 
-        {error ? <Banner icon="offline" text={tr.common.slow} onPress={load} /> : null}
-
-        {firstLoad ? (
-          <>
-            <Skeleton height={130} r={24} />
-            <Skeleton height={150} r={24} />
-          </>
-        ) : myReports.length === 0 ? (
-          <HowCard action={tr.home.first} onAction={report} />
-        ) : (
-          <>
-            {active ? (
-              <View style={{ gap: space.md }}>
-                <SectionHead
-                  title={moving > 1 ? tr.home.yoursMany(moving) : tr.home.yours}
-                  action={moving > 1 ? tr.common.seeAll : undefined}
-                  onAction={() => router.navigate('/(citizen)/tabs/my-reports')}
-                />
-                <TrackerCard
-                  report={active}
-                  onPress={() => router.navigate(`/(citizen)/report/${reportIdOf(active)}`)}
-                />
-              </View>
-            ) : null}
-            <View style={{ gap: space.md }}>
-              <SectionHead title={tr.home.impact} />
-              <View style={styles.tiles}>
-                <NumberTile
-                  tone="hero"
-                  value={cleaned}
-                  suffix={`/${myReports.length}`}
-                  label={tr.home.cleanedOf}
-                  onPress={() => router.navigate('/(citizen)/tabs/my-reports')}
-                />
-                <NumberTile icon="crew" value={nearby} label={tr.home.nearCount} />
-              </View>
-            </View>
-          </>
-        )}
-
-        {!firstLoad ? (
-          <CleanedFeed
-            reports={feed}
-            onSeeAll={() => router.navigate('/(citizen)/tabs/my-reports?scope=community')}
-            onOpen={(r) => router.navigate(`/(citizen)/report/${reportIdOf(r)}`)}
-            emptyTitle={tr.home.quietTitle}
-            emptyBody={tr.home.quietBody}
+        {error && !myLoaded && !publicLoaded ? (
+          <Empty
+            icon="offline"
+            title={tr.home.unreachable}
+            body={tr.home.unreachableBody}
+            action={tr.common.retry}
+            onAction={load}
           />
+        ) : error ? (
+          <Banner icon="offline" text={tr.common.slow} onPress={load} />
+        ) : null}
+
+        {newcomer ? (
+          <HowCard />
+        ) : myLoaded ? (
+          <View style={{ gap: space.md }}>
+            <SectionHead
+              title={moving > 1 ? tr.home.yoursMany(moving) : tr.home.yours}
+              action={tr.common.seeAll}
+              onAction={seeMine}
+            />
+            {followed.length ? (
+              <FollowedReports reports={followed} onOpen={open} />
+            ) : (
+              <Empty
+                icon="checkCircle"
+                title={tr.home.allDone}
+                body={tr.home.allDoneBody(
+                  latest.address || typeLabel(tr, latest.type),
+                  timeAgo(tr, latest.completedAt ?? latest.updatedAt),
+                )}
+              />
+            )}
+          </View>
+        ) : !error ? (
+          <Skeleton height={210} r={24} />
+        ) : null}
+
+        {publicLoaded ? (
+          <NeighbourFeed reports={publicReports} followed={followed} ward={ward} onOpen={open} />
+        ) : !error ? (
+          <Skeleton height={300} r={24} />
         ) : null}
       </View>
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: { gap: space.xl },
-  tiles: { flexDirection: 'row', gap: space.md },
-});
