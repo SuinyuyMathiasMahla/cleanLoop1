@@ -292,8 +292,19 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
 }
 
 async function resolveReports(task: Item, now: string) {
-  const reportIds: string[] = task.reportIds ?? [];
-  const before = await repo.getReports(reportIds);
+  const ids: string[] = task.reportIds ?? [];
+  const found = await repo.getReports(ids);
+  // A repeated request only finishes what the first one missed: a report that was reopened
+  // since no longer belongs to this task.
+  const repeat = task.status === 'completed';
+  const due = ids
+    .map((reportId, index) => ({ reportId, report: found[index] }))
+    .filter(
+      ({ report }) =>
+        !repeat || (report?.assignedTaskId === task.taskId && report?.status !== 'resolved'),
+    );
+  const reportIds = due.map(({ reportId }) => reportId);
+  const before = due.map(({ report }) => report);
   const results = await Promise.allSettled(
     reportIds.map((reportId) => repo.resolveReport(reportId, now)),
   );
@@ -326,8 +337,15 @@ export async function setTaskStatus(
   if (problem) throw new ServiceError(problem.status, problem.message);
 
   const now = new Date().toISOString();
+  if (status === task.status) {
+    // The same request again: the first one may have stopped before its reports followed.
+    await moveReports(task, status, now);
+    if (status === 'completed') await resolveReports(task, now);
+    return { taskId: task.taskId, status };
+  }
+
   let extra: Record<string, unknown> = {};
-  if (status === 'completed' && caller.actor === 'crew') {
+  if (status === 'completed') {
     extra = await checkEvidence(task, body);
   }
   let reason = '';
@@ -335,7 +353,9 @@ export async function setTaskStatus(
     reason = rules.normalizeReason(body.reason);
     extra = { cancelReason: reason, cancelledAt: now, cancelledBy: caller.userId };
   }
-  await repo.setTaskStatus(task.taskId, status, now, extra);
+  if (!(await repo.setTaskStatus(task, status, now, extra))) {
+    throw new ServiceError(409, 'The task changed in the meantime. Refresh and try again');
+  }
 
   await moveReports(task, status, now);
   if (status === 'completed') await resolveReports(task, now);

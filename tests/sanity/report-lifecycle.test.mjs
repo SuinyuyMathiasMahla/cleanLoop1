@@ -137,6 +137,13 @@ describe('report lifecycle', () => {
     assert.equal(link.status, 403);
   });
 
+  test('a finished task cannot be moved, and asking for the same status is harmless', async () => {
+    const move = (body) => as.admin.patch(`/tasks/${taskId}/status`, body);
+    assert.equal((await move({ status: 'in_progress' })).status, 409);
+    assert.equal((await move({ status: 'cancelled', reason: 'Too late' })).status, 409);
+    assert.equal((await move({ status: 'completed' })).status, 200);
+  });
+
   test('deleting the finished task leaves the cleaned report resolved', async () => {
     const res = await as.admin.del(`/tasks/${taskId}`);
     assert.equal(res.status, 200);
@@ -145,6 +152,20 @@ describe('report lifecycle', () => {
 
     const tasks = await as.admin.get('/tasks?limit=500');
     assert.ok(!tasks.body.tasks.some((t) => t.reportIds.includes(report.reportId)));
+  });
+
+  test('an admin reopens the cleaned report only with a reason, and sets nothing else', async () => {
+    const move = (body) => as.admin.patch(`/reports/${report.reportId}/status`, body);
+    assert.equal((await move({ status: 'in_progress', reason: 'x' })).status, 409);
+    assert.equal((await move({ status: 'pending' })).status, 400);
+    assert.equal((await move({ status: 'pending', reason: 'Half of it is left' })).status, 200);
+    assert.equal((await move({ status: 'resolved', reason: 'x' })).status, 409);
+
+    const { body } = await as.citizen.get(`/reports/${report.reportId}`);
+    assert.equal(body.report.status, 'pending');
+    assert.equal(body.report.completedAt, null);
+    assert.deepEqual(body.report.evidencePhotoUrls, []);
+    assert.ok(!JSON.stringify(body).includes('Half of it is left'), 'the reason stays internal');
   });
 });
 

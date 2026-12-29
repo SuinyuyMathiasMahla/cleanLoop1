@@ -71,13 +71,7 @@ const routes: Record<string, Route> = {
   'GET /reports/{reportId}/status': async (_caller, _request, reportId) =>
     ok(await service.getReportStatus(reportId)),
   'PATCH /reports/{reportId}/status': async (caller, request, reportId) =>
-    ok(
-      await service.setReportStatus(
-        caller,
-        reportId,
-        bodyOf(request, schemas.setStatusBody).status,
-      ),
-    ),
+    ok(await service.setReportStatus(caller, reportId, bodyOf(request, schemas.setStatusBody))),
 };
 
 export async function handler(event: ApiEvent): Promise<APIGatewayProxyResult> {

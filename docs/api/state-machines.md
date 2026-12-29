@@ -20,18 +20,16 @@ stateDiagram-v2
     assigned --> pending: task cancelled / skip its crew lead next time
     in_progress --> pending: task cancelled or deleted / skip its crew lead next time
     pending --> pending: SLA sweep every minute [no crew in range] / alert admins, once a day
+    resolved --> pending: admin reopens [reason given] / free it from the finished task
     resolved --> [*]
-    note right of assigned
-        Admin PATCH /reports/{id}/status can set any status from any status.
-    end note
 ```
 
 Problems this shows:
 
 - Fixed in SCRUM-45: `in_progress` was never set when the crew started the task, so citizens see `assigned`
   until the report is resolved.
-- The admin override skips every rule, including moving a resolved report back to
-  pending without touching its task.
+- Fixed in #59: the admin override skipped every rule. `PATCH /reports/{id}/status` now only
+  reopens a resolved report, with a reason, and answers 409 to anything else.
 - Fixed in SCRUM-46: cancelling a task (`status = cancelled`) left its reports `assigned`. Only
   deleting the task returns them to `pending`.
 
@@ -83,10 +81,12 @@ stateDiagram-v2
     assigned --> in_progress: crew on the task
     in_progress --> completed: crew lead [1+ evidence photo, attendance for every companion] / resolve reports, notify their reporters
     assigned --> completed: crew lead [same guards]
+    assigned --> cancelled: admin [reason] / reports to pending
+    in_progress --> cancelled: admin [reason] / reports to pending
     completed --> [*]
+    cancelled --> [*]
     note right of assigned
-        Admin PATCH /tasks/{id}/status can set scheduled, assigned, in_progress,
-        completed or cancelled from any status, with no evidence.
+        PATCH /tasks/{id}/status allows only these steps, for admins too.
         DELETE /tasks/{id} removes the task and returns its unfinished reports to pending.
     end note
 ```
@@ -96,7 +96,8 @@ Problems this shows:
 - Fixed in SCRUM-44: nothing creates a `scheduled` task, but the daily reminder looked only for `scheduled`
   and `in_progress` tasks, so tasks in `assigned` (all of them, at first) never get a
   reminder.
-- An admin can complete a task without evidence, which resolves its reports.
+- Fixed in #59: an admin could complete a task without evidence, which resolved its reports,
+  and could move a finished task back.
 - Fixed in SCRUM-46: `cancelled` did not release the reports.
 
 ### Target
@@ -123,7 +124,6 @@ Rules:
   assignment SLA in `backend/config/sla.json` (60 minutes until S14 makes it editable)
   and alerts admins once.
 - Admins complete a task only through the same evidence rules, or cancel it.
-- Cancelling needs a reason (enforced since SCRUM-60). The other target rules are in
-  `backend/lambda/tasks/rules.ts` with tests; the status endpoint switches them on in
-  SCRUM-47 once the team agrees.
+- Cancelling needs a reason. `backend/lambda/tasks/rules.ts` holds these rules with their
+  tests. The code also lets the lead complete an `assigned` task that nobody marked started.
 - Deleting a task is kept for mistakes made within a few minutes; afterwards, cancel.

@@ -208,25 +208,39 @@ export async function forEachPendingReport(visit: (reports: Item[]) => Promise<v
   } while (lastKey);
 }
 
-/** Admin override; returns the report as it was, or undefined when there is none. */
-export async function setReportStatus(
+/**
+ * Puts a cleaned report back in the queue, free of its finished task. `slaEscalatedAt` is
+ * set because the report is old: the watchdog would call it overdue before the next sweep
+ * could assign it. Returns false, and changes nothing, when it is no longer resolved.
+ */
+export async function reopenReport(
   reportId: string,
-  status: string,
+  by: string,
+  reason: string,
   now: string,
-): Promise<Item | undefined> {
+): Promise<boolean> {
   try {
-    const result = await dbUpdate({
+    await dbUpdate({
       TableName: REPORTS_TABLE,
       Key: { reportId },
-      UpdateExpression: 'SET #s = :s, updatedAt = :now',
+      UpdateExpression:
+        'SET #s = :pending, reopenedAt = :now, reopenedBy = :by, reopenReason = :reason, ' +
+        'slaEscalatedAt = :now, updatedAt = :now ' +
+        'REMOVE assignedTaskId, assignedCrewId, assignedCrewName, assignedDistanceKm, ' +
+        'assignedAt, startedAt, completedAt, manualAssignmentAlertedAt, manualAssignmentAlertReason',
       ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':s': status, ':now': now },
-      ConditionExpression: 'attribute_exists(reportId)',
-      ReturnValues: 'ALL_OLD',
+      ExpressionAttributeValues: {
+        ':pending': 'pending',
+        ':resolved': 'resolved',
+        ':by': by,
+        ':reason': reason,
+        ':now': now,
+      },
+      ConditionExpression: '#s = :resolved',
     });
-    return result.Attributes;
+    return true;
   } catch (error) {
-    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
     throw error;
   }
 }

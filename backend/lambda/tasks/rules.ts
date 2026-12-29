@@ -124,11 +124,8 @@ export function isOnTask(task: TaskCrew, userId: string): boolean {
   return taskMemberIds(task).includes(userId);
 }
 
-/**
- * The target task lifecycle from docs/api/state-machines.md. `PATCH /tasks/{id}/status`
- * does not enforce it yet for admins: that needs the team's agreement (SCRUM-47).
- */
-const TARGET_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
+/** The task lifecycle from docs/api/state-machines.md, for admins and crew alike. */
+const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   scheduled: ['assigned', 'in_progress', 'cancelled'],
   assigned: ['assigned', 'in_progress', 'completed', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
@@ -136,8 +133,8 @@ const TARGET_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   cancelled: [],
 };
 
-export function isTargetTransition(from: unknown, to: TaskStatus): boolean {
-  return isTaskStatus(from) && TARGET_TRANSITIONS[from].includes(to);
+export function isAllowedTransition(from: unknown, to: TaskStatus): boolean {
+  return isTaskStatus(from) && TRANSITIONS[from].includes(to);
 }
 
 export type TaskActor = 'admin' | 'crew' | 'other';
@@ -151,8 +148,9 @@ export interface StatusChange {
 }
 
 /**
- * Who may set which status. Admins may set any status; crew on the task may start it,
- * and only the lead may complete it. A cancellation always needs a reason.
+ * Who may set which status, and from where. Crew on the task may start it, and only the
+ * lead may complete it. A cancellation always needs a reason. Asking for the status the
+ * task already has is allowed, so a phone can safely send its request again.
  */
 export function checkStatusChange(change: StatusChange): RuleError | null {
   const { task, to, actor, callerId } = change;
@@ -184,6 +182,10 @@ export function checkStatusChange(change: StatusChange): RuleError | null {
         message: `The reason must be ${MAX_CANCEL_REASON_LENGTH} characters or fewer`,
       };
     }
+  }
+  if (to !== task.status && !isAllowedTransition(task.status, to)) {
+    const now = isTaskStatus(task.status) ? STATUS_LABELS[task.status] : String(task.status);
+    return { status: 409, message: `A task that is ${now} cannot become ${STATUS_LABELS[to]}` };
   }
   return null;
 }

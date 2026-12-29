@@ -9,7 +9,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { sendTaskAssignmentEmail } from '../shared/emails';
-import { notifyReportResolved, notifyUsers } from '../shared/notifications';
+import { notifyUsers } from '../shared/notifications';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -472,20 +472,19 @@ export async function addComment(
 export async function setReportStatus(
   caller: Caller | null,
   reportId: string | undefined,
-  status: unknown,
+  { status, reason }: { status?: unknown; reason?: unknown },
 ) {
   if (!caller?.isAdmin) throw forbidden('Admin only');
-  if (!reportId) throw badRequest('reportId required');
   if (!rules.isReportStatus(status)) {
     throw badRequest(`status must be one of: ${rules.REPORT_STATUSES.join(', ')}`);
   }
-  const before = await repo.setReportStatus(reportId, status, new Date().toISOString());
-  if (!before) throw notFound();
-
-  if (status === 'resolved' && before.status !== 'resolved') {
-    await notifyReportResolved(NOTIFICATIONS_TABLE, before).catch((error) =>
-      console.error('Report-resolved notification error:', error),
-    );
+  const report = await loadReport(reportId);
+  if (report.status === status) return { reportId, status };
+  const reopening = rules.checkReopen(report.status, status, reason);
+  if ('status' in reopening) throw new ServiceError(reopening.status, reopening.message);
+  const now = new Date().toISOString();
+  if (!(await repo.reopenReport(report.reportId, caller.userId, reopening.reason, now))) {
+    throw new ServiceError(409, 'The report changed in the meantime. Refresh and try again');
   }
   return { reportId, status };
 }

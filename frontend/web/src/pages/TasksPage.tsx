@@ -8,6 +8,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select, Textarea } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
+import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Avatar, Banner, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
@@ -37,8 +38,15 @@ const EMPTY: TaskForm = {
 };
 const MAX_COMPANIONS = 3;
 
-// Every task starts `assigned` (docs/api/state-machines.md); nothing creates `scheduled`.
-const STATUSES: TaskStatus[] = ['assigned', 'in_progress', 'completed', 'cancelled'];
+// The steps an admin can take from each status (docs/api/state-machines.md). Completing is
+// not here: it needs evidence photos and attendance, which the crew lead sends from the app.
+const NEXT: Record<TaskStatus, TaskStatus[]> = {
+  scheduled: ['in_progress', 'cancelled'],
+  assigned: ['in_progress', 'cancelled'],
+  in_progress: ['cancelled'],
+  completed: [],
+  cancelled: [],
+};
 
 const isOverdue = (t: { status: string; dueAt?: string }) => {
   if (t.status === 'completed' || t.status === 'cancelled') return false;
@@ -80,10 +88,6 @@ export function TasksPage() {
 
   // Cancelling needs a reason (PATCH /tasks/{id}/status requires it), so it opens a dialog.
   const [toCancel, setToCancel] = useState<Task | null>(null);
-  const [reason, setReason] = useState('');
-  const [cancelTried, setCancelTried] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [cancelState, setCancelState] = useState<ButtonState>('idle');
 
   useEffect(() => {
     void fetchTasks();
@@ -200,34 +204,9 @@ export function TasksPage() {
   const changeStatus = (t: Task, status: TaskStatus) => {
     if (status === 'cancelled') {
       setToCancel(t);
-      setReason('');
-      setCancelTried(false);
-      setCancelError(null);
-      setCancelState('idle');
       return;
     }
     void setTaskStatus(t.taskId, status).catch(() => undefined);
-  };
-
-  const closeCancel = () => {
-    if (cancelState === 'loading') return;
-    setToCancel(null);
-  };
-
-  const confirmCancel = async () => {
-    if (!toCancel) return;
-    setCancelTried(true);
-    if (!reason.trim()) return shake();
-    setCancelState('loading');
-    setCancelError(null);
-    try {
-      await setTaskStatus(toCancel.taskId, 'cancelled', reason.trim());
-      setCancelState('done');
-      setTimeout(() => setToCancel(null), 700);
-    } catch (err) {
-      setCancelState('idle');
-      setCancelError(err instanceof Error ? err.message : tr.tasks.errCancel);
-    }
   };
 
   const confirmDelete = async () => {
@@ -252,18 +231,8 @@ export function TasksPage() {
     { label: tr.status.overdue, value: tasks.filter(isOverdue).length, strong: true },
   ];
 
-  const statusOptions = (t: Task) => [
-    ...(STATUSES.includes(t.status)
-      ? []
-      : [
-          {
-            value: t.status,
-            label: (tr.status as Record<string, string>)[t.status] ?? t.status,
-            disabled: true,
-          },
-        ]),
-    ...STATUSES.map((s) => ({ value: s, label: tr.status[s] })),
-  ];
+  const statusOptions = (t: Task) =>
+    [t.status, ...NEXT[t.status]].map((s) => ({ value: s, label: tr.status[s] }));
 
   const others = active.filter((c) => c.crewId !== form.crewLeadId);
   const crewOthers = active.filter((c) => c.crewId !== crewTask?.crewLeadId);
@@ -386,12 +355,14 @@ export function TasksPage() {
                   </Td>
                   <Td>
                     <div className="flex items-center gap-1">
-                      <PillSelect
-                        label={tr.tasks.move}
-                        value={t.status}
-                        onChange={(e) => changeStatus(t, e.target.value as TaskStatus)}
-                        options={statusOptions(t)}
-                      />
+                      {NEXT[t.status].length > 0 && (
+                        <PillSelect
+                          label={tr.tasks.move}
+                          value={t.status}
+                          onChange={(e) => changeStatus(t, e.target.value as TaskStatus)}
+                          options={statusOptions(t)}
+                        />
+                      )}
                       <IconButton
                         icon="trash"
                         label={tr.tasks.delete}
@@ -551,41 +522,19 @@ export function TasksPage() {
         </div>
       </Modal>
 
-      <Modal
-        isOpen={!!toCancel}
-        onClose={closeCancel}
-        title={tr.tasks.cancelTitle}
-        size="md"
-        footer={
-          <>
-            <Button variant="tonal" onClick={closeCancel}>
-              {tr.tasks.keepTask}
-            </Button>
-            <Button variant="danger" state={cancelState} onClick={() => void confirmCancel()}>
-              {tr.tasks.cancelTask}
-            </Button>
-          </>
-        }
-      >
-        <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
-          <p className="text-base leading-relaxed text-muted">
-            {tr.tasks.cancelBody(toCancel?.title ?? '')}
-          </p>
-          {cancelError && <Banner tone="error">{cancelError}</Banner>}
-          <Textarea
-            label={tr.tasks.reason}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            error={reason.trim() ? undefined : tr.tasks.errReason}
-            showError={cancelTried}
-            hint={tr.tasks.reasonHint}
-            maxLength={500}
-            counter={`${reason.length}/500`}
-            rows={3}
-            required
-          />
-        </div>
-      </Modal>
+      {toCancel && (
+        <ReasonModal
+          title={tr.tasks.cancelTitle}
+          body={tr.tasks.cancelBody(toCancel.title)}
+          hint={tr.tasks.reasonHint}
+          errors={{ missing: tr.tasks.errReason, failed: tr.tasks.errCancel }}
+          keep={tr.tasks.keepTask}
+          action={tr.tasks.cancelTask}
+          danger
+          onConfirm={(reason) => setTaskStatus(toCancel.taskId, 'cancelled', reason)}
+          onClose={() => setToCancel(null)}
+        />
+      )}
 
       <Confirm
         isOpen={!!toDelete}

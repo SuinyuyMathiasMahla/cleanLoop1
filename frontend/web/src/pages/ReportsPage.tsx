@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useReportStore, Report, ReportStatus, ReportType } from '../store/reportStore';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, IconButton } from '../components/common/Button';
-import { Input, PillSelect, Select } from '../components/common/Input';
+import { Input, Select } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
+import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
@@ -29,7 +30,7 @@ export function ReportsPage() {
     listError: loadError,
     filters,
     fetchList,
-    updateStatus,
+    reopenReport,
     deleteReport,
     setFilters,
     setSelectedReport,
@@ -38,7 +39,7 @@ export function ReportsPage() {
 
   const [search, setSearch] = useState(filters.search ?? '');
   const [view, setView] = useState<Report | null>(null);
-  const [updating, setUpdating] = useState<string | null>(null);
+  const [toReopen, setToReopen] = useState<Report | null>(null);
   const [toDelete, setToDelete] = useState<Report | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,20 +74,6 @@ export function ReportsPage() {
     filters.dateFrom ||
     filters.dateTo
   );
-  const statusOptions = STATUSES.map((s) => ({ value: s, label: tr.status[s] }));
-
-  const changeStatus = async (id: string, status: ReportStatus) => {
-    setUpdating(id);
-    setError(null);
-    try {
-      await updateStatus(id, status);
-      setView((v) => (v && v.reportId === id ? { ...v, status } : v));
-    } catch {
-      setError(tr.reports.errStatus);
-    } finally {
-      setUpdating(null);
-    }
-  };
 
   const confirmDelete = async () => {
     if (!toDelete) return;
@@ -315,15 +302,14 @@ export function ReportsPage() {
                           size="sm"
                           onClick={() => setView(r)}
                         />
-                        <PillSelect
-                          label={tr.reports.move}
-                          value={r.status}
-                          disabled={updating === r.reportId}
-                          onChange={(e) =>
-                            void changeStatus(r.reportId, e.target.value as ReportStatus)
-                          }
-                          options={statusOptions}
-                        />
+                        {r.status === 'resolved' && (
+                          <IconButton
+                            icon="refresh"
+                            label={tr.reports.reopen}
+                            size="sm"
+                            onClick={() => setToReopen(r)}
+                          />
+                        )}
                         <IconButton
                           icon="trash"
                           label={tr.reports.delete}
@@ -373,9 +359,23 @@ export function ReportsPage() {
           title={tr.reports.detailTitle(shortId(view.reportId, 8))}
           size="lg"
           footer={
-            <Button variant="ghost" icon="trash" onClick={() => setToDelete(view)}>
-              {tr.reports.delete}
-            </Button>
+            <>
+              <Button variant="ghost" icon="trash" onClick={() => setToDelete(view)}>
+                {tr.reports.delete}
+              </Button>
+              {view.status === 'resolved' && (
+                <Button
+                  variant="tonal"
+                  icon="refresh"
+                  onClick={() => {
+                    setToReopen(view);
+                    setView(null);
+                  }}
+                >
+                  {tr.reports.reopen}
+                </Button>
+              )}
+            </>
           }
         >
           <div className="space-y-6">
@@ -424,16 +424,21 @@ export function ReportsPage() {
                 </p>
               </div>
             )}
-
-            <Select
-              label={tr.reports.move}
-              value={view.status}
-              disabled={updating === view.reportId}
-              onChange={(e) => void changeStatus(view.reportId, e.target.value as ReportStatus)}
-              options={statusOptions}
-            />
           </div>
         </Modal>
+      )}
+
+      {toReopen && (
+        <ReasonModal
+          title={tr.reports.reopenTitle}
+          body={tr.reports.reopenBody(toReopen.address || typeLabel(tr, toReopen.type))}
+          hint={tr.reports.reopenHint}
+          errors={{ missing: tr.reports.errReopenReason, failed: tr.reports.errReopen }}
+          keep={tr.reports.keepCleaned}
+          action={tr.reports.reopen}
+          onConfirm={(reason) => reopenReport(toReopen.reportId, reason)}
+          onClose={() => setToReopen(null)}
+        />
       )}
 
       <Confirm
