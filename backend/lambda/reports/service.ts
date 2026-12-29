@@ -8,7 +8,8 @@ import {
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
-import { notifyCitizenCommunity } from '../shared/notifications';
+import { sendTaskAssignmentEmail } from '../shared/emails';
+import { notifyReportResolved, notifyUsers } from '../shared/notifications';
 import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
@@ -19,7 +20,6 @@ const s3 = new S3Client({});
 const eb = new EventBridgeClient({});
 const cognito = new CognitoIdentityProviderClient({});
 const USER_POOL_ID = process.env.USER_POOL_ID!;
-const USERS_TABLE = process.env.USERS_TABLE!;
 const NOTIFICATIONS_TABLE = process.env.NOTIFICATIONS_TABLE!;
 const MEDIA_BUCKET = process.env.MEDIA_BUCKET!;
 const STAGE = process.env.STAGE ?? 'dev';
@@ -88,10 +88,6 @@ async function alertAdminsForManualAssignment(report: Item, distanceKm?: number)
   );
 }
 
-function notifyCommunity(details: Parameters<typeof notifyCitizenCommunity>[2], exclude?: string) {
-  return notifyCitizenCommunity(USERS_TABLE, NOTIFICATIONS_TABLE, details, exclude);
-}
-
 // ── Automatic assignment ───────────────────────────────────────────────────
 
 /** Stored coordinates, or the geocoded location text, cached on the profile. */
@@ -108,6 +104,29 @@ async function crewCandidate(profile: Item): Promise<rules.CrewCandidate | null>
   return { userId: profile.userId, name: profile.name, ...coordinates };
 }
 
+/** The same alerts as a task made by an admin: in the app, by push and by email. */
+async function notifyAutoAssignment(
+  crew: Item,
+  task: ReturnType<typeof rules.autoTaskFor>,
+  report: Item,
+) {
+  const recipient = {
+    userId: crew.userId,
+    // With task alerts off the message is still kept in the app, just not pushed.
+    expoPushToken: crew.alerts?.tasks === false ? undefined : crew.expoPushToken,
+    language: crew.language,
+  };
+  await Promise.all([
+    notifyUsers(NOTIFICATIONS_TABLE, [recipient], {
+      type: 'task_assigned',
+      ...rules.autoAssignmentText(report, task.dueAt),
+      taskId: task.taskId,
+      reportId: report.reportId,
+    }),
+    crew.email ? sendTaskAssignmentEmail(crew.email, crew.name, task) : undefined,
+  ]);
+}
+
 /** Best effort: a failure here never undoes the report. */
 async function autoAssignReport(report: Item): Promise<void> {
   try {
@@ -116,8 +135,11 @@ async function autoAssignReport(report: Item): Promise<void> {
       return;
     }
     const point = { lat: Number(report.lat), lng: Number(report.lng) };
-    const activeCrew = (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
-      rules.isActiveCrew,
+    const activeCrew = rules.withoutSkippedCrew(
+      (await repo.listUsersWithRole(repo.ROLE_SPELLINGS.crew)).filter(
+        rules.isActiveCrew,
+      ) as (Item & { userId: string })[],
+      report.skippedCrewIds,
     );
     const candidates = (await Promise.all(activeCrew.map(crewCandidate))).filter(
       (candidate): candidate is rules.CrewCandidate => candidate !== null,
@@ -151,17 +173,8 @@ async function autoAssignReport(report: Item): Promise<void> {
     console.log(
       `Auto-assigned report ${report.reportId} to crew ${choice.crew.userId}, ${choice.distanceKm.toFixed(2)} km away`,
     );
-    await repo.putNotification(
-      {
-        userId: choice.crew.userId,
-        type: 'task_assigned',
-        title: 'New task assigned',
-        body: `You have been assigned to a report near ${report.address ?? 'your area'}. It is due ${new Date(task.dueAt).toLocaleString()}.`,
-        taskId: task.taskId,
-        reportId: report.reportId,
-      },
-      task.createdAt,
-    );
+    const crewProfile = activeCrew.find((profile) => profile.userId === choice.crew.userId);
+    if (crewProfile) await notifyAutoAssignment(crewProfile, task, report);
   } catch (e) {
     const name = (e as { name?: string }).name;
     if (name === 'TransactionCanceledException') {
@@ -170,6 +183,14 @@ async function autoAssignReport(report: Item): Promise<void> {
     }
     console.error('Auto-assign error (non-fatal):', e);
   }
+}
+
+/** Runs on ReportCreated, in its own invocation, so the sender never waits for it. */
+export async function processCreatedReport(reportId: unknown): Promise<number> {
+  const report = typeof reportId === 'string' ? await repo.getReport(reportId) : undefined;
+  if (!report || report.status !== 'pending') return 0;
+  await autoAssignReport(report);
+  return 1;
 }
 
 /** Runs every minute: reads pending reports, oldest first, and tries to assign each. */
@@ -189,6 +210,13 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   if ('error' in fields) throw badRequest(fields.error);
 
   const userId = caller?.userId ?? null;
+  const reportId = body.clientKey
+    ? rules.reportIdForKey(body.clientKey, userId)
+    : crypto.randomUUID();
+  if (body.clientKey) {
+    const already = await repo.getReport(reportId);
+    if (already) return { report: rules.createdView(already) };
+  }
   if (body.photoKey !== undefined && body.photoKey !== null) {
     const problem =
       rules.checkPhotoKeyOwner(body.photoKey, userId) ??
@@ -203,7 +231,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   const now = new Date().toISOString();
 
   const report = {
-    reportId: crypto.randomUUID(),
+    reportId,
     trackingCode,
     type: fields.type,
     status: 'pending',
@@ -223,52 +251,52 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     createdAt: now,
     updatedAt: now,
   };
-  await repo.putReport(report);
+  if (!(await repo.putNewReport(report))) {
+    // The same report arrived twice at once and the other one was stored first
+    const stored = await repo.getReport(reportId, true);
+    if (!stored) throw notFound();
+    return { report: rules.createdView(stored) };
+  }
 
-  await notifyCommunity(
-    {
-      type: 'report_new',
-      title: 'New community report',
-      body: `A ${rules.typeLabel(report.type)} issue was reported at ${report.address}.`,
-      fr: {
-        title: 'Nouveau signalement',
-        body: `Un signalement (${rules.typeLabel(report.type, 'fr')}) a été fait à ${report.address}.`,
-      },
-      reportId: report.reportId,
-    },
-    caller?.userId,
-  ).catch((error) => console.error('Community report notification error:', error));
-
-  eb.send(
-    new PutEventsCommand({
-      Entries: [
-        {
-          Source: 'cleanloop.reports',
-          DetailType: 'ReportCreated',
-          Detail: JSON.stringify({
-            reportId: report.reportId,
-            ward: report.ward,
-            type: report.type,
-            status: 'pending',
-          }),
-          EventBusName: `cleanloop-events-${STAGE}`,
-        },
-      ],
-    }),
-  ).catch((e) => console.error('EventBridge error:', e));
-
-  // Started without waiting; the sweep every minute retries anything it misses
-  autoAssignReport(report).catch((e) => console.error('autoAssignReport error:', e));
-  return { report };
+  // Awaited: work left running after the response is frozen with the function. Automatic
+  // assignment starts from this event, and the sweep every minute covers a lost one.
+  await eb
+    .send(
+      new PutEventsCommand({
+        Entries: [
+          {
+            Source: 'cleanloop.reports',
+            DetailType: 'ReportCreated',
+            Detail: JSON.stringify({
+              reportId: report.reportId,
+              ward: report.ward,
+              type: report.type,
+              status: 'pending',
+            }),
+            EventBusName: `cleanloop-events-${STAGE}`,
+          },
+        ],
+      }),
+    )
+    .catch((e) => console.error('EventBridge error:', e));
+  return { report: rules.createdView(report) };
 }
 
 // ── Listing and reading ────────────────────────────────────────────────────
 
-async function enrichReports(reports: Item[], viewerId?: string) {
+const viewerOf = (caller: Caller | null): rules.Viewer => ({
+  userId: caller?.userId,
+  isStaff: caller?.isStaff,
+});
+
+async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
   return Promise.all(
     reports.map(async (report) => {
+      const showReporter = rules.seesReporterDetails(report, viewer);
       const [author, task, photoUrl] = await Promise.all([
-        report.submittedBy ? repo.getUser(report.submittedBy) : Promise.resolve(undefined),
+        showReporter && report.submittedBy
+          ? repo.getUser(report.submittedBy)
+          : Promise.resolve(undefined),
         report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
         report.photoKey ? getPresignedGetUrl(MEDIA_BUCKET, report.photoKey) : Promise.resolve(null),
       ]);
@@ -287,23 +315,23 @@ async function enrichReports(reports: Item[], viewerId?: string) {
                 (task?.crewLeadId ? (await repo.getUser(task.crewLeadId))?.name : undefined),
             );
       return {
-        ...rules.publicFields(report),
+        ...rules.publicFields(report, showReporter),
         steps: rules.reportSteps(report, task),
         crewName,
-        submitterName: rules.displayName(author, report),
+        ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
         photoUrl,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
-        ...rules.likeSummary(report.likedBy, viewerId),
+        ...rules.likeSummary(report.likedBy, viewer.userId),
         comments: report.comments ?? [],
       };
     }),
   );
 }
 
-async function pageOf(page: repo.Page, viewerId?: string) {
+async function pageOf(page: repo.Page, caller: Caller | null) {
   return {
-    reports: await enrichReports(page.items, viewerId),
+    reports: await enrichReports(page.items, viewerOf(caller)),
     nextKey: encodeCursor(page.lastKey),
   };
 }
@@ -319,10 +347,9 @@ interface ListQuery {
 export async function listReports(caller: Caller | null, query: ListQuery) {
   if (caller?.isStaff) {
     const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
-    if (query.status)
-      return pageOf(await repo.listReportsByStatus(query.status, page), caller.userId);
-    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller.userId);
-    return pageOf(await repo.listAllReports(page), caller.userId);
+    if (query.status) return pageOf(await repo.listReportsByStatus(query.status, page), caller);
+    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller);
+    return pageOf(await repo.listAllReports(page), caller);
   }
   if (caller) return listMyReports(caller, { limit: query.limit ?? '50', lastKey: query.lastKey });
   return listPublicReports(null, query);
@@ -335,7 +362,7 @@ export async function listMyReports(caller: Caller | null, query: ListQuery) {
     limit: clampPageLimit(query.limit, 20, 100),
     startKey: startKeyFrom(query.lastKey),
   });
-  return pageOf(page, caller.userId);
+  return pageOf(page, caller);
 }
 
 /** GET /reports/public: the community feed, newest first, by status or all of it. */
@@ -345,12 +372,12 @@ export async function listPublicReports(caller: Caller | null, query: ListQuery)
   const result = status
     ? await repo.listReportsByStatus(status, page)
     : await repo.listAllReports(page);
-  return pageOf(result, caller?.userId);
+  return pageOf(result, caller);
 }
 
 export async function getReport(caller: Caller | null, reportId: string | undefined) {
   const report = await loadReport(reportId);
-  const [enriched] = await enrichReports([report], caller?.userId);
+  const [enriched] = await enrichReports([report], viewerOf(caller));
   return { report: enriched };
 }
 
@@ -435,16 +462,9 @@ export async function setReportStatus(
   if (!before) throw notFound();
 
   if (status === 'resolved' && before.status !== 'resolved') {
-    await notifyCommunity({
-      type: 'report_resolved',
-      title: 'Report resolved',
-      body: `The waste issue reported at ${before.address ?? 'the reported location'} has been resolved.`,
-      fr: {
-        title: 'Signalement réglé',
-        body: `Le problème de déchets signalé à ${before.address ?? "l'endroit indiqué"} a été réglé.`,
-      },
-      reportId,
-    }).catch((error) => console.error('Community report-resolution notification error:', error));
+    await notifyReportResolved(NOTIFICATIONS_TABLE, before).catch((error) =>
+      console.error('Report-resolved notification error:', error),
+    );
   }
   return { reportId, status };
 }

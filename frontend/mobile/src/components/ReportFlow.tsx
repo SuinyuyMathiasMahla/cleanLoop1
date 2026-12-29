@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  Animated,
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +22,7 @@ import { Icon, IconName, Press, T, haptic } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
 import { brand, maxContentWidth, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
+import { randomKey } from '@/utils/randomKey';
 
 type Kind = 'overflow_bin' | 'illegal_dumping';
 type Step = 'camera' | 'type' | 'send' | 'done';
@@ -62,6 +71,8 @@ export function ReportFlow({
   const [queued, setQueued] = useState(false);
   const [sendState, setSendState] = useState<'idle' | 'loading' | 'done'>('idle');
   const { style: shakeStyle, shake } = useShake();
+  // One key per report: every try, and the outbox after it, sends the same one
+  const [clientKey, setClientKey] = useState(randomKey);
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -92,6 +103,7 @@ export function ReportFlow({
   }, [sendState]);
 
   function reset() {
+    setClientKey(randomKey());
     setPhoto(null);
     setKind('overflow_bin');
     setNote('');
@@ -140,6 +152,7 @@ export function ReportFlow({
       photo,
       guestName: name.trim() || undefined,
       guestPhone: phone.trim() || undefined,
+      clientKey,
     };
     try {
       const id = guest ? await submitGuestReport(payload) : await submitReport(payload);
@@ -399,7 +412,7 @@ export function ReportFlow({
                 </View>
               ) : null}
               {error ? <Banner icon="danger" text={error} /> : null}
-              <View style={shakeStyle as object}>
+              <Animated.View style={shakeStyle}>
                 <Button
                   label={tr.report.send}
                   icon="send"
@@ -408,7 +421,7 @@ export function ReportFlow({
                   disabled={isSubmitting && sendState === 'idle'}
                   full
                 />
-              </View>
+              </Animated.View>
             </View>
           ) : null}
 

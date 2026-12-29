@@ -18,7 +18,8 @@ test.describe('citizen', () => {
   });
 
   test('My reports loads the next page with See all', async ({ page }) => {
-    // Two per page instead of twenty, so three sample reports span two pages
+    // Force a page size of 2 (the app asks for 20) so the three seeded reports span two
+    // pages and the "See all" request with `lastKey` is exercised.
     await page.route('**/reports/mine?*', (route) => {
       const url = new URL(route.request().url());
       url.searchParams.set('limit', '2');

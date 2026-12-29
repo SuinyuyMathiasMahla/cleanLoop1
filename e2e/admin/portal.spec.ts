@@ -1,8 +1,9 @@
 import { test, expect } from '../fixtures';
 import { nav, signInAdmin } from './helpers';
 
-// Admin portal flows against the preview seed: 7 reports (3 waiting, 1 crew assigned,
-// 1 on site, 2 cleaned), 3 tasks and 3 crew members.
+// Admin portal flows. Counts below assume the preview seed (frontend/preview-server/seed.mjs):
+// 7 reports (3 waiting, 1 crew assigned, 1 on site, 2 cleaned), 3 tasks and 3 crew members.
+// If the seed changes, update these expectations with it.
 
 test.describe('admin portal', () => {
   test.beforeEach(async ({ page }) => {
@@ -34,10 +35,10 @@ test.describe('admin portal', () => {
     await expect(rows).toHaveCount(7);
   });
 
-  // Bug https://github.com/SuinyuyMathiasMahla/cleanLoop1/issues/78: the portal sends type
-  // and search to GET /reports, but neither the reports Lambda nor the stand-in reads them,
-  // and the portal's type values
-  // (illegal_dumping) differ from the stored ones (dumping), so the list never narrows.
+  // FIXME(#78): the portal sends `type` and `search` to GET /reports, but neither the
+  // reports Lambda nor the stand-in reads them, and the portal's type values
+  // (`illegal_dumping`) differ from the stored ones (`dumping`), so the list never narrows.
+  // Re-enable once #78 is fixed.
   test.fixme('reports list filters by type and search', async ({ page }) => {
     await nav(page, /^Reports/).click();
     const rows = page.getByRole('table').getByRole('rowgroup').nth(1).getByRole('row');
@@ -60,7 +61,7 @@ test.describe('admin portal', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('definition').filter({ hasText: 'Ada Preview' })).toBeVisible();
     await expect(dialog).toContainText('Molyko market, near the taxi park');
-    // The seed stores the ward as "lat,lng"; it must never reach the admin as-is.
+    // The seed stores `ward` as "lat,lng" (see #63). Raw coordinates must never be shown.
     await expect(dialog).not.toContainText(/-?\d+\.\d{3,},\s?-?\d+\.\d{3,}/);
 
     await dialog.getByRole('button', { name: 'Close' }).click();
@@ -86,10 +87,10 @@ test.describe('admin portal', () => {
     await expect(row.getByRole('combobox', { name: 'Change status' })).toHaveValue('in_progress');
     await expect(page.getByText('3 tasks', { exact: true })).toBeVisible();
     const main = page.getByRole('main');
-    await expect(main.getByText(/^s*Crew assigneds*0s*$/)).toBeVisible();
-    await expect(main.getByText(/^s*On sites*2s*$/)).toBeVisible();
+    await expect(main.getByText(/^\s*Crew assigned\s*0\s*$/)).toBeVisible();
+    await expect(main.getByText(/^\s*On site\s*2\s*$/)).toBeVisible();
 
-    // The change is stored, not only shown
+    // Reload to prove the change was persisted, not just applied optimistically in the UI.
     await page.reload();
     await expect(
       page.getByRole('row', { name: /Great Soppo roundabout/ }).getByRole('combobox', {

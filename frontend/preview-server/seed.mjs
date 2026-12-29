@@ -71,7 +71,7 @@ export function createSeed({ empty = false } = {}) {
   const report = (n, fields) => ({
     reportId: `r-${String(n).padStart(3, '0')}`,
     description: '',
-    photoKey: `__seed/photo-${((n - 1) % 4) + 1}.svg`,
+    photoKey: `__seed/photo-${((n - 1) % 4) + 1}.png`,
     likedBy: [],
     comments: [],
     assignedTaskId: null,
@@ -230,7 +230,7 @@ export function createSeed({ empty = false } = {}) {
       dueAt: hoursAgo(22),
       status: 'completed',
       notes: '',
-      evidencePhotoKeys: ['__seed/photo-4.svg'],
+      evidencePhotoKeys: ['__seed/photo-4.png'],
       companionAttendance: [],
       createdBy: 'automatic-assignment',
       createdAt: hoursAgo(70),
@@ -256,10 +256,9 @@ export function createSeed({ empty = false } = {}) {
     note(
       1,
       'u-citizen-1',
-      'report_new',
-      'New community report',
-      'A dumping issue was reported behind Bonduma junction.',
-      { reportId: 'r-002' },
+      'general',
+      'Cleanup day on Saturday',
+      'Bring gloves and meet at Bonduma junction at 8:00.',
     ),
     note(
       4,

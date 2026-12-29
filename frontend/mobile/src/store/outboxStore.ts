@@ -23,6 +23,8 @@ export interface QueuedPayload {
   description?: string;
   guestName?: string;
   guestPhone?: string;
+  /** From the first try, which may have reached the server before the connection dropped. */
+  clientKey?: string;
 }
 
 export interface QueuedReport {

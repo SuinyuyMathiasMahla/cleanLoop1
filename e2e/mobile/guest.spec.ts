@@ -24,7 +24,7 @@ test.describe('guest', () => {
     )?.trim();
     expect(code, 'report code shown after sending').toBeTruthy();
 
-    // Back to the start, then look the report up by its code as a guest would
+    // Start a fresh visit and look the report up by code, as a guest would days later.
     await page.goto(APP);
     await page.getByRole('button', { name: 'Check a report' }).click();
     await page.getByRole('textbox', { name: 'Report code' }).fill(code!);

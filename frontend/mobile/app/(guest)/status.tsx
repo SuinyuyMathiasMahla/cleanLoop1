@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { reportsApi, getApiErrorMessage } from '@/services/api';
 import { BackHeader, Screen } from '@/ui/Screen';
@@ -60,7 +60,7 @@ export default function StatusScreen() {
             {tr.guest.statusSub}
           </T>
         </View>
-        <View style={[{ gap: space.md }, style as object]}>
+        <Animated.View style={[{ gap: space.md }, style]}>
           <Field
             label={tr.guest.codeLabel}
             value={code}
@@ -79,7 +79,7 @@ export default function StatusScreen() {
             state={loading ? 'loading' : 'idle'}
             full
           />
-        </View>
+        </Animated.View>
         {error ? <Banner icon="danger" text={error} /> : null}
         {result ? (
           <Card style={{ gap: space.lg }}>

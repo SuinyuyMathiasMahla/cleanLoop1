@@ -174,6 +174,8 @@ export interface ReportPayload {
   photoKey?: string;
   guestName?: string;
   guestPhone?: string;
+  /** Made once per report and sent on every try, so a retry never stores it twice. */
+  clientKey?: string;
 }
 
 /** When the report reached each step; null for a step not reached or not known. */
@@ -356,7 +358,7 @@ export const notificationsApi = {
 
 // ---------- Profile ----------
 
-/** Missing means on. community: city reports and cleanups. tasks: crew task pushes. */
+/** Missing means on. community: pushes about the citizen's own reports. tasks: crew task pushes. */
 export interface AlertPrefs {
   community: boolean;
   tasks: boolean;

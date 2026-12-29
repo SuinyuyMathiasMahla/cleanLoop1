@@ -1,3 +1,5 @@
 # Playwright output: failure traces and the HTML report
 .results/
 .report/
+# Screen captures and the review gallery (pnpm screens, pnpm phone tour)
+.screens/

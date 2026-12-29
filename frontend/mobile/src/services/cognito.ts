@@ -1,4 +1,5 @@
 import { Linking } from 'react-native';
+import { randomKey } from '@/utils/randomKey';
 
 const COGNITO_REGION = process.env.EXPO_PUBLIC_COGNITO_REGION ?? 'ap-southeast-2';
 // Preview mode points this at the local stand-in (frontend/preview-server)
@@ -208,7 +209,7 @@ export function googleSignIn(): void {
       'Google sign-in is not configured for this build.',
     );
   }
-  const state = createOAuthState();
+  const state = randomKey();
   _pendingOAuthState = state;
   const redirectUri = 'cleanloop://auth/callback';
   const authorizeUrl = new URL(
@@ -251,15 +252,6 @@ export async function handleOAuthCallback(url: string): Promise<CognitoTokens> {
   }
 
   return exchangeAuthorizationCode(code, 'cleanloop://auth/callback');
-}
-
-function createOAuthState(): string {
-  const values = new Uint8Array(24);
-  if (globalThis.crypto?.getRandomValues) {
-    globalThis.crypto.getRandomValues(values);
-    return Array.from(values, (value) => value.toString(16).padStart(2, '0')).join('');
-  }
-  return `${Date.now()}-${Math.random()}-${Math.random()}`;
 }
 
 async function exchangeAuthorizationCode(
