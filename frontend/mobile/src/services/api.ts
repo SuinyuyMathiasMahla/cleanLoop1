@@ -174,6 +174,8 @@ export interface ReportPayload {
   photoKey?: string;
   guestName?: string;
   guestPhone?: string;
+  /** Made once per report and sent on every try, so a retry never stores it twice. */
+  clientKey?: string;
 }
 
 /** When the report reached each step; null for a step not reached or not known. */

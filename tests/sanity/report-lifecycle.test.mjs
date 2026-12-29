@@ -172,6 +172,38 @@ describe('a task that is taken back', () => {
   }
 });
 
+describe('sending the same report again', () => {
+  const payload = {
+    type: 'overflow_bin',
+    ...NEAR_MOLYKO,
+    address: 'Sent twice street, Molyko',
+    clientKey: 'sanity-0123456789abcdef',
+  };
+
+  test('a retry returns the first report and stores nothing new', async () => {
+    const first = await as.citizen.post('/reports', payload);
+    const again = await as.citizen.post('/reports', payload);
+    assert.equal(again.status, 201);
+    assert.equal(again.body.report.reportId, first.body.report.reportId);
+    assert.equal(again.body.report.trackingCode, first.body.report.trackingCode);
+
+    const mine = await as.citizen.get('/reports/mine?limit=100');
+    assert.equal(mine.body.reports.filter((r) => r.address === payload.address).length, 1);
+  });
+
+  test('the same key from someone else is a separate report', async () => {
+    const mine = await as.citizen.post('/reports', payload);
+    const theirs = await as.neighbour.post('/reports', payload);
+    assert.equal(theirs.status, 201);
+    assert.notEqual(theirs.body.report.reportId, mine.body.report.reportId);
+  });
+
+  test('a key too short to be random is refused', async () => {
+    const res = await as.citizen.post('/reports', { ...payload, clientKey: 'abc' });
+    assert.equal(res.status, 400);
+  });
+});
+
 describe('reports out of range', () => {
   test('a report further than 25 km from every crew stays pending for an admin', async () => {
     const res = await as.citizen.post('/reports', {

@@ -130,6 +130,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         address: data.address,
         description: data.description,
         photoKey,
+        clientKey: data.clientKey,
       });
       return response.data?.report?.reportId;
     } catch (err: any) {
@@ -160,6 +161,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         photoKey,
         guestName: data.guestName,
         guestPhone: data.guestPhone,
+        clientKey: data.clientKey,
       });
       // Guests keep the short tracking code; older API versions only give the ID
       return response.data.report.trackingCode ?? response.data.report.reportId;

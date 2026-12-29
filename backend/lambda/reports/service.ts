@@ -215,6 +215,13 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   if ('error' in fields) throw badRequest(fields.error);
 
   const userId = caller?.userId ?? null;
+  const reportId = body.clientKey
+    ? rules.reportIdForKey(body.clientKey, userId)
+    : crypto.randomUUID();
+  if (body.clientKey) {
+    const already = await repo.getReport(reportId);
+    if (already) return { report: rules.createdView(already) };
+  }
   if (body.photoKey !== undefined && body.photoKey !== null) {
     const problem =
       rules.checkPhotoKeyOwner(body.photoKey, userId) ??
@@ -229,7 +236,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   const now = new Date().toISOString();
 
   const report = {
-    reportId: crypto.randomUUID(),
+    reportId,
     trackingCode,
     type: fields.type,
     status: 'pending',
@@ -249,7 +256,12 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     createdAt: now,
     updatedAt: now,
   };
-  await repo.putReport(report);
+  if (!(await repo.putNewReport(report))) {
+    // The same report arrived twice at once and the other one was stored first
+    const stored = await repo.getReport(reportId, true);
+    if (!stored) throw notFound();
+    return { report: rules.createdView(stored) };
+  }
 
   await notifyCommunity(
     {
@@ -286,7 +298,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
       }),
     )
     .catch((e) => console.error('EventBridge error:', e));
-  return { report };
+  return { report: rules.createdView(report) };
 }
 
 // ── Listing and reading ────────────────────────────────────────────────────

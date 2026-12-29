@@ -1,5 +1,6 @@
 // Request shapes for /reports and /profile, checked at the edge (see shared/validation.ts).
 // Required fields and business rules stay in service.ts and rules.ts.
+import { z } from 'zod';
 import { body, coordinate, cursorParam, limitParam, query, text } from '../shared/validation';
 
 export const createReportBody = body({
@@ -14,6 +15,10 @@ export const createReportBody = body({
   guestName: text(120).nullable().optional(),
   guestPhone: text(40).nullable().optional(),
   photoKey: text(500).nullable().optional(),
+  clientKey: z
+    .string()
+    .regex(/^[\w-]{16,100}$/, 'must be 16-100 letters, digits, - or _')
+    .optional(),
 });
 
 export const listReportsQuery = query({

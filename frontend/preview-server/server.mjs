@@ -414,12 +414,25 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
+const createdView = ({
+  likedBy: _likes,
+  comments: _comments,
+  sentKey: _key,
+  skippedCrewIds: _skipped,
+  ...stored
+}) => stored;
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
+  if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
+    fail(400, 'Invalid body field "clientKey"');
+  const sentKey = body.clientKey && `${caller?.userId ?? 'guest'}:${body.clientKey}`;
+  const already = sentKey && db.reports.find((r) => r.sentKey === sentKey);
+  if (already) return [201, { report: createdView(already) }];
   if (body.photoKey)
     await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
+    ...(sentKey ? { sentKey } : {}),
     type,
     status: 'pending',
     trackingCode: newCode(),
@@ -453,8 +466,7 @@ async function saveReport({ caller, body }) {
       ),
     );
   autoAssign(report);
-  const { likedBy: _likes, comments: _comments, ...stored } = report;
-  return [201, { report: stored }];
+  return [201, { report: createdView(report) }];
 }
 route('POST', '/reports', (ctx) => {
   if (!ctx.caller) fail(403, 'Forbidden');
@@ -482,9 +494,7 @@ route('GET', '/reports', ({ caller, query }) => {
   return mine(caller, query);
 });
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
-route('GET', '/reports/public/authenticated', ({ caller, query }) =>
-  listByStatus(query, caller),
-);
+route('GET', '/reports/public/authenticated', ({ caller, query }) => listByStatus(query, caller));
 function mine(caller, query) {
   const items = db.reports.filter((r) => r.submittedBy === caller.userId).sort(newestFirst);
   const { slice, nextKey } = page(items, query, 20);

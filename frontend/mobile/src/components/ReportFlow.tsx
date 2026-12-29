@@ -22,6 +22,7 @@ import { Icon, IconName, Press, T, haptic } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
 import { brand, maxContentWidth, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
+import { randomKey } from '@/utils/randomKey';
 
 type Kind = 'overflow_bin' | 'illegal_dumping';
 type Step = 'camera' | 'type' | 'send' | 'done';
@@ -70,6 +71,8 @@ export function ReportFlow({
   const [queued, setQueued] = useState(false);
   const [sendState, setSendState] = useState<'idle' | 'loading' | 'done'>('idle');
   const { style: shakeStyle, shake } = useShake();
+  // One key per report: every try, and the outbox after it, sends the same one
+  const [clientKey, setClientKey] = useState(randomKey);
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -100,6 +103,7 @@ export function ReportFlow({
   }, [sendState]);
 
   function reset() {
+    setClientKey(randomKey());
     setPhoto(null);
     setKind('overflow_bin');
     setNote('');
@@ -148,6 +152,7 @@ export function ReportFlow({
       photo,
       guestName: name.trim() || undefined,
       guestPhone: phone.trim() || undefined,
+      clientKey,
     };
     try {
       const id = guest ? await submitGuestReport(payload) : await submitReport(payload);

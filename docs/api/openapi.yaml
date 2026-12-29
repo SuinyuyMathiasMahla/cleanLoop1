@@ -1264,6 +1264,12 @@ components:
             from the coordinates with Google reverse geocoding, or leaves it out.
         description: { type: string }
         photoKey: { type: string, description: Key from a presigned upload }
+        clientKey:
+          type: string
+          pattern: '^[\w-]{16,100}$'
+          description: |
+            A random value the app makes once per report and sends again on every retry.
+            The same sender and key give back the report already stored, not a second one.
 
     ReportRecord:
       type: object

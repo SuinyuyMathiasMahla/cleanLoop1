@@ -249,6 +249,26 @@ describe('automatic assignment', () => {
   });
 });
 
+describe('sending the same report twice', () => {
+  const key = 'k-0123456789abcdef';
+
+  it('gives one ID per sender and key', () => {
+    const id = rules.reportIdForKey(key, 'u1');
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(rules.reportIdForKey(key, 'u1'), id);
+    assert.notEqual(rules.reportIdForKey(key, 'u2'), id);
+    assert.notEqual(rules.reportIdForKey(key, null), id);
+    assert.notEqual(rules.reportIdForKey(`${key}0`, 'u1'), id);
+  });
+
+  it('returns the stored report without internal fields', () => {
+    const view = rules.createdView({ reportId: 'r1', feed: 'REPORT', skippedCrewIds: ['c1'] });
+    assert.equal(view.reportId, 'r1');
+    assert.ok(!('feed' in view));
+    assert.ok(!('skippedCrewIds' in view));
+  });
+});
+
 describe('reading reports', () => {
   it('shows the public only fields without personal details', () => {
     const view = rules.publicFields({

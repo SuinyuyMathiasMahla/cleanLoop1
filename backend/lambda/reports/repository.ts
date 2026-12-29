@@ -22,13 +22,26 @@ export interface Page {
 
 // ── Reports ─────────────────────────────────────────────────────────────────
 
-export async function getReport(reportId: string): Promise<Item | undefined> {
-  return dbGet({ TableName: REPORTS_TABLE, Key: { reportId } });
+export async function getReport(reportId: string, latest = false): Promise<Item | undefined> {
+  return dbGet({ TableName: REPORTS_TABLE, Key: { reportId }, ConsistentRead: latest });
 }
 
-/** Every report is stored with `feed`, so it appears in FeedIndex. */
-export async function putReport(report: Item): Promise<void> {
-  await dbPut({ TableName: REPORTS_TABLE, Item: { ...report, feed: FEED_PARTITION } });
+/**
+ * Stores a new report with `feed`, so it appears in FeedIndex. Returns false, and changes
+ * nothing, when a report with this ID is already there.
+ */
+export async function putNewReport(report: Item): Promise<boolean> {
+  try {
+    await dbPut({
+      TableName: REPORTS_TABLE,
+      Item: { ...report, feed: FEED_PARTITION },
+      ConditionExpression: 'attribute_not_exists(reportId)',
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
 }
 
 export async function deleteReport(reportId: string): Promise<void> {

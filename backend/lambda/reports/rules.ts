@@ -1,9 +1,56 @@
 // Pure business rules for reports and profiles. Nothing here reads the clock, the network
 // or a table, so every rule is unit tested in rules.test.ts.
 
+import { createHash } from 'node:crypto';
+
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/** What the person who sent a report gets back, now or when they send it again. */
+const CREATED_FIELDS = [
+  'reportId',
+  'trackingCode',
+  'type',
+  'status',
+  'ward',
+  'address',
+  'lat',
+  'lng',
+  'photoKey',
+  'description',
+  'submittedBy',
+  'submittedByName',
+  'guestName',
+  'guestPhone',
+  'assignedTaskId',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export function createdView(report: Record<string, unknown>) {
+  return Object.fromEntries(CREATED_FIELDS.map((field) => [field, report[field]]));
+}
+
+/**
+ * The ID for a report sent with a client key: the same sender and key always give the same
+ * ID, so sending twice stores one report. Hashed with the sender, so one person's key never
+ * leads to another's report.
+ */
+export function reportIdForKey(clientKey: string, userId: string | null): string {
+  const hex = createHash('sha256')
+    .update(`${userId ?? 'guest'}:${clientKey}`)
+    .digest('hex');
+  // Shaped as a version 8 UUID, the version for IDs made from the caller's own data
+  const variant = ((parseInt(hex[16], 16) & 3) | 8).toString(16);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    variant + hex.slice(17, 20),
+    hex.slice(20, 32),
+  ].join('-');
+}
 
 /** Every report stores this in `feed`, so FeedIndex lists all reports newest first. */
 export const FEED_PARTITION = 'REPORT';
