@@ -9,6 +9,7 @@ import { Input, Select } from '../components/common/Input';
 import { Avatar, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId } from '../ui/core';
 import { fmtDateTime, typeLabel, useT } from '../i18n';
+import { fetchAll } from '../utils/paging';
 
 type TaskRecord = {
   taskId: string;
@@ -38,26 +39,6 @@ type ReportRecord = {
 type CrewRecord = { crewId: string; name: string; email?: string };
 
 const STATUSES = ['scheduled', 'assigned', 'in_progress', 'completed', 'cancelled'];
-
-/** Follow the API's cursor until every page is loaded, stopping on a repeated cursor. */
-async function fetchAll<T>(
-  list: (p: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>,
-  key: string,
-): Promise<T[]> {
-  const items: T[] = [];
-  const seen = new Set<string>();
-  let lastKey: string | undefined;
-  do {
-    const { data } = await list({ limit: 500, ...(lastKey ? { lastKey } : {}) });
-    items.push(...((data[key] as T[] | undefined) ?? []));
-    const next = data.nextKey as string | null | undefined;
-    if (next && seen.has(next))
-      throw new Error(`Pagination for ${key} returned a repeated cursor.`);
-    if (next) seen.add(next);
-    lastKey = next ?? undefined;
-  } while (lastKey);
-  return items;
-}
 
 export function TaskRecordsPage() {
   const tr = useT();

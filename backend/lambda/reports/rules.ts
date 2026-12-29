@@ -96,6 +96,37 @@ export function needsReason(from: unknown, to: unknown): boolean {
   return from === 'resolved' && to === 'pending';
 }
 
+// ── Finding reports ────────────────────────────────────────────────────────
+
+export interface ReportFilter {
+  type?: string;
+  ward?: string;
+  search?: string;
+}
+
+/** Lower case without accents, so "Depot" finds "Dépôt". */
+const searchable = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+    : '';
+
+/**
+ * Whether a report fits every filter given. `search` looks in the place, the ward and
+ * both codes staff see: the tracking code and the end of the report ID, with or without #.
+ */
+export function matchesFilter(report: Record<string, any>, filter: ReportFilter): boolean {
+  if (filter.type && report.type !== normalizeType(filter.type)) return false;
+  if (filter.ward && report.ward !== filter.ward) return false;
+  const wanted = searchable(filter.search).trim().replace(/^#/, '');
+  if (!wanted) return true;
+  return [report.address, report.ward, report.trackingCode, report.reportId].some((value) =>
+    searchable(value).includes(wanted),
+  );
+}
+
 // ── New reports ────────────────────────────────────────────────────────────
 
 /** The apps send `overflow_bin` and `illegal_dumping`; reports store the short names. */

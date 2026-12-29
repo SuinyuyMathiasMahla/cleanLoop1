@@ -21,8 +21,7 @@ export const fr: Dict = {
     clear: 'Effacer les filtres',
     prev: 'Précédent',
     next: 'Suivant',
-    pageOf: (p: number, total: number) => `Page ${p} sur ${total}`,
-    results: (c: number) => n(c, 'résultat', 'résultats'),
+    page: (p: number) => `Page ${p}`,
     updated: (when: string) => `Mis à jour ${lower(when)}`,
     live: 'En direct',
     show: 'Afficher le mot de passe',
@@ -165,6 +164,7 @@ export const fr: Dict = {
   reports: {
     title: 'Signalements',
     sub: (c: number) => n(c, 'signalement', 'signalements'),
+    subMore: (c: number) => `Plus de ${n(c, 'signalement', 'signalements')}`,
     export: 'Exporter en CSV',
     byStatus: 'Filtrer par étape',
     search: 'Chercher un lieu ou un code',

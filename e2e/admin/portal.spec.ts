@@ -35,11 +35,7 @@ test.describe('admin portal', () => {
     await expect(rows).toHaveCount(7);
   });
 
-  // FIXME(#78): the portal sends `type` and `search` to GET /reports, but neither the
-  // reports Lambda nor the stand-in reads them, and the portal's type values
-  // (`illegal_dumping`) differ from the stored ones (`dumping`), so the list never narrows.
-  // Re-enable once #78 is fixed.
-  test.fixme('reports list filters by type and search', async ({ page }) => {
+  test('reports list filters by type and search', async ({ page }) => {
     await nav(page, /^Reports/).click();
     const rows = page.getByRole('table').getByRole('rowgroup').nth(1).getByRole('row');
     await expect(rows).toHaveCount(7);
@@ -50,6 +46,10 @@ test.describe('admin portal', () => {
     await page.getByRole('searchbox', { name: 'Search place or code' }).fill('Soppo');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Great Soppo roundabout');
+
+    // The Board counts every report, whatever the Reports page is filtered to.
+    await nav(page, 'Board').click();
+    await expect(page.getByText('2 of 7 reports are clean.')).toBeVisible();
   });
 
   test('report details show the submitter and no raw coordinates', async ({ page }) => {

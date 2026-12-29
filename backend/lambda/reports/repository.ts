@@ -52,20 +52,26 @@ interface PageRequest {
   limit: number;
   startKey?: Key;
   newestFirst?: boolean;
+  /** ISO instants that `createdAt` must lie between, both included. */
+  from?: string;
+  to?: string;
 }
 
 async function queryIndex(
   indexName: string,
   keyName: string,
   keyValue: string,
-  { limit, startKey, newestFirst = true }: PageRequest,
+  { limit, startKey, newestFirst = true, from, to }: PageRequest,
 ): Promise<Page> {
   return dbQuery({
     TableName: REPORTS_TABLE,
     IndexName: indexName,
-    KeyConditionExpression: '#k = :k',
+    KeyConditionExpression: from || to ? '#k = :k AND createdAt BETWEEN :from AND :to' : '#k = :k',
     ExpressionAttributeNames: { '#k': keyName },
-    ExpressionAttributeValues: { ':k': keyValue },
+    ExpressionAttributeValues: {
+      ':k': keyValue,
+      ...(from || to ? { ':from': from ?? '0', ':to': to ?? '9' } : {}),
+    },
     Limit: limit,
     ScanIndexForward: !newestFirst,
     ...(startKey ? { ExclusiveStartKey: startKey } : {}),
@@ -85,6 +91,49 @@ export function listReportsByStatus(status: string, page: PageRequest): Promise<
 /** R5: reports in one ward, on LocationIndex. */
 export function listReportsByWard(ward: string, page: PageRequest): Promise<Page> {
   return queryIndex('LocationIndex', 'ward', ward, page);
+}
+
+/** Reports read per query, and at most per request, while looking for matches. */
+const SEARCH_BATCH = 200;
+const SEARCH_READ_LIMIT = 2000;
+
+/**
+ * R12: the reports `matches` accepts, newest first, from the narrowest index: StatusIndex
+ * with a status, LocationIndex with a ward, else FeedIndex. One call reads at most
+ * SEARCH_READ_LIMIT reports, so a page can hold fewer than `limit` and still have a lastKey.
+ */
+export async function findReports(
+  by: { status?: string; ward?: string },
+  matches: (report: Item) => boolean,
+  { limit, startKey, from, to }: PageRequest,
+): Promise<Page> {
+  const [indexName, keyName, keyValue] = by.status
+    ? ['StatusIndex', 'status', by.status]
+    : by.ward
+      ? ['LocationIndex', 'ward', by.ward]
+      : ['FeedIndex', 'feed', FEED_PARTITION];
+  const items: Item[] = [];
+  let lastKey = startKey;
+  for (let read = 0; read < SEARCH_READ_LIMIT; read += SEARCH_BATCH) {
+    const page = await queryIndex(indexName, keyName, keyValue, {
+      limit: SEARCH_BATCH,
+      startKey: lastKey,
+      from,
+      to,
+    });
+    for (const [i, report] of page.items.entries()) {
+      if (!matches(report)) continue;
+      items.push(report);
+      if (items.length < limit) continue;
+      // Full in the middle of a batch: the next page starts after this report.
+      const more = i < page.items.length - 1 || page.lastKey;
+      const { reportId, createdAt } = report;
+      return more ? { items, lastKey: { reportId, [keyName]: keyValue, createdAt } } : { items };
+    }
+    lastKey = page.lastKey;
+    if (!lastKey) break;
+  }
+  return { items, lastKey };
 }
 
 /** R2: a citizen's reports, on SubmitterIndex. */

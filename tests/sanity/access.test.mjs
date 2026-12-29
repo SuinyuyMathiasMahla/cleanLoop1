@@ -144,6 +144,31 @@ describe('role checks', () => {
     assert.ok(all.body.reports.length > res.body.reports.length);
   });
 
+  test('staff can narrow the reports by type, place, code and date', async () => {
+    const find = async (query) => {
+      const res = await as.admin.get(`/reports?limit=500&${query}`);
+      assert.equal(res.status, 200);
+      return res.body.reports;
+    };
+    const all = await find('');
+    const dumping = await find('type=dumping');
+    assert.ok(dumping.length > 0 && dumping.length < all.length);
+    assert.ok(dumping.every((r) => r.type === 'dumping'));
+    assert.equal((await find('type=illegal_dumping')).length, dumping.length);
+
+    const soppo = await find('search=SOPPO');
+    assert.equal(soppo.length, 1);
+    assert.equal((await find(`search=%23${soppo[0].reportId}`)).length, 1);
+    assert.deepEqual(await find('search=nowhere-at-all'), []);
+    assert.deepEqual(await find('search=soppo&type=dumping'), []);
+
+    const { createdAt } = soppo[0];
+    const older = await find(`dateTo=${createdAt}`);
+    const newer = await find(`dateFrom=${createdAt}`);
+    assert.equal(older.length + newer.length, all.length + 1);
+    assert.equal((await as.admin.get('/reports?dateFrom=yesterday')).status, 400);
+  });
+
   test('a citizen cannot change a task status', async () => {
     const tasks = await as.admin.get('/tasks');
     const res = await as.citizen.patch(`/tasks/${tasks.body.tasks[0].taskId}/status`, {

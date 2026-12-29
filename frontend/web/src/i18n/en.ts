@@ -18,8 +18,7 @@ export const en = {
     clear: 'Clear filters',
     prev: 'Previous',
     next: 'Next',
-    pageOf: (p: number, total: number) => `Page ${p} of ${total}`,
-    results: (c: number) => n(c, 'result', 'results'),
+    page: (p: number) => `Page ${p}`,
     updated: (when: string) => `Updated ${when.charAt(0).toLowerCase()}${when.slice(1)}`,
     live: 'Live',
     show: 'Show password',
@@ -153,6 +152,7 @@ export const en = {
   reports: {
     title: 'Reports',
     sub: (c: number) => n(c, 'report', 'reports'),
+    subMore: (c: number) => `More than ${n(c, 'report', 'reports')}`,
     export: 'Export CSV',
     byStatus: 'Filter by step',
     search: 'Search place or code',

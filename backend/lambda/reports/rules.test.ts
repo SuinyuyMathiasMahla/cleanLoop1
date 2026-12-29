@@ -465,3 +465,31 @@ describe('language and alert choices', () => {
     assert.ok('error' in rules.parseProfileUpdate({ alerts: [] }));
   });
 });
+
+describe('finding reports', () => {
+  const report = {
+    reportId: '7f3c-00ab12',
+    trackingCode: 'PVAAAB',
+    type: 'dumping',
+    ward: 'Molyko',
+    address: 'Dépôt de Great Soppo',
+  };
+  const fits = (filter: rules.ReportFilter) => rules.matchesFilter(report, filter);
+
+  it('accepts either spelling of a type', () => {
+    assert.ok(fits({ type: 'dumping' }));
+    assert.ok(fits({ type: 'illegal_dumping' }));
+    assert.ok(!fits({ type: 'overflow_bin' }));
+  });
+
+  it('searches the place and both codes, ignoring case and accents', () => {
+    for (const search of ['soppo', 'depot', ' MOLYKO ', 'pvaaab', '#00AB12', '', undefined]) {
+      assert.ok(fits({ search }), String(search));
+    }
+    assert.ok(!fits({ search: 'Mile 17' }));
+  });
+
+  it('needs every filter to fit', () => {
+    assert.ok(!fits({ type: 'dumping', search: 'soppo', ward: 'Bonduma' }));
+  });
+});
