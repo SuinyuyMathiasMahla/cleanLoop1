@@ -24,6 +24,7 @@ const CREATED_FIELDS = [
   'lat',
   'lng',
   'photoKey',
+  'photoKeys',
   'description',
   'submittedBy',
   'submittedByName',
@@ -42,6 +43,7 @@ export function createdView(
   const shown = site ? withSiteProgress(report, site) : report;
   return {
     ...Object.fromEntries(CREATED_FIELDS.map((field) => [field, shown[field]])),
+    photoKeys: photoKeysOf(shown),
     siteId: report.parentReportId ?? null,
   };
 }
@@ -383,6 +385,29 @@ export function checkPhotoKeyOwner(photoKey: unknown, userId: string | null): st
     return 'photoKey was not issued to this uploader';
   }
   return null;
+}
+
+export const maxReportPhotos = (setting: string | undefined) => positive(setting, 4);
+
+/** A report's photos, first one first. Reports made before several were allowed have one. */
+export function photoKeysOf(report: Record<string, unknown>): string[] {
+  if (Array.isArray(report.photoKeys) && report.photoKeys.length) return report.photoKeys;
+  return typeof report.photoKey === 'string' && report.photoKey ? [report.photoKey] : [];
+}
+
+/** The photos sent with a new report, each once, or the reason they cannot be attached. */
+export function parsePhotoKeys(
+  body: Record<string, unknown>,
+  userId: string | null,
+  max: number,
+): { keys: string[] } | { error: string } {
+  const keys = [...new Set(photoKeysOf(body))];
+  if (keys.length > max) return { error: `A report can have ${max} photos at most` };
+  for (const key of keys) {
+    const error = checkPhotoKeyOwner(key, userId);
+    if (error) return { error };
+  }
+  return { keys };
 }
 
 // ── Automatic assignment ───────────────────────────────────────────────────

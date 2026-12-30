@@ -1310,7 +1310,14 @@ components:
             A place name. When missing, or sent as coordinates, the API names the ward
             from the coordinates with Google reverse geocoding, or leaves it out.
         description: { type: string }
-        photoKey: { type: string, description: Key from a presigned upload }
+        photoKeys:
+          type: array
+          maxItems: 4
+          items: { type: string }
+          description: |
+            Keys from presigned uploads, the first one shown in lists. The limit is in
+            backend/config/photos.json.
+        photoKey: { type: string, deprecated: true, description: One photo; use photoKeys }
         clientKey:
           type: string
           pattern: '^[\w-]{16,100}$'
@@ -1336,7 +1343,8 @@ components:
         address: { type: string }
         lat: { type: [number, 'null'] }
         lng: { type: [number, 'null'] }
-        photoKey: { type: [string, 'null'] }
+        photoKey: { type: [string, 'null'], description: The first of photoKeys }
+        photoKeys: { type: array, items: { type: string } }
         description: { type: string }
         submittedBy: { type: string, description: Absent for guest reports }
         submittedByName: { type: [string, 'null'] }
@@ -1374,7 +1382,8 @@ components:
         submitterName:
           type: string
           description: Only for staff and for the citizen who sent the report; left out for everyone else
-        photoUrl: { type: [string, 'null'], format: uri }
+        photoUrl: { type: [string, 'null'], format: uri, description: The first of photoUrls }
+        photoUrls: { type: array, items: { type: string, format: uri } }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
         completedAt: { type: [string, 'null'], format: date-time }
         updatedAt: { type: string, format: date-time }

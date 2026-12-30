@@ -298,12 +298,17 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     const already = await repo.getReport(reportId);
     if (already) return { report: rules.createdView(already, await siteOf(already)) };
   }
-  if (body.photoKey !== undefined && body.photoKey !== null) {
-    const problem =
-      rules.checkPhotoKeyOwner(body.photoKey, userId) ??
-      (await checkUploadedImage(MEDIA_BUCKET, body.photoKey));
-    if (problem) throw badRequest(problem);
-  }
+  const photos = rules.parsePhotoKeys(
+    body,
+    userId,
+    rules.maxReportPhotos(process.env.MAX_REPORT_PHOTOS),
+  );
+  if ('error' in photos) throw badRequest(photos.error);
+  const problems = await Promise.all(
+    photos.keys.map((key) => checkUploadedImage(MEDIA_BUCKET, key)),
+  );
+  const problem = problems.find(Boolean);
+  if (problem) throw badRequest(problem);
   const site = body.sameAs ? await namedSite(body.sameAs, fields) : await siteFor(fields);
   if (site && body.sameAs && userId) {
     const own = await ownReportOf(site, userId);
@@ -326,7 +331,8 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     address: fields.address,
     lat: fields.lat,
     lng: fields.lng,
-    photoKey: body.photoKey ?? null,
+    photoKey: photos.keys[0] ?? null,
+    photoKeys: photos.keys,
     description: body.description ?? '',
     // Left out for guests: a null here would break the write, since SubmitterIndex keys on it
     submittedBy: caller?.userId,
@@ -386,15 +392,16 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
     reports.map(async (stored) => {
       const site = await siteOf(stored);
       const report = site ? rules.withSiteProgress(stored, site) : stored;
-      // Someone who only said "me too" sees the photo of the report they joined
-      const photoKey = report.photoKey ?? site?.photoKey;
+      // Someone who only said "me too" sees the photos of the report they joined
+      const own = rules.photoKeysOf(report);
+      const photoKeys = own.length || !site ? own : rules.photoKeysOf(site);
       const showReporter = rules.seesReporterDetails(report, viewer);
-      const [author, task, photoUrl] = await Promise.all([
+      const [author, task, photoUrls] = await Promise.all([
         showReporter && report.submittedBy
           ? repo.getUser(report.submittedBy)
           : Promise.resolve(undefined),
         report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
-        photoKey ? getPresignedGetUrl(MEDIA_BUCKET, photoKey) : Promise.resolve(null),
+        Promise.all(photoKeys.map((key) => getPresignedGetUrl(MEDIA_BUCKET, key))),
       ]);
       const evidencePhotoUrls = task?.evidencePhotoKeys
         ? await Promise.all(
@@ -417,7 +424,8 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
           ? { assignedCrewName: crewLead ?? null, ...rules.sitePriority(site ?? stored) }
           : {}),
         ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
-        photoUrl,
+        photoUrl: photoUrls[0] ?? null,
+        photoUrls,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
         updatedAt: report.updatedAt ?? report.createdAt,
@@ -550,9 +558,12 @@ export async function getReportStatus(idOrCode: string | undefined) {
 
 // ── Changing reports ───────────────────────────────────────────────────────
 
-async function deletePhoto(report: Item) {
-  if (!report.photoKey) return;
-  await s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key: report.photoKey }));
+async function deletePhotos(report: Item) {
+  await Promise.all(
+    rules
+      .photoKeysOf(report)
+      .map((Key) => s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key }))),
+  );
 }
 
 /** Deleting a site deletes the reports grouped with it; the portal says so first. */
@@ -560,7 +571,7 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   if (!caller?.isAdmin) throw forbidden('Admin only');
   const report = await loadReport(reportId);
   const repeats = await repo.getReports(rules.repeatIdsOf(report));
-  await Promise.all([report, ...repeats].map(deletePhoto));
+  await Promise.all([report, ...repeats].map(deletePhotos));
   // The site goes last, so a failure half way can be tried again
   await Promise.all(repeats.map((repeat) => repo.deleteReport(repeat.reportId)));
   if (rules.isRepeat(report)) await repo.deleteRepeat(report);
@@ -568,7 +579,7 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   return {
     reportId: report.reportId,
     deleted: true,
-    imageDeleted: !!report.photoKey,
+    imageDeleted: rules.photoKeysOf(report).length > 0,
     repeatsDeleted: repeats.length,
   };
 }
