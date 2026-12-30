@@ -170,6 +170,16 @@ export const en = {
     low: 'Low',
     raised: (level: string, people: number) => `${level}, raised after ${people} reports`,
   },
+  placing: {
+    tag: 'Area only',
+    notice: 'Only the area is known, so no crew is sent yet.',
+    open: 'Place on the map',
+    title: 'Where is this waste?',
+    body: 'Find it from the landmark and the photo. Drag the pin, or click the spot. A crew is sent once it is saved.',
+    save: 'Save the spot',
+    errMove: 'Move the pin to the spot first.',
+    errSave: 'The spot was not saved. Refresh and try again.',
+  },
   reports: {
     title: 'Reports',
     sub: (c: number) => n(c, 'report', 'reports'),

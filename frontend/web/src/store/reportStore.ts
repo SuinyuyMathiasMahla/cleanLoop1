@@ -16,6 +16,8 @@ export interface Report {
   status: ReportStatus;
   lat: number;
   lng: number;
+  /** With `area`, `lat` and `lng` are only the middle of the area named. */
+  locationPrecision?: 'exact' | 'area';
   /** The first of `photoUrls`, for lists. */
   photoUrl?: string;
   photoUrls?: string[];
@@ -72,6 +74,8 @@ interface ReportState {
   reopenReport: (id: string, reason: string) => Promise<void>;
   /** One report with what is grouped with it and what is near it. */
   readReport: (id: string) => Promise<Report>;
+  /** Gives a report that names only its area its spot on the map. */
+  placeReport: (id: string, lat: number, lng: number) => Promise<void>;
   /** Makes a grouped report one of its own. */
   separateReport: (id: string) => Promise<void>;
   /** Merges two reports of one place and gives back the ID of the one that stays. */
@@ -172,6 +176,11 @@ export const useReportStore = create<ReportState>((set, get) => ({
   },
 
   readReport: async (id: string) => (await reportsApi.get(id)).data.report,
+
+  placeReport: async (id: string, lat: number, lng: number) => {
+    await reportsApi.place(id, lat, lng);
+    await get().fetchList();
+  },
 
   separateReport: async (id: string) => {
     await reportsApi.separate(id);
