@@ -8,6 +8,7 @@ import { Confirm, Modal } from '../components/common/Modal';
 import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
+import { SiteCount, SiteReports } from '../components/reports/SiteReports';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
 import { Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
@@ -123,6 +124,7 @@ export function ReportsPage() {
         { label: tr.reports.colStatus, width: 23, kind: 'status' },
         { label: tr.reports.colSent, width: 22, kind: 'date' },
         { label: tr.reports.crew, width: 22 },
+        { label: tr.reports.colCount, width: 14, kind: 'number' },
       ],
       rows: all.map((r) => [
         typeLabel(tr, r.type),
@@ -132,6 +134,7 @@ export function ReportsPage() {
         { status: r.status, label: tr.status[r.status] ?? r.status },
         new Date(r.createdAt),
         crewOf(r),
+        r.siteReports ?? 1,
       ]),
     };
   };
@@ -266,8 +269,9 @@ export function ReportsPage() {
                       <span className="block truncate text-xs text-muted">
                         {typeLabel(tr, r.type)} · {ago(tr, r.createdAt)}
                       </span>
-                      <span className="mt-1.5 block">
+                      <span className="mt-1.5 flex flex-wrap gap-1.5">
                         <StatusBadge status={r.status} />
+                        <SiteCount report={r} />
                       </span>
                     </span>
                   </button>
@@ -316,7 +320,10 @@ export function ReportsPage() {
                       </span>
                     </Td>
                     <Td>
-                      <StatusBadge status={r.status} />
+                      <span className="flex flex-wrap gap-1.5">
+                        <StatusBadge status={r.status} />
+                        <SiteCount report={r} />
+                      </span>
                     </Td>
                     <Td className="whitespace-nowrap text-muted">{ago(tr, r.createdAt)}</Td>
                     <Td>
@@ -406,6 +413,7 @@ export function ReportsPage() {
           <div className="space-y-6">
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge status={view.status} size="md" />
+              <SiteCount report={view} size="md" />
               <span className="flex items-center gap-1.5 text-base font-semibold">
                 <ReportTypeIcon type={view.type} />
                 {typeLabel(tr, view.type)}
@@ -449,6 +457,14 @@ export function ReportsPage() {
                 </p>
               </div>
             )}
+
+            {(view.siteReports ?? 1) > 1 && (
+              <SiteReports
+                key={view.reportId}
+                site={view}
+                onSeparated={(siteReports) => setView({ ...view, siteReports })}
+              />
+            )}
           </div>
         </Modal>
       )}
@@ -469,7 +485,11 @@ export function ReportsPage() {
       <Confirm
         isOpen={!!toDelete}
         title={tr.reports.confirmTitle}
-        body={tr.reports.confirmBody}
+        body={
+          (toDelete?.siteReports ?? 1) > 1
+            ? tr.reports.confirmBodySite((toDelete?.siteReports ?? 1) - 1)
+            : tr.reports.confirmBody
+        }
         action={tr.reports.confirmAction}
         busy={deleting}
         onConfirm={() => void confirmDelete()}

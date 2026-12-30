@@ -104,6 +104,27 @@ test.describe('admin portal', () => {
     await expect.poll(() => read).toBe(7);
   });
 
+  test('reports of one place are one row, and one of them can be separated', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const row = page.getByRole('row').filter({ hasText: 'Great Soppo roundabout' });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('3 reports');
+    await row.getByRole('button', { name: 'Open report' }).click();
+
+    const dialog = page.getByRole('dialog');
+    const others = dialog.getByRole('region', { name: 'Also reported here' });
+    await expect(others.getByRole('listitem')).toHaveCount(2);
+    await others
+      .getByRole('listitem')
+      .filter({ hasText: 'Rats around the bin' })
+      .getByRole('button', { name: 'Separate' })
+      .click();
+    await expect(others.getByRole('listitem')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(row).toContainText('2 reports');
+    await expect(page.getByRole('row').filter({ hasText: 'beside the pharmacy' })).toHaveCount(1);
+  });
+
   test('a cleaned report is reopened with a reason', async ({ page }) => {
     await nav(page, /^Reports/).click();
     const row = page.getByRole('row', { name: /Mile 17 motor park/ });

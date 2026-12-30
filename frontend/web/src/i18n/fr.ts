@@ -208,6 +208,15 @@ export const fr: Dict = {
     confirmBody:
       'Le signalement et sa photo seront supprimés définitivement. Impossible d’annuler.',
     confirmAction: 'Supprimer le signalement',
+    confirmBodySite: (c: number) =>
+      `Ce signalement, ${n(c, 'autre signalement', 'autres signalements')} du même lieu et leurs photos seront supprimés définitivement. Impossible d’annuler.`,
+    siteTitle: 'Aussi signalé ici',
+    siteBody:
+      'Une équipe nettoie le lieu une seule fois, et tous ceux qui l’ont signalé sont avertis.',
+    meToo: 'A dit « moi aussi »',
+    separate: 'Séparer',
+    errSeparate: 'Le signalement n’a pas été séparé. Actualisez et réessayez.',
+    colCount: 'Signalements',
     detailTitle: (code: string) => `Signalement n° ${code}`,
     photoAlt: (place: string) => `Photo du signalement à ${place}`,
     place: 'Lieu',

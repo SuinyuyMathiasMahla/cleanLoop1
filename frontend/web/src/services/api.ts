@@ -88,6 +88,8 @@ export const reportsApi = {
   get: (id: string) => api.get(`/reports/${id}`),
   reopen: (id: string, reason: string) =>
     api.patch(`/reports/${id}/status`, { status: 'pending', reason }),
+  /** Takes a report out of the site it was grouped with, to wait for its own crew. */
+  separate: (id: string) => api.patch(`/reports/${id}/status`, { status: 'pending' }),
   delete: (id: string) => api.delete(`/reports/${id}`),
 };
 

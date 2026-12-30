@@ -24,6 +24,11 @@ export interface Report {
   createdAt: string;
   updatedAt: string;
   ward?: string;
+  trackingCode?: string | null;
+  /** How many reports the place has, this one included. */
+  siteReports?: number;
+  /** The reports grouped with this one, oldest first; only when one report is read. */
+  repeats?: Report[];
 }
 
 export interface ReportFilters {
@@ -55,6 +60,8 @@ interface ReportState {
   fetchMatching: () => Promise<Report[]>;
   fetchReport: (id: string) => Promise<void>;
   reopenReport: (id: string, reason: string) => Promise<void>;
+  /** Makes a grouped report one of its own; `siteId` is the report it was grouped with. */
+  separateReport: (id: string, siteId: string) => Promise<void>;
   deleteReport: (id: string) => Promise<void>;
   setFilters: (filters: Partial<ReportFilters>) => void;
   setSelectedReport: (report: Report | null) => void;
@@ -148,6 +155,15 @@ export const useReportStore = create<ReportState>((set, get) => ({
           }
         : r;
     set((state) => ({ reports: state.reports.map(reopen), list: state.list.map(reopen) }));
+  },
+
+  separateReport: async (id: string, siteId: string) => {
+    await reportsApi.separate(id);
+    const oneFewer = (r: Report): Report =>
+      r.reportId === siteId ? { ...r, siteReports: Math.max(1, (r.siteReports ?? 1) - 1) } : r;
+    set((state) => ({ reports: state.reports.map(oneFewer) }));
+    // The separated report belongs in the list now
+    await get().fetchList();
   },
 
   deleteReport: async (id: string) => {
