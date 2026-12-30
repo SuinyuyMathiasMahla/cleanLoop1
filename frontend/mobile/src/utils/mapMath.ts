@@ -28,6 +28,27 @@ export function toPlace({ x, y }: { x: number; y: number }, zoom: number): Point
   };
 }
 
+/** The centre and closest zoom that show every point, `edge` points clear of the sides. */
+export function fitTo(
+  points: Point[],
+  view: { width: number; height: number },
+  zoom: { min: number; max: number },
+  edge: number,
+): { center: Point; zoom: number } {
+  const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+  const middle = (values: number[]) => (Math.max(...values) + Math.min(...values)) / 2;
+  let best = zoom.max;
+  for (; best > zoom.min; best--) {
+    const at = points.map((p) => toWorld(p, best));
+    const wide = spread(at.map((p) => p.x));
+    const tall = spread(at.map((p) => p.y));
+    if (wide <= view.width - 2 * edge && tall <= view.height - 2 * edge) break;
+  }
+  const at = points.map((p) => toWorld(p, best));
+  const center = { x: middle(at.map((p) => p.x)), y: middle(at.map((p) => p.y)) };
+  return { center: toPlace(center, best), zoom: best };
+}
+
 /** The map pictures that cover a view centred on a point, with `spare` more on each side. */
 export function tilesFor(
   center: { x: number; y: number },

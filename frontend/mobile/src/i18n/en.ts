@@ -429,7 +429,6 @@ export const en = {
     map: 'Your sites',
     mapCount: (n: number) => plural(n, 'site to clean', 'sites to clean'),
     mapEmpty: 'Sites from your tasks will appear here.',
-    mapWeb: 'The map opens in the phone app.',
     cityReports: 'Reports in Buea',
     noReports: 'No reports here.',
     tasksTitle: 'Your tasks',

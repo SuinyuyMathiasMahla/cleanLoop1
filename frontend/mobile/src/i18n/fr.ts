@@ -451,7 +451,6 @@ export const fr: Dict = {
     map: 'Vos lieux',
     mapCount: (n: number) => plural(n, 'lieu à nettoyer', 'lieux à nettoyer'),
     mapEmpty: 'Les lieux de vos tâches apparaîtront ici.',
-    mapWeb: 'La carte s’ouvre dans l’application.',
     cityReports: 'Signalements à Buea',
     noReports: 'Aucun signalement ici.',
     tasksTitle: 'Vos tâches',

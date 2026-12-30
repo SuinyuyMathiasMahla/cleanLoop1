@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { ACCOUNTS, client, signIn, startStandIn } from '../smoke/support.mjs';
-import { tilesFor, toPlace, toWorld } from '../../frontend/mobile/src/utils/mapMath.ts';
+import { fitTo, tilesFor, toPlace, toWorld } from '../../frontend/mobile/src/utils/mapMath.ts';
 import { areaAt, findAreas } from '../../frontend/mobile/src/utils/areas.ts';
 
 const config = async (name) =>
@@ -47,6 +47,31 @@ test('only the pictures around the view are asked for', () => {
   assert.ok(tiles.length <= 20, `${tiles.length} pictures`);
   assert.ok(tiles.some((t) => t.x === Math.floor(at.x / 256) && t.y === Math.floor(at.y / 256)));
   assert.equal(tilesFor({ x: 0, y: 0 }, { width: 100, height: 100 }, 0).length, 1);
+});
+
+test('a map of several sites shows them all, as close as it can', () => {
+  const view = { width: 360, height: 220 };
+  const zoom = { min: 12, max: 16 };
+  const sites = [
+    { latitude: 4.1527, longitude: 9.2906 },
+    { latitude: 4.158, longitude: 9.301 },
+  ];
+  const fit = fitTo(sites, view, zoom, 60);
+  const shown = (at) => {
+    const middle = toWorld(fit.center, at);
+    return sites.every((s) => {
+      const spot = toWorld(s, at);
+      return Math.abs(spot.x - middle.x) <= 120 && Math.abs(spot.y - middle.y) <= 50;
+    });
+  };
+  assert.ok(shown(fit.zoom));
+  assert.ok(!shown(fit.zoom + 1));
+  assert.equal(fitTo([sites[0]], view, zoom, 60).zoom, 16, 'one site is shown close up');
+  assert.equal(
+    fitTo([sites[0], { latitude: 5.96, longitude: 10.15 }], view, zoom, 60).zoom,
+    12,
+    'sites too far apart stop at the widest view',
+  );
 });
 
 test('areas are found by any part of their name, and by the spot', () => {

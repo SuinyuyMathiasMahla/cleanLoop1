@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Animated, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
 import { Banner, Chip } from '@/ui/blocks';
@@ -33,7 +34,8 @@ export function PlacePicker({
   onDone: (place: Place) => void;
 }) {
   const tr = useT();
-  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const height = useWindowDimensions().height - insets.top - insets.bottom;
   const { style: shakeStyle, shake } = useShake();
   const exact = start?.precision === 'exact';
   const [center, setCenter] = useState<Point>(start ?? map.center);

@@ -16,7 +16,7 @@ import { useTheme } from '@/theme/theme';
 import { brand, radius } from '@/theme/tokens';
 import { useT } from '@/i18n';
 import map from '@/config/map.json';
-import { Point, TILE, tilesFor, toPlace, toWorld } from '@/utils/mapMath';
+import { Point, TILE, fitTo, tilesFor, toPlace, toWorld } from '@/utils/mapMath';
 
 /** Map pictures are loaded again each time the map has moved this far. */
 const REDRAW_AFTER = TILE / 2;
@@ -24,11 +24,70 @@ const PIN = 44;
 
 const clampZoom = (zoom: number) => Math.min(map.zoom.max, Math.max(map.zoom.min, zoom));
 
-const tileSource = (zoom: number, x: number, y: number) => ({
-  uri: map.tileUrl.replace('{z}', String(zoom)).replace('{x}', String(x)).replace('{y}', String(y)),
-  // OpenStreetMap asks apps to say who they are; browsers do it on their own
-  ...(Platform.OS === 'web' ? {} : { headers: { 'User-Agent': map.userAgent } }),
-});
+const tileUri = (zoom: number, x: number, y: number) =>
+  map.tileUrl.replace('{z}', String(zoom)).replace('{x}', String(x)).replace('{y}', String(y));
+
+/**
+ * OpenStreetMap blocks apps that do not say who they are or that refuse saved copies.
+ * Browsers do both right on their own. On Android the headers are only sent when the
+ * source is a list, and the default cache mode asks for no saved copies.
+ */
+const tileSource = (zoom: number, x: number, y: number) =>
+  Platform.OS === 'web'
+    ? { uri: tileUri(zoom, x, y) }
+    : [
+        {
+          uri: tileUri(zoom, x, y),
+          headers: { 'User-Agent': map.userAgent },
+          cache: 'force-cache' as const,
+        },
+      ];
+
+/** Said in place of the map when none of its pictures come. */
+function NoMap({ body, onRetry }: { body?: string; onRetry: () => void }) {
+  const c = useTheme();
+  const tr = useT();
+  return (
+    <View style={[styles.offline, { backgroundColor: c.surface }]}>
+      <Icon name="offline" size={28} color={c.muted} />
+      <T v="title" center>
+        {tr.place.offline}
+      </T>
+      {body ? (
+        <T v="small" muted center>
+          {body}
+        </T>
+      ) : null}
+      <Button label={tr.common.retry} icon="refresh" variant="tonal" small onPress={onRetry} />
+    </View>
+  );
+}
+
+function Credit({ right }: { right?: boolean }) {
+  return (
+    <Press
+      onPress={() => Linking.openURL(map.attributionUrl).catch(() => {})}
+      accessibilityRole="link"
+      hitSlop={12}
+      style={[styles.credit, right ? { right: 8 } : { left: 8 }]}
+    >
+      <T v="caption" color={brand.black} style={{ fontSize: 11 }}>
+        {map.attribution}
+      </T>
+    </Press>
+  );
+}
+
+function PinHead({ color, ink }: { color: string; ink: string }) {
+  return (
+    <>
+      <View style={[styles.pinHead, { backgroundColor: color }]}>
+        <Icon name="pinOn" size={26} color={ink} />
+      </View>
+      <View style={[styles.pinStem, { backgroundColor: color }]} />
+    </>
+  );
+}
 
 /**
  * A map with a pin fixed in the middle: the person moves the map until the pin is on the
@@ -192,25 +251,13 @@ export function TileMap({
       </View>
 
       {failed ? (
-        <View style={[styles.offline, { backgroundColor: c.surface }]}>
-          <Icon name="offline" size={28} color={c.muted} />
-          <T v="title" center>
-            {tr.place.offline}
-          </T>
-          <T v="small" muted center>
-            {tr.place.offlineBody}
-          </T>
-          <Button
-            label={tr.common.retry}
-            icon="refresh"
-            variant="tonal"
-            small
-            onPress={() => {
-              setFailed(false);
-              setAttempt((n) => n + 1);
-            }}
-          />
-        </View>
+        <NoMap
+          body={tr.place.offlineBody}
+          onRetry={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        />
       ) : (
         <>
           {loaded ? null : (
@@ -222,10 +269,7 @@ export function TileMap({
             </View>
           )}
           <View pointerEvents="none" style={styles.pin}>
-            <View style={styles.pinHead}>
-              <Icon name="pinOn" size={26} color={brand.white} />
-            </View>
-            <View style={styles.pinStem} />
+            <PinHead color={brand.forest} ink={brand.white} />
           </View>
           <View style={styles.zoom}>
             <IconButton
@@ -243,16 +287,103 @@ export function TileMap({
               onPress={() => zoomBy(-1)}
             />
           </View>
-          <Press
-            onPress={() => Linking.openURL(map.attributionUrl).catch(() => {})}
-            accessibilityRole="link"
-            hitSlop={12}
-            style={styles.credit}
-          >
-            <T v="caption" color={brand.black} style={{ fontSize: 11 }}>
-              {map.attribution}
-            </T>
-          </Press>
+          <Credit />
+        </>
+      )}
+    </View>
+  );
+}
+
+export interface Site extends Point {
+  id: string;
+  label: string;
+  /** Someone is working there. */
+  active: boolean;
+}
+
+/**
+ * A still map that shows every site at once. It does not move, so a finger on it scrolls
+ * the page as anywhere else; pressing a pin opens its site.
+ */
+export function SitesMap({
+  sites,
+  height,
+  onPress,
+}: {
+  sites: Site[];
+  height: number;
+  onPress: (id: string) => void;
+}) {
+  const c = useTheme();
+  const [width, setWidth] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const view = { width, height };
+  const { center, zoom } = sites.length
+    ? fitTo(sites, view, { min: map.zoom.min, max: map.zoom.area }, PIN + 16)
+    : { center: map.center, zoom: map.zoom.start };
+  const at = toWorld(center, zoom);
+
+  return (
+    <View
+      style={[styles.map, { height, backgroundColor: c.surface2 }]}
+      onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
+    >
+      {(width ? tilesFor(at, view, zoom, 0) : []).map((tile) => (
+        <Image
+          key={`${attempt}/${zoom}/${tile.x}/${tile.y}`}
+          source={tileSource(zoom, tile.x, tile.y)}
+          accessible={false}
+          onLoad={() => {
+            setLoaded(true);
+            setFailed(false);
+          }}
+          onError={() => setFailed(!loaded)}
+          style={{
+            position: 'absolute',
+            width: TILE,
+            height: TILE,
+            left: tile.x * TILE - at.x + width / 2,
+            top: tile.y * TILE - at.y + height / 2,
+          }}
+        />
+      ))}
+      {failed ? (
+        <NoMap
+          onRetry={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      ) : (
+        <>
+          {width
+            ? sites.map((site) => {
+                const spot = toWorld(site, zoom);
+                return (
+                  <Press
+                    key={site.id}
+                    onPress={() => onPress(site.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={site.label}
+                    style={{
+                      position: 'absolute',
+                      alignItems: 'center',
+                      width: PIN,
+                      left: spot.x - at.x + width / 2 - PIN / 2,
+                      bottom: height / 2 - (spot.y - at.y),
+                    }}
+                  >
+                    <PinHead
+                      color={site.active ? brand.sage : brand.forest}
+                      ink={site.active ? brand.black : brand.white}
+                    />
+                  </Press>
+                );
+              })
+            : null}
+          <Credit right />
         </>
       )}
     </View>
@@ -277,11 +408,10 @@ const styles = StyleSheet.create({
     borderRadius: PIN / 2,
     borderWidth: 3,
     borderColor: brand.white,
-    backgroundColor: brand.forest,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pinStem: { width: 4, height: 14, borderRadius: 2, backgroundColor: brand.forest },
+  pinStem: { width: 4, height: 14, borderRadius: 2 },
   loading: {
     position: 'absolute',
     left: 0,
@@ -295,7 +425,6 @@ const styles = StyleSheet.create({
   zoom: { position: 'absolute', right: 10, top: 10, gap: 8 },
   credit: {
     position: 'absolute',
-    left: 8,
     bottom: 8,
     paddingHorizontal: 8,
     paddingVertical: 2,
