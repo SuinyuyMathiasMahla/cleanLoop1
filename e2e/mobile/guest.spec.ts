@@ -6,7 +6,8 @@ test.describe('guest', () => {
     await page.goto(APP);
     await page.getByRole('button', { name: 'Report waste' }).first().click();
     await takePhoto(page);
-    await page.getByRole('button', { name: /^Overflowing bin/ }).click();
+    await page.getByRole('radio', { name: /^Overflowing bin/ }).click();
+    await page.getByRole('button', { name: 'Let the crew call you' }).click();
     await page.getByRole('textbox', { name: 'Your name' }).fill('Test Guest');
 
     const created = page.waitForResponse(
@@ -26,6 +27,8 @@ test.describe('guest', () => {
 
     // Start a fresh visit and look the report up by code, as a guest would days later.
     await page.goto(APP);
+    // The phone remembers it too
+    await expect(page.getByText('Your reports on this phone')).toBeVisible();
     await page.getByRole('button', { name: 'Check a report' }).click();
     await page.getByRole('textbox', { name: 'Report code' }).fill(code!);
     await page.getByRole('button', { name: 'Check status' }).click();

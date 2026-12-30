@@ -958,8 +958,8 @@ hold up on a cheap phone with slow data, in English and French.
 | Show it now, send it in the background               | Instagram, WhatsApp | Read alerts, a finished task; a photo starts uploading while the note is typed; sent, waiting and failed |
 | A list of conversations: unread first, latest line   | WhatsApp            | Alerts grouped by report, each opening that report                                                       |
 | A thread with updates in order                       | WhatsApp            | A report's page: steps, times and crew photos in one timeline                                            |
-| Now playing: a slim bar that stays while you move on | Spotify             | The crew's open task, and a report on its way, above the tabs on pages other than Home                   |
-| Library: search, sort, pin, list or grid             | Spotify             | My reports, and saved views in the portal                                                                |
+| Now playing: a slim bar that stays while you move on | Spotify             | The crew's task under way, above the tabs on pages other than Home                                       |
+| Library: search, sort, pin, list or grid             | Spotify             | My reports                                                                                               |
 | A yearly look back                                   | Spotify             | Your impact, on Profile                                                                                  |
 
 Likes and comments were tried and removed (this replaces every earlier mention of them): a
@@ -971,7 +971,7 @@ Left out on purpose: endless scrolling and autoplay (data cost), disappearing co
 follower counts and streaks (nothing here should reward reporting more than is true), and
 actions reachable only by a hidden gesture such as a double tap or a swipe.
 
-Order of work, one page at a time and each reviewed before the next: citizen Home, new
+Order of work: citizen Home first and on its own, then the rest in one go: new
 report, my reports, report page, alerts, profile; guest home, tracking, sign in and sign up;
 crew home, tasks, task page, record; then the portal, starting with the board.
 
@@ -1010,6 +1010,31 @@ Top to bottom it answers: report something, what happened to mine, what is aroun
 - My reports stay in the row until cleaned and for seven days after.
 - The feed leaves out reports already followed above and shows three posts at a time, so
   photos load only when asked for.
+
+### The other pages
+
+Rebuilt in one go after Home. Where these differ from sections 7 to 11 above, these hold.
+
+- **New report** is one page after the camera: the photo, two kinds to choose from, tap-on
+  details, a note, Send. The photo uploads as soon as a kind is chosen. The "Ready to send?"
+  step and the stamp are gone; the last page shows the four steps instead.
+- **Reports** is a library: search from six reports up, filters with counts, sort, list or
+  photos (remembered). It replaces the grouped view.
+- **One report** and guest tracking read as a thread: each step with its time, the citizen's
+  note under the first and more cleanup photos under the last.
+- **Alerts** are conversations: one per report (per task for crew) and one for the council,
+  unread first. Clearing read alerts asks before it deletes.
+- **Profile** leads with what the person's reports have led to. A usual cleaning time shows
+  only from three cleaned reports, and a crew's on-time share only from three finished tasks.
+- **Guests** find the reports they sent from this phone on the first screen.
+- **Crew** pages turn around one task: a card on Home, a short checklist, one key at the
+  bottom that starts the task and then finishes it. A bar over the tabs leads back to the task
+  under way. Citizens get no such bar: Home, Reports and Alerts already say the same.
+- **Figures on phones** are one full-width line or summary, never a row of narrow tiles: on
+  the first try "100%" broke over three lines.
+- **Portal** lists are separate row cards. When the columns do not fit the space, each row
+  stacks into a card that names its values, so nothing is cut off or scrolls sideways.
+- No page greets: sign in says "Sign in".
 
 Sources: [WhatsApp's 2024 design update](https://www.meta.com/design-at-meta/blog/whatsapp-user-interface-update/),
 [Spotify's Your Library](https://newsroom.spotify.com/2021-04-29/listeners-can-explore-their-spotify-collections-faster-and-easier-with-a-new-your-library-2/),
