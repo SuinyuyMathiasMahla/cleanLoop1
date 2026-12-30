@@ -15,6 +15,7 @@ import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
+import { isClosedStatus, taskMemberIds } from '../tasks/rules';
 
 const s3 = new S3Client({});
 const eb = new EventBridgeClient({});
@@ -185,11 +186,40 @@ async function autoAssignReport(report: Item): Promise<void> {
   }
 }
 
+const JOIN_ATTEMPTS = 3;
+
+/** Groups a new report with an older one it missed when it was sent (rules.findOlderSite). */
+async function joinOlderSite(reportId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < JOIN_ATTEMPTS; attempt++) {
+    const report = await repo.getReport(reportId, true);
+    if (report?.status !== 'pending') return !!report;
+    const now = new Date();
+    const limits = groupingLimits();
+    const open = await repo.listOpenReportsSince(rules.groupingSince(now, limits));
+    const found = rules.findOlderSite(report, open, now, limits);
+    if (!found) return false;
+    // The index may be behind, so the older report is read again before anything is written
+    const site = await repo.getReport(found.reportId, true);
+    if (
+      site &&
+      rules.planMerge(site, report)?.site === site &&
+      (await repo.mergeInto(site, report, undefined, 'automatic-grouping', now.toISOString()))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Runs on ReportCreated, in its own invocation, so the sender never waits for it. */
 export async function processCreatedReport(reportId: unknown): Promise<number> {
   const report = typeof reportId === 'string' ? await repo.getReport(reportId) : undefined;
   if (!report || report.status !== 'pending') return 0;
-  await autoAssignReport(report);
+  const joined = await joinOlderSite(report.reportId).catch((error) => {
+    console.error('Could not look for an older report of the place:', error);
+    return false;
+  });
+  if (!joined) await autoAssignReport(report);
   return 1;
 }
 
@@ -383,7 +413,9 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
         steps: rules.reportSteps(report, task),
         crewName: rules.crewFirstName(crewLead),
         // Staff read the full name in the portal; everyone else gets the first name only.
-        ...(viewer.isStaff ? { assignedCrewName: crewLead ?? null } : {}),
+        ...(viewer.isStaff
+          ? { assignedCrewName: crewLead ?? null, ...rules.sitePriority(site ?? stored) }
+          : {}),
         ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
         photoUrl,
         evidencePhotoUrls,
@@ -463,13 +495,36 @@ export async function listPublicReports(caller: Caller | null, query: ListQuery)
 
 export async function getReport(caller: Caller | null, reportId: string | undefined) {
   const report = await loadReport(reportId);
-  const [[enriched], repeats] = await Promise.all([
-    enrichReports([report], viewerOf(caller)),
+  const viewer = viewerOf(caller);
+  const [[enriched], repeats, nearby] = await Promise.all([
+    enrichReports([report], viewer),
     caller?.isStaff ? repo.getReports(rules.repeatIdsOf(report)) : [],
+    caller?.isAdmin ? openNear(report, viewer) : undefined,
   ]);
   if (!caller?.isStaff) return { report: enriched };
   repeats.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  return { report: { ...enriched, repeats: await enrichReports(repeats, viewerOf(caller)) } };
+  return {
+    report: {
+      ...enriched,
+      repeats: await enrichReports(repeats, viewer),
+      ...(nearby ? { nearby } : {}),
+    },
+  };
+}
+
+/** What an admin may merge a report with. A closed report or a repeat has nothing. */
+async function openNear(report: Item, viewer: rules.Viewer) {
+  if (!(rules.OPEN_STATUSES as readonly unknown[]).includes(report.status)) return [];
+  const found = rules.mergeCandidates(
+    report,
+    await repo.listOpenReportsSince('0'),
+    rules.mergeRadiusMetres(process.env.MERGE_RADIUS_METRES),
+  );
+  const views = await enrichReports(
+    found.map((candidate) => candidate.report),
+    viewer,
+  );
+  return views.map((view, i) => ({ ...view, metres: found[i].metres }));
 }
 
 /**
@@ -518,13 +573,72 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   };
 }
 
-/** Reopens a cleaned report, or makes a repeat grouped by mistake a report of its own. */
+/**
+ * Merges two reports of one place. Either may be named first: rules.planMerge keeps the one
+ * whose crew is further along, and the reply says which. The other one's task is cancelled.
+ */
+async function mergeReports(caller: Caller, reportId: string | undefined, siteId: unknown) {
+  if (typeof siteId !== 'string' || !siteId) throw badRequest('siteId is required to merge');
+  const [report, other] = await Promise.all([loadReport(reportId), loadReport(siteId)]);
+  const plan = rules.planMerge(report, other);
+  if (!plan) {
+    throw new ServiceError(409, 'Only two open reports can be merged, with a crew at one at most');
+  }
+  const { site, joining } = plan;
+  if (rules.repeatIdsOf(joining).length > repo.MAX_REPEATS_TO_MOVE) {
+    throw new ServiceError(409, 'Too many reports are grouped there to move at once');
+  }
+  const assigned = joining.assignedTaskId ? await repo.getTask(joining.assignedTaskId) : undefined;
+  // The crew may have started a moment before its report says so
+  if (assigned?.status === 'in_progress') throw changedMeanwhile();
+  const task = assigned && !isClosedStatus(assigned.status) ? assigned : undefined;
+  const now = new Date().toISOString();
+  if (!(await repo.mergeInto(site, joining, task, caller.userId, now))) throw changedMeanwhile();
+  if (task?.reportIds?.length === 1) {
+    await tellCrewOfMerge(task, site).catch((e) => console.error('Merge notice failed:', e));
+  }
+  return { reportId: joining.reportId, siteId: site.reportId, status: 'duplicate' };
+}
+
+async function tellCrewOfMerge(task: Item, site: Item) {
+  const crew = await Promise.all(taskMemberIds(task).map((userId) => repo.getUser(userId)));
+  await notifyUsers(
+    NOTIFICATIONS_TABLE,
+    crew
+      .filter((user): user is NonNullable<typeof user> => !!user)
+      .map((user) => ({
+        userId: user.userId as string,
+        expoPushToken:
+          (user.alerts as Item | undefined)?.tasks === false
+            ? undefined
+            : (user.expoPushToken as string | undefined),
+        language: user.language as string | undefined,
+      })),
+    {
+      type: 'task_updated',
+      title: 'Task cancelled',
+      body: `"${task.title}" is no longer needed: the place was reported twice and is cleaned in another task.`,
+      fr: {
+        title: 'Tâche annulée',
+        body: `« ${task.title} » n’est plus nécessaire : le lieu a été signalé deux fois et sera nettoyé dans une autre tâche.`,
+      },
+      taskId: task.taskId,
+      reportId: site.reportId,
+    },
+  );
+}
+
+/**
+ * Reopens a cleaned report, makes a repeat grouped by mistake a report of its own, or merges
+ * a report with another of the same place (`duplicate` with a `siteId`).
+ */
 export async function setReportStatus(
   caller: Caller | null,
   reportId: string | undefined,
-  { status, reason }: { status?: unknown; reason?: unknown },
+  { status, reason, siteId }: { status?: unknown; reason?: unknown; siteId?: unknown },
 ) {
   if (!caller?.isAdmin) throw forbidden('Admin only');
+  if (status === rules.REPEAT_STATUS) return mergeReports(caller, reportId, siteId);
   if (!rules.isReportStatus(status)) {
     throw badRequest(`status must be one of: ${rules.REPORT_STATUSES.join(', ')}`);
   }

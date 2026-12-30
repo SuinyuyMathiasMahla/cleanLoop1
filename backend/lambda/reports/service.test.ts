@@ -158,3 +158,112 @@ describe('a report of a place already reported', () => {
     assert.equal(site.Key.reportId, 's1');
   });
 });
+
+describe('joining two reports of one place', () => {
+  let rows: Record<string, Row>;
+  let writes: Row[][];
+  /** Runs before a write; what it changes makes the write fail, as DynamoDB would. */
+  let meanwhile: (() => void) | undefined;
+
+  const row = (reportId: string, extra: Row = {}) => ({
+    reportId,
+    type: 'overflow',
+    status: 'pending',
+    trackingCode: `CODE-${reportId}`,
+    lat: 4.1527,
+    lng: 9.2906,
+    createdAt: new Date(Date.now() - 1000).toISOString(),
+    ...extra,
+  });
+
+  beforeEach(() => {
+    process.env.TASKS_TABLE = 'tasks';
+    rows = { a: row('a'), b: row('b') };
+    writes = [];
+    meanwhile = undefined;
+    ddb.send = (async ({ constructor, input }: { constructor: { name: string }; input: Row }) => {
+      switch (constructor.name) {
+        case 'GetCommand':
+          return { Item: rows[input.Key.reportId ?? input.Key.taskId] };
+        case 'QueryCommand': {
+          const wanted = input.ExpressionAttributeValues[':k'];
+          return { Items: Object.values(rows).filter((r) => r.reportId && r.status === wanted) };
+        }
+        case 'TransactWriteCommand':
+          if (meanwhile) {
+            meanwhile();
+            meanwhile = undefined;
+            throw Object.assign(new Error('refused'), { name: 'TransactionCanceledException' });
+          }
+          writes.push(input.TransactItems);
+          return {};
+        default:
+          return {};
+      }
+    }) as unknown as typeof ddb.send;
+  });
+
+  const merge = (id: string, siteId?: string, caller = admin) =>
+    import('./service').then((s) => s.setReportStatus(caller, id, { status: 'duplicate', siteId }));
+  const created = (id: string) => import('./service').then((s) => s.processCreatedReport(id));
+
+  it('groups a new report with an older one it missed, before a crew is sent', async () => {
+    assert.equal(await created('b'), 1);
+    assert.equal(writes.length, 1);
+    const [{ Update: joined }, { Update: site }] = writes[0];
+    assert.equal(joined.Key.reportId, 'b');
+    assert.equal(joined.ExpressionAttributeValues[':site'], 'a');
+    assert.deepEqual([...site.ExpressionAttributeValues[':ids']], ['b']);
+    assert.deepEqual([...site.ExpressionAttributeValues[':codes']], ['CODE-b']);
+  });
+
+  it('looks again when the older report joined another in the meantime', async () => {
+    rows = { a: row('a'), b: row('b'), c: row('c') };
+    rows.a.status = 'assigned';
+    meanwhile = () => (rows.a.status = 'resolved');
+    await created('c');
+    assert.equal(writes[0][0].Update.ExpressionAttributeValues[':site'], 'b');
+  });
+
+  it('moves the repeats along and cancels the task of the one that joins', async () => {
+    rows.a.status = 'assigned';
+    rows.b = row('b', {
+      status: 'assigned',
+      assignedTaskId: 't2',
+      repeatIds: new Set(['b1']),
+      repeatCodes: new Set(['CODE-b1']),
+    });
+    rows.t2 = { taskId: 't2', title: 'Clean', status: 'assigned', reportIds: ['b'] };
+    assert.deepEqual(await merge('a', 'b'), { reportId: 'b', siteId: 'a', status: 'duplicate' });
+    const [, { Update: site }, { Update: moved }, { Update: task }] = writes[0];
+    assert.deepEqual([...site.ExpressionAttributeValues[':ids']], ['b', 'b1']);
+    assert.deepEqual([...site.ExpressionAttributeValues[':codes']], ['CODE-b', 'CODE-b1']);
+    assert.equal(moved.Key.reportId, 'b1');
+    assert.equal(task.ExpressionAttributeValues[':cancelled'], 'cancelled');
+  });
+
+  it('only takes the report off a task that has others', async () => {
+    rows.b = row('b', { status: 'assigned', assignedTaskId: 't2' });
+    rows.a.status = 'assigned';
+    rows.t2 = { taskId: 't2', status: 'assigned', reportIds: ['b', 'z'] };
+    await merge('b', 'a');
+    const { Update: task } = writes[0].at(-1)!;
+    assert.deepEqual(task.ExpressionAttributeValues[':left'], ['z']);
+    assert.equal(task.ExpressionAttributeValues[':cancelled'], undefined);
+  });
+
+  it('refuses others, unknown or closed reports, and a crew that has just started', async () => {
+    await assert.rejects(merge('a', 'b', { ...admin, isAdmin: false }), { status: 403 });
+    await assert.rejects(merge('a'), { status: 400 });
+    await assert.rejects(merge('a', 'gone'), { status: 404 });
+    meanwhile = () => undefined;
+    await assert.rejects(merge('a', 'b'), { status: 409 });
+    rows.a.status = 'assigned';
+    rows.b = row('b', { status: 'assigned', assignedTaskId: 't2' });
+    rows.t2 = { taskId: 't2', status: 'in_progress', reportIds: ['b'] };
+    await assert.rejects(merge('a', 'b'), { status: 409 });
+    rows.b.status = 'resolved';
+    await assert.rejects(merge('a', 'b'), { status: 409 });
+    assert.deepEqual(writes, []);
+  });
+});

@@ -90,6 +90,12 @@ export const reportsApi = {
     api.patch(`/reports/${id}/status`, { status: 'pending', reason }),
   /** Takes a report out of the site it was grouped with, to wait for its own crew. */
   separate: (id: string) => api.patch(`/reports/${id}/status`, { status: 'pending' }),
+  /** Merges two open reports of one place; the reply says which one stays. */
+  merge: (id: string, siteId: string) =>
+    api.patch<{ reportId: string; siteId: string }>(`/reports/${id}/status`, {
+      status: 'duplicate',
+      siteId,
+    }),
   delete: (id: string) => api.delete(`/reports/${id}`),
 };
 

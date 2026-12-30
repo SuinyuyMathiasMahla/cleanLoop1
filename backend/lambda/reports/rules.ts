@@ -2,6 +2,12 @@
 // or a table, so every rule is unit tested in rules.test.ts.
 
 import { createHash } from 'node:crypto';
+import {
+  defaultPriorityFor,
+  isPriority,
+  Priority,
+  priorityWithDuplicates,
+} from '../shared/priority';
 
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
@@ -81,8 +87,8 @@ export function isReportStatus(value: unknown): value is ReportStatus {
 const TARGET_TRANSITIONS: Record<string, readonly string[]> = {
   awaiting_media: ['submitted', 'expired'],
   submitted: ['rejected', 'duplicate', 'pending'],
-  pending: ['assigned'],
-  assigned: ['in_progress', 'pending'],
+  pending: ['assigned', 'duplicate'],
+  assigned: ['in_progress', 'pending', 'duplicate'],
   in_progress: ['resolved', 'pending'],
   resolved: ['pending'],
   rejected: [],
@@ -141,13 +147,16 @@ export interface GroupingLimits {
   windowHours: number;
 }
 
+const positive = (setting: string | undefined, fallback: number) => {
+  const value = Number(setting);
+  return setting && Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
 export function groupingLimits(radius: string | undefined, hours: string | undefined) {
-  const positive = (setting: string | undefined, fallback: number) => {
-    const value = Number(setting);
-    return setting && Number.isFinite(value) && value > 0 ? value : fallback;
-  };
   return { radiusMetres: positive(radius, 50), windowHours: positive(hours, 72) };
 }
+
+export const mergeRadiusMetres = (setting: string | undefined) => positive(setting, 250);
 
 /** The earliest time an open report may have been sent and still take repeats. */
 export function groupingSince(now: Date, { windowHours }: GroupingLimits): string {
@@ -155,6 +164,15 @@ export function groupingSince(now: Date, { windowHours }: GroupingLimits): strin
 }
 
 type SiteReport = Record<string, any>;
+
+const isOpen = (report: SiteReport): boolean =>
+  (OPEN_STATUSES as readonly unknown[]).includes(report.status);
+
+const metresBetween = (a: SiteReport, b: SiteReport): number =>
+  haversineKm(Number(a.lat), Number(a.lng), Number(b.lat), Number(b.lng)) * 1000;
+
+const isOlder = (a: SiteReport, b: SiteReport): boolean =>
+  a.createdAt === b.createdAt ? a.reportId < b.reportId : a.createdAt < b.createdAt;
 
 /** The nearest open report this one repeats, the oldest on a tie, or undefined for a new site. */
 export function findSite(
@@ -169,19 +187,76 @@ export function findSite(
     .filter(
       (site) =>
         site.type === report.type &&
-        (OPEN_STATUSES as readonly unknown[]).includes(site.status) &&
+        isOpen(site) &&
         typeof site.createdAt === 'string' &&
         site.createdAt >= since &&
         hasCoordinates(site),
     )
-    .map((site) => ({
-      site,
-      metres:
-        haversineKm(Number(report.lat), Number(report.lng), Number(site.lat), Number(site.lng)) *
-        1000,
-    }))
+    .map((site) => ({ site, metres: metresBetween(report, site) }))
     .filter(({ metres }) => metres <= limits.radiusMetres)
     .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
+}
+
+/**
+ * The older report a new one should have joined. Two people reporting a place in the same
+ * instant can each miss the other, because the index they are looked up in is a moment
+ * behind; this is asked again before a crew is sent. The oldest wins, so every late report
+ * picks the same one. One an admin separated or reopened stays on its own.
+ */
+export function findOlderSite(
+  report: SiteReport,
+  candidates: SiteReport[],
+  now: Date,
+  limits: GroupingLimits,
+): SiteReport | undefined {
+  if (report.separatedAt || report.reopenedAt) return undefined;
+  return candidates
+    .filter((site) => isOlder(site, report))
+    .sort((a, b) => (isOlder(a, b) ? -1 : 1))
+    .find((site) => findSite(report as { type: unknown }, [site], now, limits));
+}
+
+/** Other open reports an admin may merge with this one, nearest first, of any type or age. */
+export function mergeCandidates(
+  report: SiteReport,
+  open: SiteReport[],
+  radiusMetres: number,
+  limit = 5,
+): { report: SiteReport; metres: number }[] {
+  if (!isOpen(report) || !hasCoordinates(report)) return [];
+  return open
+    .filter((other) => other.reportId !== report.reportId && hasCoordinates(other))
+    .map((other) => ({ report: other, metres: Math.round(metresBetween(report, other)) }))
+    .filter(({ metres }) => metres <= radiusMetres)
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, limit);
+}
+
+/**
+ * Which of two reports stays when an admin merges them: the one whose crew is further
+ * along, else the older. Undefined when it cannot be done: one is closed or already
+ * grouped, or a crew is at work on both.
+ */
+export function planMerge(
+  a: SiteReport,
+  b: SiteReport,
+): { site: SiteReport; joining: SiteReport } | undefined {
+  if (a.reportId === b.reportId || !isOpen(a) || !isOpen(b)) return undefined;
+  const step = (report: SiteReport) => (OPEN_STATUSES as readonly unknown[]).indexOf(report.status);
+  const aStays = step(a) === step(b) ? isOlder(a, b) : step(a) > step(b);
+  const [site, joining] = aStays ? [a, b] : [b, a];
+  return joining.status === 'in_progress' ? undefined : { site, joining };
+}
+
+/**
+ * BR-004: the category default, or the priority set on the report, one level higher once
+ * three more people reported the site. Worked out when read, so it falls back when a
+ * report is separated.
+ */
+export function sitePriority(site: SiteReport): { priority: Priority; priorityRaised: boolean } {
+  const base = isPriority(site.priority) ? site.priority : defaultPriorityFor(site.type);
+  const priority = priorityWithDuplicates(base, repeatIdsOf(site).length);
+  return { priority, priorityRaised: priority !== base };
 }
 
 export const isRepeat = (report: { status?: unknown }): boolean => report.status === REPEAT_STATUS;

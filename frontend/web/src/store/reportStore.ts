@@ -5,6 +5,9 @@ import { dayEdge, fetchAll, fetchPage } from '../utils/paging';
 export type ReportStatus = 'pending' | 'assigned' | 'in_progress' | 'resolved';
 export type ReportType = 'overflow' | 'dumping';
 
+export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
 export interface Report {
   reportId: string;
   type: ReportType;
@@ -29,6 +32,11 @@ export interface Report {
   siteReports?: number;
   /** The reports grouped with this one, oldest first; only when one report is read. */
   repeats?: Report[];
+  /** Other open reports close by, for merging; only when one report is read. */
+  nearby?: (Report & { metres: number })[];
+  priority?: Priority;
+  /** True when enough people reported the place to raise its priority. */
+  priorityRaised?: boolean;
 }
 
 export interface ReportFilters {
@@ -60,8 +68,12 @@ interface ReportState {
   fetchMatching: () => Promise<Report[]>;
   fetchReport: (id: string) => Promise<void>;
   reopenReport: (id: string, reason: string) => Promise<void>;
-  /** Makes a grouped report one of its own; `siteId` is the report it was grouped with. */
-  separateReport: (id: string, siteId: string) => Promise<void>;
+  /** One report with what is grouped with it and what is near it. */
+  readReport: (id: string) => Promise<Report>;
+  /** Makes a grouped report one of its own. */
+  separateReport: (id: string) => Promise<void>;
+  /** Merges two reports of one place and gives back the ID of the one that stays. */
+  mergeReports: (id: string, otherId: string) => Promise<string>;
   deleteReport: (id: string) => Promise<void>;
   setFilters: (filters: Partial<ReportFilters>) => void;
   setSelectedReport: (report: Report | null) => void;
@@ -157,13 +169,18 @@ export const useReportStore = create<ReportState>((set, get) => ({
     set((state) => ({ reports: state.reports.map(reopen), list: state.list.map(reopen) }));
   },
 
-  separateReport: async (id: string, siteId: string) => {
+  readReport: async (id: string) => (await reportsApi.get(id)).data.report,
+
+  separateReport: async (id: string) => {
     await reportsApi.separate(id);
-    const oneFewer = (r: Report): Report =>
-      r.reportId === siteId ? { ...r, siteReports: Math.max(1, (r.siteReports ?? 1) - 1) } : r;
-    set((state) => ({ reports: state.reports.map(oneFewer) }));
-    // The separated report belongs in the list now
+    // The separated report belongs in the list now, and its place has one fewer
     await get().fetchList();
+  },
+
+  mergeReports: async (id: string, otherId: string) => {
+    const { data } = await reportsApi.merge(id, otherId);
+    await get().fetchList();
+    return data.siteId;
   },
 
   deleteReport: async (id: string) => {

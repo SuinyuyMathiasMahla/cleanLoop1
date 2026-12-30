@@ -9,6 +9,7 @@ import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { SiteCount, SiteReports } from '../components/reports/SiteReports';
+import { PriorityTag } from '../components/common/PriorityTag';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
 import { Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
@@ -117,14 +118,15 @@ export function ReportsPage() {
         })),
       ],
       columns: [
-        { label: tr.reports.colReport, width: 20 },
+        { label: tr.reports.colReport, width: 23 },
         { label: tr.reports.colCode, width: 12, under: true },
-        { label: tr.reports.colPlace, width: 40 },
+        { label: tr.reports.colPlace, width: 37 },
         { label: tr.reports.ward, width: 18 },
-        { label: tr.reports.colStatus, width: 23, kind: 'status' },
-        { label: tr.reports.colSent, width: 22, kind: 'date' },
-        { label: tr.reports.crew, width: 22 },
-        { label: tr.reports.colCount, width: 14, kind: 'number' },
+        { label: tr.reports.colStatus, width: 25, kind: 'status' },
+        { label: tr.reports.colSent, width: 19, kind: 'date' },
+        { label: tr.reports.crew, width: 21 },
+        { label: tr.priority.label, width: 15 },
+        { label: tr.reports.colCount, width: 18, kind: 'number' },
       ],
       rows: all.map((r) => [
         typeLabel(tr, r.type),
@@ -134,6 +136,7 @@ export function ReportsPage() {
         { status: r.status, label: tr.status[r.status] ?? r.status },
         new Date(r.createdAt),
         crewOf(r),
+        r.priority && tr.priority[r.priority],
         r.siteReports ?? 1,
       ]),
     };
@@ -271,6 +274,7 @@ export function ReportsPage() {
                       </span>
                       <span className="mt-1.5 flex flex-wrap gap-1.5">
                         <StatusBadge status={r.status} />
+                        <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
                         <SiteCount report={r} />
                       </span>
                     </span>
@@ -306,7 +310,9 @@ export function ReportsPage() {
                       >
                         <Thumb r={r} />
                         <span>
-                          <span className="block font-semibold">{typeLabel(tr, r.type)}</span>
+                          <span className="block whitespace-nowrap font-semibold">
+                            {typeLabel(tr, r.type)}
+                          </span>
                           <span className="block text-xs tabular-nums text-muted">
                             #{shortId(r.reportId)}
                           </span>
@@ -322,6 +328,7 @@ export function ReportsPage() {
                     <Td>
                       <span className="flex flex-wrap gap-1.5">
                         <StatusBadge status={r.status} />
+                        <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
                         <SiteCount report={r} />
                       </span>
                     </Td>
@@ -444,6 +451,17 @@ export function ReportsPage() {
                 value={fmtDateTime(tr, view.createdAt)}
               />
               {crewOf(view) && <Info icon="crew" label={tr.reports.crew} value={crewOf(view)!} />}
+              {view.priority && (
+                <Info
+                  icon="flag"
+                  label={tr.priority.label}
+                  value={
+                    view.priorityRaised
+                      ? tr.priority.raised(tr.priority[view.priority], view.siteReports ?? 1)
+                      : tr.priority[view.priority]
+                  }
+                />
+              )}
               {view.ward && !/^\s*-?\d+(\.\d+)?\s*,/.test(view.ward) && (
                 <Info icon="city" label={tr.reports.ward} value={view.ward} />
               )}
@@ -458,12 +476,8 @@ export function ReportsPage() {
               </div>
             )}
 
-            {(view.siteReports ?? 1) > 1 && (
-              <SiteReports
-                key={view.reportId}
-                site={view}
-                onSeparated={(siteReports) => setView({ ...view, siteReports })}
-              />
+            {(view.status !== 'resolved' || (view.siteReports ?? 1) > 1) && (
+              <SiteReports key={view.reportId} site={view} onChanged={setView} />
             )}
           </div>
         </Modal>

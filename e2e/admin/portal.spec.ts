@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect } from '../fixtures';
+import { API, test, expect } from '../fixtures';
 import { nav, signInAdmin } from './helpers';
 
 // Admin portal flows. Counts below assume the preview seed (frontend/preview-server/seed.mjs):
@@ -123,6 +123,35 @@ test.describe('admin portal', () => {
     await page.keyboard.press('Escape');
     await expect(row).toContainText('2 reports');
     await expect(page.getByRole('row').filter({ hasText: 'beside the pharmacy' })).toHaveCount(1);
+  });
+
+  test('an admin merges two reports of the same place', async ({ page, request }) => {
+    const send = (address: string, lat: number) =>
+      request.post(`${API}/reports/guest`, {
+        data: { type: 'overflow_bin', lat, lng: 9.2985, address },
+      });
+    await send('Merge street, the first', 4.1611);
+    await send('Merge street, the second', 4.162);
+
+    await nav(page, /^Reports/).click();
+    const rows = page.getByRole('row').filter({ hasText: 'Merge street' });
+    await expect(rows).toHaveCount(2);
+    await rows
+      .filter({ hasText: 'the second' })
+      .getByRole('button', { name: 'Open report' })
+      .click();
+    const near = page.getByRole('region', { name: 'Open reports close by' });
+    await expect(near.getByText('100 m away')).toBeVisible();
+    await near.getByRole('button', { name: 'Same place' }).click();
+    await page.getByRole('button', { name: 'Merge reports' }).click();
+
+    // The older one stays, and the dialog moves on to it
+    const others = page.getByRole('region', { name: 'Also reported here' });
+    await expect(others.getByRole('listitem')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('the first');
+    await expect(rows).toContainText('2 reports');
   });
 
   test('a cleaned report is reopened with a reason', async ({ page }) => {

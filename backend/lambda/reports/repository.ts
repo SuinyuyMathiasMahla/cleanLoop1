@@ -2,7 +2,7 @@
 // from docs/api/access-patterns.md; there is no Scan here.
 import { dbDelete, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { createTask } from '../tasks/repository';
-import { FEED_PARTITION, OPEN_STATUSES, REPEAT_STATUS } from './rules';
+import { FEED_PARTITION, OPEN_STATUSES, REPEAT_STATUS, repeatIdsOf } from './rules';
 import type { ProfileUpdate } from './rules';
 
 export { getUser, listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
@@ -129,16 +129,120 @@ export async function putRepeat(
   }
 }
 
+// Reports from before tracking codes can be repeats too, once an admin merges them
 const unlinkFromSite = (repeat: Item) => ({
   TableName: REPORTS_TABLE,
   Key: { reportId: repeat.parentReportId as string },
-  UpdateExpression: 'DELETE repeatIds :id, repeatCodes :code',
+  UpdateExpression: `DELETE repeatIds :id${repeat.trackingCode ? ', repeatCodes :code' : ''}`,
   ConditionExpression: 'attribute_exists(reportId)',
   ExpressionAttributeValues: {
     ':id': new Set([repeat.reportId]),
-    ':code': new Set([repeat.trackingCode]),
+    ...(repeat.trackingCode ? { ':code': new Set([repeat.trackingCode]) } : {}),
   },
 });
+
+/** One transaction holds 100 items: the repeats that move, the two reports and the task. */
+export const MAX_REPEATS_TO_MOVE = 90;
+
+/** What happens to the task of a report that joins another, before its crew has started. */
+function taskWithout(task: Item, reportId: string, by: string, now: string) {
+  const left = (task.reportIds as string[]).filter((id) => id !== reportId);
+  const only = left.length === 0;
+  return {
+    TableName: TASKS_TABLE,
+    Key: { taskId: task.taskId },
+    UpdateExpression: only
+      ? 'SET #s = :cancelled, cancelReason = :reason, cancelledAt = :now, cancelledBy = :by, updatedAt = :now'
+      : 'SET reportIds = :left, updatedAt = :now',
+    ConditionExpression: '#s = :before AND reportIds = :all',
+    ExpressionAttributeNames: { '#s': 'status' },
+    ExpressionAttributeValues: {
+      ':before': task.status,
+      ':all': task.reportIds,
+      ':now': now,
+      ...(only
+        ? { ':cancelled': 'cancelled', ':reason': MERGED_REASON, ':by': by }
+        : { ':left': left }),
+    },
+  };
+}
+const MERGED_REASON = 'The place was reported twice and is cleaned in another task';
+
+/**
+ * Turns an open report, with everything grouped under it, into repeats of `site`, and takes
+ * it off its task. Returns false, and changes nothing, when any of them changed meanwhile.
+ */
+export async function mergeInto(
+  site: Item,
+  joining: Item,
+  task: Item | undefined,
+  by: string,
+  now: string,
+): Promise<boolean> {
+  const repeatIds = repeatIdsOf(joining);
+  const codes = [joining.trackingCode, ...(joining.repeatCodes ?? [])].filter(Boolean);
+  try {
+    await dbTransactWrite({
+      TransactItems: [
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: joining.reportId },
+            UpdateExpression:
+              'SET #s = :repeat, parentReportId = :site, mergedAt = :now, mergedBy = :by, ' +
+              'updatedAt = :now REMOVE feed, repeatIds, repeatCodes, assignedTaskId, ' +
+              'assignedCrewId, assignedCrewName, assignedDistanceKm, assignedAt, ' +
+              'manualAssignmentAlertedAt, manualAssignmentAlertReason',
+            ConditionExpression: `#s = :before AND ${
+              repeatIds.length ? 'repeatIds = :moving' : 'attribute_not_exists(repeatIds)'
+            }`,
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':repeat': REPEAT_STATUS,
+              ':before': joining.status,
+              ':site': site.reportId,
+              ':by': by,
+              ':now': now,
+              ...(repeatIds.length ? { ':moving': new Set(repeatIds) } : {}),
+            },
+          },
+        },
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: site.reportId },
+            UpdateExpression: `ADD repeatIds :ids${codes.length ? ', repeatCodes :codes' : ''}`,
+            ConditionExpression: '#s = :before',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':before': site.status,
+              ':ids': new Set([joining.reportId, ...repeatIds]),
+              ...(codes.length ? { ':codes': new Set(codes) } : {}),
+            },
+          },
+        },
+        ...repeatIds.map((reportId) => ({
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId },
+            UpdateExpression: 'SET parentReportId = :site, updatedAt = :now',
+            ConditionExpression: 'parentReportId = :joining',
+            ExpressionAttributeValues: {
+              ':site': site.reportId,
+              ':joining': joining.reportId,
+              ':now': now,
+            },
+          },
+        })),
+        ...(task ? [{ Update: taskWithout(task, joining.reportId, by, now) }] : []),
+      ],
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'TransactionCanceledException') return false;
+    throw error;
+  }
+}
 
 /**
  * Makes a repeat a report of its own, waiting for a crew. `slaEscalatedAt` is set for the

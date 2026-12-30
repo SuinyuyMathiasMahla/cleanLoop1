@@ -327,6 +327,73 @@ describe('repeat reports of one site', () => {
   });
 });
 
+describe('two places that are really one', () => {
+  const bin = { type: 'overflow_bin', address: 'Merged street, Molyko' };
+  const HERE = { lat: 4.1611, lng: 9.2985 };
+  const ACROSS = { lat: 4.162, lng: 9.2985 }; // 100 m, too far to be grouped on its own
+  const read = async (id) => (await as.admin.get(`/reports/${id}`)).body.report;
+  const merge = (api, id, siteId) =>
+    api.patch(`/reports/${id}/status`, { status: 'duplicate', siteId });
+  let site;
+  let other;
+
+  test('an admin sees the other open report, and citizens do not', async () => {
+    site = (await as.citizen.post('/reports', { ...bin, ...HERE })).body.report;
+    other = (await as.neighbour.post('/reports', { ...bin, ...ACROSS })).body.report;
+    assert.equal(other.siteId, null);
+    const { nearby } = await read(site.reportId);
+    assert.deepEqual(
+      nearby.map((r) => [r.reportId, r.metres]),
+      [[other.reportId, 100]],
+    );
+    const seen = await as.citizen.get(`/reports/${site.reportId}`);
+    assert.equal(seen.body.report.nearby, undefined);
+    assert.equal(seen.body.report.priority, undefined);
+  });
+
+  test('merging keeps the older one and cancels the second task', async () => {
+    const before = await read(other.reportId);
+    assert.equal(before.status, 'assigned');
+    assert.equal((await merge(as.citizen, site.reportId, other.reportId)).status, 403);
+    assert.equal((await merge(as.admin, site.reportId)).status, 400);
+    const res = await merge(as.admin, site.reportId, other.reportId);
+    assert.deepEqual(res.body, {
+      reportId: other.reportId,
+      siteId: site.reportId,
+      status: 'duplicate',
+    });
+    const { tasks } = (await as.admin.get('/tasks?limit=500')).body;
+    const cancelled = tasks.find((t) => t.reportIds.includes(other.reportId));
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal((await read(site.reportId)).siteReports, 2);
+    assert.equal((await merge(as.admin, site.reportId, other.reportId)).status, 409);
+  });
+
+  test('three repeats raise the priority of the place and its task by one level', async () => {
+    const again = { ...bin, ...HERE, sameAs: site.reportId };
+    const last = [];
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await read(site.reportId)).priority, 'medium');
+      last.push((await client(standIn.base).post('/reports/guest', again)).body.report);
+    }
+    const raised = await read(site.reportId);
+    assert.deepEqual([raised.priority, raised.priorityRaised], ['high', true]);
+    const { tasks } = (await as.admin.get('/tasks?limit=500')).body;
+    const task = tasks.find((t) => t.reportIds.includes(site.reportId));
+    assert.equal(task.priority, 'high');
+
+    await as.admin.patch(`/reports/${last[1].reportId}/status`, { status: 'pending' });
+    assert.equal((await read(site.reportId)).priority, 'medium', 'and back when one is separated');
+  });
+
+  test('crews see their most urgent work first', async () => {
+    const order = ['urgent', 'high', 'medium', 'low'];
+    const { tasks } = (await as.crew.get('/tasks')).body;
+    const ranks = tasks.map((t) => order.indexOf(t.priority));
+    assert.deepEqual(ranks, [...ranks].sort());
+  });
+});
+
 describe('sending the same report again', () => {
   const payload = {
     type: 'overflow_bin',
