@@ -73,7 +73,7 @@ export function SectionHead({
   const c = useTheme();
   return (
     <View style={styles.sectionHead}>
-      <T v="h2" accessibilityRole="header" style={{ flexShrink: 1 }}>
+      <T v="h2" accessibilityRole="header" style={{ flex: 1 }}>
         {title}
       </T>
       {action && onAction ? (
