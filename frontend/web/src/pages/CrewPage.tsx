@@ -258,22 +258,18 @@ export function CrewPage() {
           ))}
         </div>
       ) : error && crew.length === 0 ? (
-        <div className="rounded-card bg-surface">
-          <LoadError onRetry={() => void fetchCrew()} />
-        </div>
+        <LoadError onRetry={() => void fetchCrew()} />
       ) : crew.length === 0 ? (
-        <div className="rounded-card bg-surface">
-          <EmptyState
-            icon="crew"
-            title={tr.crew.emptyTitle}
-            description={tr.crew.emptyBody}
-            action={
-              <Button icon="userPlus" onClick={() => setAdding(true)}>
-                {tr.crew.add}
-              </Button>
-            }
-          />
-        </div>
+        <EmptyState
+          icon="crew"
+          title={tr.crew.emptyTitle}
+          description={tr.crew.emptyBody}
+          action={
+            <Button icon="userPlus" onClick={() => setAdding(true)}>
+              {tr.crew.add}
+            </Button>
+          }
+        />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {crew.map((m) => (
@@ -351,7 +347,7 @@ export function CrewPage() {
       >
         <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
           {submitError && <Banner tone="error">{submitError}</Banner>}
-          <p className="overline">{tr.crew.secWho}</p>
+          <p className="eyebrow">{tr.crew.secWho}</p>
           <Input
             label={tr.crew.fName}
             icon="user"
@@ -384,7 +380,7 @@ export function CrewPage() {
             hint={tr.crew.fPhoneHint}
           />
 
-          <p className="overline pt-2">{tr.crew.secBase}</p>
+          <p className="eyebrow pt-2">{tr.crew.secBase}</p>
           <Input
             label={tr.crew.fBase}
             icon="pin"
@@ -405,7 +401,7 @@ export function CrewPage() {
             showError={tried}
           />
 
-          <p className="overline pt-2">{tr.crew.secSignIn}</p>
+          <p className="eyebrow pt-2">{tr.crew.secSignIn}</p>
           <Input
             label={tr.crew.fPw}
             icon="lock"

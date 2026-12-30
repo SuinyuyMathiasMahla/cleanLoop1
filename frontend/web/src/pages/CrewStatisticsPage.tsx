@@ -4,18 +4,7 @@ import { crewApi, tasksApi } from '../services/api';
 import { Button, IconButton } from '../components/common/Button';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import {
-  Avatar,
-  Banner,
-  Bar,
-  Card,
-  CardHead,
-  NumberTile,
-  Page,
-  PageHead,
-  Table,
-  Td,
-} from '../ui/blocks';
+import { Avatar, Banner, Bar, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Tip } from '../ui/core';
 import { fmtDate, useT } from '../i18n';
 import { crewRows, CrewLike, monthKey, shiftMonth, TaskLike } from '../utils/crewStats';
@@ -166,8 +155,11 @@ export function CrewStatisticsPage() {
         </div>
       )}
 
-      <Card flush className="overflow-hidden">
-        <CardHead icon="medal" title={monthLabel} sub={tr.stats.ranked} />
+      <section aria-label={monthLabel} className="space-y-3">
+        <div>
+          <h2 className="text-lg font-bold capitalize tracking-head">{monthLabel}</h2>
+          <p className="text-sm text-muted">{tr.stats.ranked}</p>
+        </div>
         {loading ? (
           <TableSkeleton rows={5} cols={7} />
         ) : error ? (
@@ -183,7 +175,6 @@ export function CrewStatisticsPage() {
         ) : (
           <Table
             head={[
-              '#',
               tr.stats.colMember,
               tr.stats.colAssigned,
               tr.stats.colCompleted,
@@ -191,28 +182,25 @@ export function CrewStatisticsPage() {
               tr.stats.colOnTime,
               tr.stats.colRate,
             ]}
-            minWidth={860}
           >
             {rows.map((r, i) => {
               const podium = r.completed > 0 && i < 3;
               return (
-                <tr key={r.member.crewId} className="transition-colors hover:bg-bg/60">
-                  <Td className="w-14">
-                    <span
-                      className={clsx(
-                        'flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold tabular-nums',
-                        podium
-                          ? i === 0
-                            ? 'bg-hero text-hero-on'
-                            : 'bg-sage text-black'
-                          : 'text-muted',
-                      )}
-                    >
-                      {i + 1}
-                    </span>
-                  </Td>
+                <tr key={r.member.crewId}>
                   <Td>
                     <div className="flex items-center gap-3">
+                      <span
+                        className={clsx(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold tabular-nums',
+                          podium
+                            ? i === 0
+                              ? 'bg-hero text-hero-on'
+                              : 'bg-sage text-black'
+                            : 'text-muted',
+                        )}
+                      >
+                        {i + 1}
+                      </span>
                       <Avatar name={r.member.name} />
                       <div className="min-w-0">
                         <p className="truncate font-semibold">{r.member.name}</p>
@@ -246,7 +234,7 @@ export function CrewStatisticsPage() {
             })}
           </Table>
         )}
-      </Card>
+      </section>
     </Page>
   );
 }

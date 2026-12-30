@@ -11,7 +11,7 @@ import { Confirm, Modal } from '../components/common/Modal';
 import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import { Avatar, Banner, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId, useShake } from '../ui/core';
 import { fmtDateTime, useT, validDate } from '../i18n';
 
@@ -54,6 +54,9 @@ const isOverdue = (t: { status: string; dueAt?: string }) => {
   return !!due && due.getTime() < Date.now();
 };
 
+type Filter = 'all' | 'assigned' | 'in_progress' | 'overdue' | 'completed' | 'cancelled';
+const FILTERS: Filter[] = ['all', 'assigned', 'in_progress', 'overdue', 'completed', 'cancelled'];
+
 export function TasksPage() {
   const tr = useT();
   const [params, setParams] = useSearchParams();
@@ -71,6 +74,7 @@ export function TasksPage() {
   const { reports, fetchReports } = useReportStore();
   const { crew, fetchCrew } = useCrewStore();
 
+  const [filter, setFilter] = useState<Filter>('all');
   const [creating, setCreating] = useState(params.get('new') === '1');
   const [form, setForm] = useState<TaskForm>(EMPTY);
   const [tried, setTried] = useState(false);
@@ -220,16 +224,16 @@ export function TasksPage() {
     }
   };
 
-  const summary = [
-    // Older tasks may still carry the legacy `scheduled` status: count them as not started.
-    {
-      label: tr.status.assigned,
-      value: tasks.filter((t) => t.status === 'assigned' || t.status === 'scheduled').length,
-    },
-    { label: tr.status.in_progress, value: tasks.filter((t) => t.status === 'in_progress').length },
-    { label: tr.status.completed, value: tasks.filter((t) => t.status === 'completed').length },
-    { label: tr.status.overdue, value: tasks.filter(isOverdue).length, strong: true },
-  ];
+  // Older tasks may still carry the legacy `scheduled` status: they are not started either.
+  const groups: Record<Filter, Task[]> = {
+    all: tasks,
+    assigned: tasks.filter((t) => t.status === 'assigned' || t.status === 'scheduled'),
+    in_progress: tasks.filter((t) => t.status === 'in_progress'),
+    overdue: tasks.filter(isOverdue),
+    completed: tasks.filter((t) => t.status === 'completed'),
+    cancelled: tasks.filter((t) => t.status === 'cancelled'),
+  };
+  const shown = groups[filter];
 
   const statusOptions = (t: Task) =>
     [t.status, ...NEXT[t.status]].map((s) => ({ value: s, label: tr.status[s] }));
@@ -251,22 +255,25 @@ export function TasksPage() {
 
       {error && tasks.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
 
-      {/* No tiles of zeros on a fresh council: the empty state below says what to do. */}
       {(isLoading || tasks.length > 0) && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {summary.map((s) => (
-            <NumberTile
-              key={s.label}
-              label={s.label}
-              value={s.value}
-              loading={isLoading}
-              strong={s.strong && s.value > 0}
+        <div
+          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+          role="group"
+          aria-label={tr.tasks.filterLabel}
+        >
+          {FILTERS.map((f) => (
+            <Chip
+              key={f}
+              label={f === 'all' ? tr.common.all : tr.status[f]}
+              count={isLoading ? undefined : groups[f].length}
+              on={filter === f}
+              onClick={() => setFilter(f)}
             />
           ))}
         </div>
       )}
 
-      <Card flush className="overflow-hidden">
+      <section aria-label={tr.tasks.title}>
         {isLoading ? (
           <TableSkeleton rows={6} cols={6} />
         ) : error && tasks.length === 0 ? (
@@ -284,24 +291,33 @@ export function TasksPage() {
               </Button>
             }
           />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            icon="filter"
+            title={tr.tasks.noMatch}
+            description={tr.tasks.noMatchBody}
+            action={
+              <Button variant="tonal" onClick={() => setFilter('all')}>
+                {tr.tasks.showAll}
+              </Button>
+            }
+          />
         ) : (
           <Table
             head={[
               tr.tasks.colTask,
               tr.tasks.colLead,
-              tr.tasks.colStart,
               tr.tasks.colDue,
               tr.tasks.colStatus,
               tr.common.actions,
             ]}
-            minWidth={900}
           >
-            {tasks.map((t) => {
+            {shown.map((t) => {
               const late = isOverdue(t);
               const withIds = companionsOf(t);
               return (
-                <tr key={t.taskId} className="transition-colors hover:bg-bg/60">
-                  <Td className="max-w-[240px]">
+                <tr key={t.taskId}>
+                  <Td className="lg:max-w-[240px]">
                     <p className="font-semibold">{t.title}</p>
                     {t.description && (
                       <p className="mt-0.5 truncate text-xs text-muted">{t.description}</p>
@@ -310,7 +326,7 @@ export function TasksPage() {
                       {tr.tasks.reportsCount((t.reportIds ?? []).length)}
                     </p>
                   </Td>
-                  <Td>
+                  <Td className="cell-full">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={leadOf(t)} size={32} />
                       <div className="min-w-0">
@@ -334,10 +350,12 @@ export function TasksPage() {
                       )}
                     </div>
                   </Td>
-                  <Td className="whitespace-nowrap text-muted">{fmtDateTime(tr, t.scheduledAt)}</Td>
                   <Td className="whitespace-nowrap">
                     <span className={clsx(late ? 'font-semibold' : 'text-muted')}>
                       {fmtDateTime(tr, t.dueAt)}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {tr.tasks.starts(fmtDateTime(tr, t.scheduledAt))}
                     </span>
                     {late && (
                       <span className="mt-1 block">
@@ -376,7 +394,7 @@ export function TasksPage() {
             })}
           </Table>
         )}
-      </Card>
+      </section>
 
       <Modal
         isOpen={creating}

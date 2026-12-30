@@ -289,7 +289,9 @@ export function Empty({
             <RingMark size={52} />
           )}
           <View style={{ flex: 1 }}>
-            <T v="title">{title}</T>
+            <T v="title" accessibilityRole="header">
+              {title}
+            </T>
             {body ? (
               <T v="small" muted style={{ marginTop: 4 }}>
                 {body}

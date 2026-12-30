@@ -5,7 +5,7 @@ import { Button, ButtonState } from '../components/common/Button';
 import { Input, Textarea } from '../components/common/Input';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import { Banner, Card, CardHead, Page, PageHead, Segmented } from '../ui/blocks';
+import { Banner, Card, Page, PageHead, Segmented } from '../ui/blocks';
 import { Icon, useShake } from '../ui/core';
 import { RingMark } from '../ui/Logo';
 import { ago, fmtDate, useT, validDate } from '../i18n';
@@ -164,7 +164,7 @@ export function NotificationsPage() {
 
           {/* What it looks like on a phone. */}
           <div aria-label={tr.notify.preview}>
-            <p className="overline mb-3 px-1">{tr.notify.preview}</p>
+            <p className="eyebrow mb-3 px-1">{tr.notify.preview}</p>
             <div className="rounded-hero bg-black p-4 text-white">
               <div className="rounded-card bg-white/10 p-4 backdrop-blur">
                 <div className="flex items-center gap-2 text-xs text-white/70">
@@ -187,23 +187,23 @@ export function NotificationsPage() {
           </div>
         </div>
 
-        <Card flush className="overflow-hidden xl:col-span-3">
-          <CardHead
-            icon="megaphone"
-            title={tr.notify.history}
-            sub={tr.notify.historySub(items.length)}
-            action={
-              <Button
-                variant="tonal"
-                size="sm"
-                icon="refresh"
-                isLoading={loading}
-                onClick={() => void load()}
-              >
-                {tr.common.refresh}
-              </Button>
-            }
-          />
+        <section aria-label={tr.notify.history} className="space-y-2 xl:col-span-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+            <div>
+              <h2 className="text-lg font-bold tracking-head">{tr.notify.history}</h2>
+              <p className="text-sm text-muted">{tr.notify.historySub(items.length)}</p>
+            </div>
+
+            <Button
+              variant="tonal"
+              size="sm"
+              icon="refresh"
+              isLoading={loading}
+              onClick={() => void load()}
+            >
+              {tr.common.refresh}
+            </Button>
+          </div>
           {loading ? (
             <TableSkeleton rows={5} cols={3} />
           ) : loadFailed && items.length === 0 ? (
@@ -215,11 +215,11 @@ export function NotificationsPage() {
               description={tr.notify.emptyBody}
             />
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="space-y-3">
               {items.map((n) => {
                 const when = validDate(n.sentAt ?? n.createdAt);
                 return (
-                  <li key={n.notificationId} className="flex gap-4 px-5 py-4 sm:px-6">
+                  <li key={n.notificationId} className="flex gap-4 rounded-card bg-surface p-5">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bg">
                       <Icon name="megaphone" size={20} />
                     </span>
@@ -250,7 +250,7 @@ export function NotificationsPage() {
               })}
             </ul>
           )}
-        </Card>
+        </section>
       </div>
     </Page>
   );

@@ -9,7 +9,7 @@ import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
-import { Banner, Card, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, IconName, shortId } from '../ui/core';
 import { ago, fmtDateTime, typeLabel, useT } from '../i18n';
 import { downloadCsv } from '../utils/csv';
@@ -201,7 +201,7 @@ export function ReportsPage() {
 
       {error && <Banner tone="error">{error}</Banner>}
 
-      <Card flush className="overflow-hidden">
+      <section aria-label={tr.reports.title} className="space-y-4">
         {isLoading ? (
           <TableSkeleton rows={8} cols={5} />
         ) : loadError && reports.length === 0 ? (
@@ -224,9 +224,12 @@ export function ReportsPage() {
         ) : (
           <>
             {/* Phones: one card per report. */}
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="space-y-2 md:hidden">
               {reports.map((r) => (
-                <li key={r.reportId} className="flex items-center gap-3 px-4 py-3">
+                <li
+                  key={r.reportId}
+                  className="flex items-center gap-3 rounded-card bg-surface p-3"
+                >
                   <button
                     type="button"
                     onClick={() => setView(r)}
@@ -256,7 +259,6 @@ export function ReportsPage() {
               ))}
             </ul>
 
-            {/* Wider screens: a table. */}
             <div className="hidden md:block">
               <Table
                 head={[
@@ -268,7 +270,7 @@ export function ReportsPage() {
                 ]}
               >
                 {reports.map((r) => (
-                  <tr key={r.reportId} className="transition-colors hover:bg-bg/60">
+                  <tr key={r.reportId}>
                     <Td>
                       <button
                         type="button"
@@ -284,7 +286,7 @@ export function ReportsPage() {
                         </span>
                       </button>
                     </Td>
-                    <Td className="max-w-[260px]">
+                    <Td className="lg:max-w-[300px]">
                       <span className="flex items-center gap-1.5">
                         <Icon name="pin" size={16} className="text-muted" />
                         <span className="truncate">{r.address}</span>
@@ -326,7 +328,7 @@ export function ReportsPage() {
         )}
 
         {(filters.page > 1 || hasNext) && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-muted">{tr.common.page(filters.page)}</span>
             <div className="flex gap-2">
               <Button
@@ -350,7 +352,7 @@ export function ReportsPage() {
             </div>
           </div>
         )}
-      </Card>
+      </section>
 
       {view && (
         <Modal
@@ -418,7 +420,7 @@ export function ReportsPage() {
 
             {view.description && (
               <div>
-                <p className="overline mb-2">{tr.reports.said}</p>
+                <p className="eyebrow mb-2">{tr.reports.said}</p>
                 <p className="rounded-field bg-surface p-4 text-base leading-relaxed">
                   {view.description}
                 </p>
