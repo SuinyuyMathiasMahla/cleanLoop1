@@ -132,7 +132,7 @@ export function IconButton({
     <View>
       <Press
         onPress={onPress}
-      disabled={disabled}
+        disabled={disabled}
         onHoverIn={() => setTip(true)}
         onHoverOut={() => setTip(false)}
         onLongPress={() => {
