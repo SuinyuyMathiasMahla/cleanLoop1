@@ -24,13 +24,14 @@ import { useAuthStore } from '@/store/authStore';
 import { useTaskStore } from '@/store/taskStore';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Button, IconButton } from '@/ui/Button';
-import { Banner, Card, Skeleton } from '@/ui/blocks';
+import { Banner, Card, PhotoRow, Skeleton } from '@/ui/blocks';
 import { Icon, IconName, Press, T, haptic } from '@/ui/core';
 import { TaskStatusTag } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
 import { brand, font, radius, space } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
 import { openInMaps } from '@/utils/links';
+import { reportPhotos } from '@/utils/reports';
 import { isNotStarted } from '@/utils/tasks';
 import { Said } from '@/components/reports';
 
@@ -119,7 +120,7 @@ export default function TaskDetail() {
   const companions = (task?.crewRoster ?? []).filter((m) => !m.isLead);
   const lead = (task?.crewRoster ?? []).find((m) => m.isLead);
   const started = !!task && !isNotStarted(task);
-  const sitePhotos = reports.filter((r) => r.photoUrl);
+  const sitePhotos = reports.flatMap(reportPhotos);
   const site = reports.find((r) => r.lat != null && Number.isFinite(Number(r.lat)));
   const marked = companions.every((m) => typeof attendance[m.userId] === 'boolean');
   const missing = !started
@@ -279,27 +280,7 @@ export default function TaskDetail() {
         <Banner icon="danger" text={notice || tr.crew.notFound} onPress={refresh} />
       ) : (
         <View style={{ gap: space.xl }}>
-          {sitePhotos.length ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ marginHorizontal: -space.xl }}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl, flexGrow: 1 }}
-            >
-              {sitePhotos.map((r) => (
-                <Image
-                  key={r.reportId}
-                  source={{ uri: r.photoUrl! }}
-                  style={[
-                    styles.site,
-                    { backgroundColor: c.surface2 },
-                    sitePhotos.length > 1 ? { width: 260 } : { flex: 1 },
-                  ]}
-                  accessibilityLabel={tr.crew.citizenPhotos}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
+          <PhotoRow uris={sitePhotos} label={tr.crew.citizenPhotos} height={200} />
 
           <View style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -568,7 +549,6 @@ function TodoCard({
 }
 
 const styles = StyleSheet.create({
-  site: { height: 200, borderRadius: radius.card },
   dot: {
     width: 40,
     height: 40,

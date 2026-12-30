@@ -106,6 +106,61 @@ test.describe('citizen', () => {
     await expect(page.getByRole('img', { name: 'Dumped waste' })).toBeVisible();
   });
 
+  test('sends several photos with one report', async ({ page }) => {
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    await takePhoto(page);
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Photo 3 of 3' })).toBeVisible();
+
+    // One too many: it is taken out before anything is sent
+    await page.getByRole('button', { name: 'Remove photo' }).click();
+    await expect(page.getByRole('button', { name: /^Photo \d of 2$/ })).toHaveCount(2);
+    await page.getByRole('radio', { name: /^Dumped waste/ }).click();
+    await expect(page.getByText('2 photos sent')).toBeVisible();
+
+    const created = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/reports',
+    );
+    await page.getByRole('button', { name: 'Send report' }).click();
+    expect((await (await created).json()).report.photoKeys).toHaveLength(2);
+    await page.getByRole('button', { name: 'Follow this report' }).click();
+    await expect(page.getByRole('img', { name: 'Dumped waste, 2/2' })).toBeVisible();
+  });
+
+  test('stops at four photos and goes back to them', async ({ page }) => {
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    for (let i = 0; i < 3; i += 1) await takePhoto(page);
+    await expect(page.getByRole('button', { name: 'Photo 4 of 4' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a photo' })).toHaveCount(0);
+  });
+
+  test('keeps every photo on the phone without a connection, then sends them', async ({ page }) => {
+    const api = /:4010\//;
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.route(api, (route) => route.abort());
+    await page.getByRole('radio', { name: /^Dumped waste/ }).click();
+    await expect(page.getByText('Photos kept on your phone')).toBeVisible();
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByRole('heading', { name: 'Saved on your phone.' })).toBeVisible();
+    await page.unroute(api);
+
+    const created = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/reports',
+    );
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Try now' }).click();
+    expect((await (await created).json()).report.photoKeys).toHaveLength(2);
+  });
+
   test('Reports can be filtered, searched and shown as photos', async ({ page }) => {
     await page.getByRole('tab', { name: 'Reports' }).click();
     const cleaned = page.getByRole('button', { name: /^University of Buea main gate/ });

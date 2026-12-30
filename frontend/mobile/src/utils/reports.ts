@@ -20,6 +20,7 @@ export interface AnyReport {
   updatedAt?: string;
   completedAt?: string | null;
   photoUrl?: string;
+  photoUrls?: string[];
   evidencePhotoUrls?: string[];
   lat?: number | string | null;
   lng?: number | string | null;
@@ -132,6 +133,10 @@ export function feedReports<T extends AnyReport>(
     }),
   );
 }
+
+/** Every photo the person sent; an API without `photoUrls` gives the one it has. */
+export const reportPhotos = (r: AnyReport): string[] =>
+  r.photoUrls?.length ? r.photoUrls : r.photoUrl ? [r.photoUrl] : [];
 
 /** The crew's photo of the clean site, when there is one. */
 export const afterPhoto = (r: AnyReport) => (r.evidencePhotoUrls ?? []).find(Boolean);
