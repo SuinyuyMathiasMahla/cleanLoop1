@@ -44,8 +44,6 @@ function addReports(db, count) {
           ? 'Les sacs débordent sur la chaussée depuis plusieurs jours et les taxis doivent contourner le tas. Bags spill onto the road and taxis drive around the pile.'
           : '',
       photoKey: REPORT_PHOTOS[i % REPORT_PHOTOS.length],
-      likedBy: i % 6 === 0 ? ['u-citizen-2', 'u-crew-2'] : [],
-      comments: [],
       assignedTaskId: null,
       trackingCode: `PB${String(n).padStart(4, '0').replace(/0/g, 'C').replace(/1/g, 'D')}`,
       submittedBy: own ? 'u-citizen-1' : 'u-citizen-2',
@@ -105,16 +103,6 @@ export const SCENARIOS = {
       addReports(db, 40);
       for (const id of ['u-citizen-1', 'u-crew-lead', 'u-crew-2', 'u-admin']) {
         addNotifications(db, id, 30);
-      }
-      const r4 = db.reports.find((r) => r.reportId === 'r-004');
-      for (let i = 0; i < 8; i += 1) {
-        r4.comments.push({
-          commentId: `c-bulk-${i}`,
-          userId: i % 2 ? 'u-citizen-2' : 'u-crew-lead',
-          name: i % 2 ? 'Ben Sample' : 'Chi Fieldlead',
-          text: `Commentaire ${i + 1}: toujours visible ce matin près du pont.`,
-          createdAt: hoursAgo(24 - i * 2),
-        });
       }
       return db;
     },

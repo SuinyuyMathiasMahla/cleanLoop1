@@ -39,7 +39,6 @@ export const uploadQuery = query({
   filename: text(300).optional(),
 });
 
-export const commentBody = body({ text: text(5000).optional() });
 export const setStatusBody = body({
   status: text(40).optional(),
   reason: text(2000).optional(),

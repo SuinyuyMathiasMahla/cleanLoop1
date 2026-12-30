@@ -59,7 +59,6 @@ for (const [name, account] of Object.entries(ACCOUNTS)) {
       for (const r of res.body.reports) {
         assert.equal(typeof r.reportId, 'string');
         assert.match(r.status, /^(pending|assigned|in_progress|resolved)$/);
-        assert.equal(typeof r.likeCount, 'number');
       }
     });
 

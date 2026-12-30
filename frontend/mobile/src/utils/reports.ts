@@ -1,4 +1,4 @@
-import type { Report, ReportSteps } from '@/services/api';
+import type { ReportSteps } from '@/services/api';
 import type { Dict } from '@/i18n/en';
 import { dayLabel, formatTime } from '@/i18n';
 
@@ -21,9 +21,6 @@ export interface AnyReport {
   completedAt?: string | null;
   photoUrl?: string;
   evidencePhotoUrls?: string[];
-  likeCount?: number;
-  likedByMe?: boolean;
-  comments?: Report['comments'];
   lat?: number | string | null;
   lng?: number | string | null;
 }

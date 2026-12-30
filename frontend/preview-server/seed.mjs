@@ -86,8 +86,6 @@ export function createSeed({ empty = false } = {}) {
     reportId: `r-${String(n).padStart(3, '0')}`,
     description: '',
     photoKey: REPORT_PHOTOS[(n - 1) % REPORT_PHOTOS.length],
-    likedBy: [],
-    comments: [],
     assignedTaskId: null,
     // Fixed codes, so the guest tracker can be tried with the same code every time
     trackingCode: `PV${String(n).padStart(4, '0').replace(/0/g, 'A').replace(/1/g, 'B')}`,
@@ -148,16 +146,6 @@ export function createSeed({ empty = false } = {}) {
       startedAt: hoursAgo(4),
       createdAt: hoursAgo(30),
       updatedAt: hoursAgo(4),
-      likedBy: ['u-citizen-2'],
-      comments: [
-        {
-          commentId: 'c-1',
-          userId: 'u-citizen-2',
-          name: 'Ben Sample',
-          text: 'Same problem on the other side of the bridge.',
-          createdAt: hoursAgo(25),
-        },
-      ],
     }),
     report(5, {
       type: 'overflow',
@@ -172,7 +160,6 @@ export function createSeed({ empty = false } = {}) {
       createdAt: hoursAgo(72),
       updatedAt: hoursAgo(50),
       completedAt: hoursAgo(50),
-      likedBy: ['u-citizen-2', 'u-crew-2'],
     }),
     report(6, {
       type: 'dumping',

@@ -2,7 +2,7 @@ import { API, test, expect } from '../fixtures';
 import { signInMobile, takePhoto } from './helpers';
 
 // citizen@preview.test (Ada Preview) has three reports: r-001 waiting, r-004 on site and
-// r-005 cleaned. r-004 has one thank and one comment from Ben Sample.
+// r-005 cleaned.
 
 test.describe('citizen', () => {
   test.beforeEach(async ({ page }) => {
@@ -98,22 +98,11 @@ test.describe('citizen', () => {
     await expect(page.getByRole('img', { name: 'Dumped waste' })).toBeVisible();
   });
 
-  test('thanks the crew and comments on a report', async ({ page }) => {
+  test('opens a report and shows who is cleaning it', async ({ page }) => {
     await page.getByRole('tab', { name: 'Reports' }).click();
     await page.getByRole('button', { name: /^Checkpoint, along the stream/ }).click();
     // The heading names the crew lead (Chi Fieldlead) once a crew is on site
     await expect(page.getByRole('heading', { name: 'Chi is on site' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Thank the crew, 1 thank' }).click();
-    await expect(page.getByRole('button', { name: 'Thank the crew, 2 thanks' })).toBeVisible();
-
-    await page.getByRole('button', { name: '1 comment' }).click();
-    const sheet = page.getByRole('dialog');
-    await expect(sheet).toContainText('Same problem on the other side of the bridge.');
-    await sheet.getByRole('textbox', { name: 'Write a comment' }).fill('Thank you, crew.');
-    await sheet.getByRole('button', { name: 'Send' }).click();
-    await expect(sheet).toContainText('Thank you, crew.');
-    await expect(sheet).toContainText('Ada Preview');
   });
 });
 

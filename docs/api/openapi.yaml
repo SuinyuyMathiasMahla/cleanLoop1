@@ -236,7 +236,7 @@ paths:
       tags: [Reports]
       operationId: listPublicReportsSignedIn
       x-status: implemented
-      summary: Community feed with `likedByMe` filled in for the caller
+      summary: Community feed for a signed-in caller
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
         - $ref: '#/components/parameters/Limit'
@@ -350,57 +350,6 @@ paths:
                   deleted: { const: true }
                   imageDeleted: { type: boolean }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /reports/{reportId}/like:
-    parameters:
-      - $ref: '#/components/parameters/ReportId'
-    post:
-      tags: [Reports]
-      operationId: toggleReportLike
-      x-status: implemented
-      summary: Like or unlike a report
-      responses:
-        '200':
-          description: New like state
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  reportId: { type: string }
-                  liked: { type: boolean }
-                  likeCount: { type: integer }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /reports/{reportId}/comments:
-    parameters:
-      - $ref: '#/components/parameters/ReportId'
-    post:
-      tags: [Reports]
-      operationId: addReportComment
-      x-status: implemented
-      summary: Comment on a report
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1, maxLength: 1000 }
-      responses:
-        '201':
-          description: Comment added
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  comment: { $ref: '#/components/schemas/Comment' }
-        '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /reports/{reportId}/status:
@@ -1362,9 +1311,6 @@ components:
         photoUrl: { type: [string, 'null'], format: uri }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
         completedAt: { type: [string, 'null'], format: date-time }
-        likeCount: { type: integer }
-        likedByMe: { type: boolean }
-        comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
 
     ReportSteps:
       type: object
@@ -1397,15 +1343,6 @@ components:
       properties:
         reports: { type: array, items: { $ref: '#/components/schemas/Report' } }
         nextKey: { type: [string, 'null'] }
-
-    Comment:
-      type: object
-      properties:
-        commentId: { type: string, format: uuid }
-        userId: { type: string }
-        name: { type: string }
-        text: { type: string }
-        createdAt: { type: string, format: date-time }
 
     UploadLink:
       type: object

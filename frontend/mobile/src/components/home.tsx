@@ -8,7 +8,6 @@ import {
   View,
 } from 'react-native';
 import { Button, IconButton } from '@/ui/Button';
-import { ReportSocial } from '@/components/ReportSocial';
 import { BeforeAfter, Card, Chip, Empty, SectionHead, StepRing, Tracker } from '@/ui/blocks';
 import { Icon, IconName, Press, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
@@ -220,7 +219,7 @@ function LiveCard({ report, onPress }: { report: AnyReport; onPress: () => void 
 
 const FIRST_POSTS = 3;
 
-/** Reports around the city as posts: who and where, the photo, then thanks and comments. */
+/** Reports around the city as posts: who and where, the photo. */
 export function NeighbourFeed({
   reports,
   followed,
@@ -357,7 +356,6 @@ function Post({ report, onOpen }: { report: AnyReport; onOpen: (r: AnyReport) =>
           </T>
         ) : null}
       </Press>
-      <ReportSocial report={report} />
     </Card>
   );
 }
@@ -490,20 +488,6 @@ export function CleanedFeed({
                 {timeAgo(tr, (r.completedAt as string) ?? (r.updatedAt as string))}
                 {wardOf(r) ? ` · ${wardOf(r)}` : ''}
               </T>
-              <View style={styles.rx}>
-                <View style={styles.rxItem}>
-                  <Icon name="heart" size={18} color={c.muted} />
-                  <T v="small" muted>
-                    {r.likeCount ?? 0}
-                  </T>
-                </View>
-                <View style={styles.rxItem}>
-                  <Icon name="chat" size={18} color={c.muted} />
-                  <T v="small" muted>
-                    {(r.comments as unknown[] | undefined)?.length ?? 0}
-                  </T>
-                </View>
-              </View>
             </Press>
           ))}
         </ScrollView>
@@ -594,6 +578,4 @@ const styles = StyleSheet.create({
   howIcon: { width: 68, height: 68, borderRadius: 34 },
   howRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   howStep: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 8, borderRadius: 12 },
-  rx: { flexDirection: 'row', gap: 16, marginTop: 4 },
-  rxItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 });

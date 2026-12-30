@@ -948,19 +948,24 @@ from the apps they use daily. The look (sections 5 and 6) stays; what changes is
 work. A pattern is used only where it answers a real question on that page, and it has to
 hold up on a cheap phone with slow data, in English and French.
 
-| Pattern                                              | Seen in             | In CleanLoop                                                                                              |
-| ---------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
-| Round photos with a ring, in a row at the top        | Instagram, WhatsApp | My reports on Home. The ring is the four steps, so progress shows without opening anything                |
-| One live card: what, where, what comes next          | Uber                | The chosen report, the crew's current task, the citizen's tracking page                                   |
-| Posts: place, photo, reactions                       | Instagram, Facebook | Reports around the city, with before and after photos once cleaned                                        |
-| Filter chips above a list, one tap                   | WhatsApp, Spotify   | Home feed, reports, tasks, alerts and the portal's lists                                                  |
-| Tabs by the thumb, main action always there          | WhatsApp, Instagram | The floating pill and camera key, on every main page                                                      |
-| Show it now, send it in the background               | Instagram, WhatsApp | Thanks, comments, read alerts; a photo starts uploading while the note is typed; sent, waiting and failed |
-| A list of conversations: unread first, latest line   | WhatsApp            | Alerts grouped by report, each opening that report                                                        |
-| A thread with updates in order                       | WhatsApp            | A report's page: steps, crew photos and comments in one timeline                                          |
-| Now playing: a slim bar that stays while you move on | Spotify             | The crew's open task, and a report on its way, above the tabs on pages other than Home                    |
-| Library: search, sort, pin, list or grid             | Spotify             | My reports, and saved views in the portal                                                                 |
-| A yearly look back                                   | Spotify             | Your impact, on Profile                                                                                   |
+| Pattern                                              | Seen in             | In CleanLoop                                                                                             |
+| ---------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Round photos with a ring, in a row at the top        | Instagram, WhatsApp | My reports on Home. The ring is the four steps, so progress shows without opening anything               |
+| One live card: what, where, what comes next          | Uber                | The chosen report, the crew's current task, the citizen's tracking page                                  |
+| Posts: place, photo, status                          | Instagram, Facebook | Reports around the city, with before and after photos once cleaned                                       |
+| Filter chips above a list, one tap                   | WhatsApp, Spotify   | Home feed, reports, tasks, alerts and the portal's lists                                                 |
+| Tabs by the thumb, main action always there          | WhatsApp, Instagram | The floating pill and camera key, on every main page                                                     |
+| Show it now, send it in the background               | Instagram, WhatsApp | Read alerts, a finished task; a photo starts uploading while the note is typed; sent, waiting and failed |
+| A list of conversations: unread first, latest line   | WhatsApp            | Alerts grouped by report, each opening that report                                                       |
+| A thread with updates in order                       | WhatsApp            | A report's page: steps, times and crew photos in one timeline                                            |
+| Now playing: a slim bar that stays while you move on | Spotify             | The crew's open task, and a report on its way, above the tabs on pages other than Home                   |
+| Library: search, sort, pin, list or grid             | Spotify             | My reports, and saved views in the portal                                                                |
+| A yearly look back                                   | Spotify             | Your impact, on Profile                                                                                  |
+
+Likes and comments were tried and removed (this replaces every earlier mention of them): a
+heart told nobody anything, no one at the council read the comments, and public comments need
+someone to moderate them in several languages. A detail that helps the crew goes in the
+report's note.
 
 Left out on purpose: endless scrolling and autoplay (data cost), disappearing content,
 follower counts and streaks (nothing here should reward reporting more than is true), and

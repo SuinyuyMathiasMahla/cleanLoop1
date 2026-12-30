@@ -129,7 +129,6 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                   <T v="h2">{lead.title}</T>
                   <T v="small" muted>
                     {lead.body}
-                    {leadReport?.likeCount ? ` · ${tr.alerts.thanks(leadReport.likeCount)}` : ''}
                   </T>
                   <T v="caption" muted>
                     {dayLabel(tr, lead.createdAt)} {formatTime(tr, lead.createdAt)}

@@ -6,7 +6,6 @@ import { useReportStore } from '@/store/reportStore';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Banner, BeforeAfter, Card, Group, Row, Skeleton, Tracker } from '@/ui/blocks';
 import { Icon, T } from '@/ui/core';
-import { ReportSocial } from '@/components/ReportSocial';
 import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
 import { formatDuration, formatTime, timeAgo, typeLabel, useT, dayLabel } from '@/i18n';
@@ -160,8 +159,6 @@ export default function ReportDetail() {
               />
             ) : null}
           </Group>
-
-          <ReportSocial report={report} />
         </View>
       )}
     </Screen>

@@ -55,7 +55,6 @@ export function reportIdForKey(clientKey: string, userId: string | null): string
 /** Every report stores this in `feed`, so FeedIndex lists all reports newest first. */
 export const FEED_PARTITION = 'REPORT';
 
-export const MAX_COMMENT_LENGTH = 1000;
 export const MAX_NAME_LENGTH = 80;
 export const DEFAULT_MAX_ASSIGN_DISTANCE_KM = 25;
 export const MANUAL_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -500,12 +499,6 @@ export function crewFirstName(name: unknown): string | null {
   return first || null;
 }
 
-/** `likedBy` is a DynamoDB string set, read back as a Set (or a list in old items). */
-export function likeSummary(likedBy: unknown, viewerId?: string) {
-  const ids = likedBy instanceof Set ? [...likedBy] : Array.isArray(likedBy) ? likedBy : [];
-  return { likeCount: ids.length, likedByMe: !!viewerId && ids.includes(viewerId) };
-}
-
 export function displayName(
   author: { name?: unknown } | undefined | null,
   report: { submittedByName?: unknown; guestName?: unknown },
@@ -513,12 +506,7 @@ export function displayName(
   return String(author?.name ?? report.submittedByName ?? report.guestName ?? 'Community member');
 }
 
-// ── Comments and profiles ──────────────────────────────────────────────────
-
-export function normalizeComment(text: unknown): string | null {
-  const body = typeof text === 'string' ? text.trim() : '';
-  return body && body.length <= MAX_COMMENT_LENGTH ? body : null;
-}
+// ── Profiles ───────────────────────────────────────────────────────────────────
 
 export const LANGUAGES = ['en', 'fr'] as const;
 export type Language = (typeof LANGUAGES)[number];

@@ -265,9 +265,6 @@ function presentReport(r, caller) {
     photoUrl: fileUrl(r.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
-    likeCount: r.likedBy.length,
-    likedByMe: viewerId ? r.likedBy.includes(viewerId) : false,
-    comments: r.comments,
   };
 }
 
@@ -424,13 +421,7 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
-const createdView = ({
-  likedBy: _likes,
-  comments: _comments,
-  sentKey: _key,
-  skippedCrewIds: _skipped,
-  ...stored
-}) => stored;
+const createdView = ({ sentKey: _key, skippedCrewIds: _skipped, ...stored }) => stored;
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
   if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
@@ -458,8 +449,6 @@ async function saveReport({ caller, body }) {
     guestName: caller ? null : (body.guestName ?? null),
     guestPhone: caller ? null : (body.guestPhone ?? null),
     assignedTaskId: null,
-    likedBy: [],
-    comments: [],
     createdAt: now(),
     updatedAt: now(),
   };
@@ -541,31 +530,6 @@ route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   const r = findReport(params.reportId);
   db.reports = db.reports.filter((x) => x !== r);
   return { reportId: r.reportId, deleted: true, imageDeleted: !!r.photoKey };
-});
-route('POST', '/reports/{reportId}/like', ({ caller, params }) => {
-  if (!caller) fail(403, 'Authentication required');
-  const r = findReport(params.reportId);
-  const liked = !r.likedBy.includes(caller.userId);
-  r.likedBy = liked
-    ? [...r.likedBy, caller.userId]
-    : r.likedBy.filter((id) => id !== caller.userId);
-  return { reportId: r.reportId, liked, likeCount: r.likedBy.length };
-});
-route('POST', '/reports/{reportId}/comments', ({ caller, params, body }) => {
-  if (!caller) fail(403, 'Authentication required');
-  const text = typeof body.text === 'string' ? body.text.trim() : '';
-  if (!text || text.length > 1000)
-    fail(400, 'reportId and a comment of 1-1000 characters are required');
-  const r = findReport(params.reportId);
-  const comment = {
-    commentId: randomUUID(),
-    userId: caller.userId,
-    name: userName(caller.userId),
-    text,
-    createdAt: now(),
-  };
-  r.comments.push(comment);
-  return [201, { comment }];
 });
 route('GET', '/reports/{reportId}/status', ({ params }) => {
   const code = normalizeCode(decodeURIComponent(params.reportId));

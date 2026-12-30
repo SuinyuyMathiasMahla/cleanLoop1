@@ -325,15 +325,6 @@ describe('reading reports', () => {
     assert.equal(rules.publicFields({}).ward, null);
   });
 
-  it('counts likes from a set or an old list', () => {
-    assert.deepEqual(rules.likeSummary(new Set(['a', 'b']), 'a'), {
-      likeCount: 2,
-      likedByMe: true,
-    });
-    assert.deepEqual(rules.likeSummary(['a'], 'b'), { likeCount: 1, likedByMe: false });
-    assert.deepEqual(rules.likeSummary(undefined), { likeCount: 0, likedByMe: false });
-  });
-
   it('names the author, then the stored name, then the guest, then a default', () => {
     assert.equal(rules.displayName({ name: 'Ada' }, { submittedByName: 'x' }), 'Ada');
     assert.equal(rules.displayName(undefined, { submittedByName: 'Bea' }), 'Bea');
@@ -342,14 +333,7 @@ describe('reading reports', () => {
   });
 });
 
-describe('comments and profiles', () => {
-  it('accepts comments of 1 to 1000 characters, trimmed', () => {
-    assert.equal(rules.normalizeComment('  Thanks  '), 'Thanks');
-    assert.equal(rules.normalizeComment('   '), null);
-    assert.equal(rules.normalizeComment('x'.repeat(1001)), null);
-    assert.equal(rules.normalizeComment(7), null);
-  });
-
+describe('profiles', () => {
   it('checks profile names and phone numbers', () => {
     assert.deepEqual(rules.parseProfileUpdate({ name: ' Ada ', phone: '+237 6 70 00 00 00' }), {
       name: 'Ada',
