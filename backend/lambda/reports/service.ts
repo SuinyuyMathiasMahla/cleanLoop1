@@ -66,7 +66,7 @@ async function alertAdminsForManualAssignment(report: Item, distanceKm?: number)
   const now = new Date();
   const isFirstAlert = await repo.markManualAlert(
     report.reportId,
-    rules.manualAlertReason(distanceKm),
+    rules.manualAlertReason(distanceKm, rules.isAreaOnly(report)),
     now.toISOString(),
     new Date(now.getTime() - rules.MANUAL_ALERT_COOLDOWN_MS).toISOString(),
   );
@@ -131,7 +131,7 @@ async function notifyAutoAssignment(
 /** Best effort: a failure here never undoes the report. */
 async function autoAssignReport(report: Item): Promise<void> {
   try {
-    if (!rules.hasCoordinates(report)) {
+    if (!rules.hasCoordinates(report) || rules.isAreaOnly(report)) {
       await alertAdminsForManualAssignment(report);
       return;
     }
@@ -239,8 +239,8 @@ const groupingLimits = () =>
   rules.groupingLimits(process.env.GROUP_RADIUS_METRES, process.env.GROUP_WINDOW_HOURS);
 
 /** The open report a new one repeats, if there is one. */
-async function siteFor(fields: { type: string; lat?: unknown; lng?: unknown }) {
-  if (!rules.hasCoordinates(fields)) return undefined;
+async function siteFor(fields: { type: string; lat?: unknown; lng?: unknown } & rules.HowPlaced) {
+  if (!rules.hasCoordinates(fields) || rules.isAreaOnly(fields)) return undefined;
   const now = new Date();
   const limits = groupingLimits();
   const open = await repo.listOpenReportsSince(rules.groupingSince(now, limits));
@@ -289,6 +289,9 @@ export async function findNearby(query: { type?: string; lat?: string; lng?: str
 export async function createReport(caller: Caller | null, body: Record<string, any>) {
   const fields = rules.parseNewReport(body);
   if ('error' in fields) throw badRequest(fields.error);
+  const howPlaced = rules.parseHowPlaced(body, fields);
+  if ('error' in howPlaced) throw badRequest(howPlaced.error);
+  const placed = { ...fields, ...howPlaced };
 
   const userId = caller?.userId ?? null;
   const reportId = body.clientKey
@@ -309,7 +312,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
   );
   const problem = problems.find(Boolean);
   if (problem) throw badRequest(problem);
-  const site = body.sameAs ? await namedSite(body.sameAs, fields) : await siteFor(fields);
+  const site = body.sameAs ? await namedSite(body.sameAs, placed) : await siteFor(placed);
   if (site && body.sameAs && userId) {
     const own = await ownReportOf(site, userId);
     if (own) return { report: rules.createdView(own, own === site ? undefined : site) };
@@ -331,6 +334,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     address: fields.address,
     lat: fields.lat,
     lng: fields.lng,
+    ...howPlaced,
     photoKey: photos.keys[0] ?? null,
     photoKeys: photos.keys,
     description: body.description ?? '',
@@ -356,8 +360,15 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     return { report: rules.createdView(stored, await siteOf(stored)) };
   }
 
-  // Awaited: work left running after the response is frozen with the function. Automatic
-  // assignment starts from this event, and the sweep every minute covers a lost one.
+  await announceReport(report);
+  return { report: rules.createdView(report) };
+}
+
+/**
+ * Starts grouping and automatic assignment. Awaited: work left running after the response is
+ * frozen with the function. The sweep every minute covers a lost event.
+ */
+async function announceReport({ reportId, ward, type }: Item) {
   await eb
     .send(
       new PutEventsCommand({
@@ -365,19 +376,13 @@ export async function createReport(caller: Caller | null, body: Record<string, a
           {
             Source: 'cleanloop.reports',
             DetailType: 'ReportCreated',
-            Detail: JSON.stringify({
-              reportId: report.reportId,
-              ward: report.ward,
-              type: report.type,
-              status: 'pending',
-            }),
+            Detail: JSON.stringify({ reportId, ward, type, status: 'pending' }),
             EventBusName: `cleanloop-events-${STAGE}`,
           },
         ],
       }),
     )
     .catch((e) => console.error('EventBridge error:', e));
-  return { report: rules.createdView(report) };
 }
 
 // ── Listing and reading ────────────────────────────────────────────────────
@@ -637,6 +642,27 @@ async function tellCrewOfMerge(task: Item, site: Item) {
       reportId: site.reportId,
     },
   );
+}
+
+/** PATCH /reports/{reportId}: puts a report that gives only its area on the map (admin). */
+export async function placeReport(
+  caller: Caller | null,
+  reportId: string | undefined,
+  body: { lat?: unknown; lng?: unknown },
+) {
+  if (!caller?.isAdmin) throw forbidden('Admin only');
+  const point = rules.parsePoint(body);
+  if (!point) throw badRequest('lat and lng are required');
+  const report = await loadReport(reportId);
+  if (!rules.isAreaOnly(report)) throw new ServiceError(409, 'This report already has its spot');
+  // The area's centre may lie in another ward than the spot
+  const ward = (await wardFor(point.lat, point.lng)) ?? report.ward;
+  const now = new Date().toISOString();
+  if (!(await repo.placeReport(report.reportId, { ...point, ward }, caller.userId, now))) {
+    throw changedMeanwhile();
+  }
+  if (report.status === 'pending') await announceReport({ ...report, ward });
+  return { reportId, ...point, locationPrecision: 'exact' };
 }
 
 /**

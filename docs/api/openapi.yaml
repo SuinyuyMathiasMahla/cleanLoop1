@@ -372,10 +372,37 @@ paths:
     patch:
       tags: [Reports]
       operationId: updateReport
-      x-status: missing-handler
-      summary: Edit a report (route exists, no handler)
+      x-status: implemented
+      summary: Put a report that names only its area on the map (admin)
+      description: |
+        For a report with `locationPrecision: area`. It is then grouped with a report of the
+        same place, or given a crew, like a new one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
       responses:
+        '200':
+          description: Placed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reportId: { type: string }
+                  lat: { type: number }
+                  lng: { type: number }
+                  locationPrecision: { const: exact }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
     delete:
       tags: [Reports]
       operationId: deleteReport
@@ -1304,6 +1331,14 @@ components:
         lng: { type: number }
         latitude: { type: number }
         longitude: { type: number }
+        locationSource:
+          enum: [gps, manual]
+          description: Found by the phone, or set by hand on the map
+        locationPrecision:
+          enum: [exact, area]
+          description: |
+            `area` when only an area was picked: `lat` and `lng` are its centre. Such a report
+            is not grouped or assigned automatically; an admin puts it on the map first.
         ward:
           type: string
           description: |
@@ -1373,6 +1408,9 @@ components:
         lng:
           type: [number, 'null']
           description: Rounded like `lat`
+        locationPrecision:
+          enum: [exact, area]
+          description: '`area` when `lat` and `lng` are only the centre of the area named'
         description: { type: string }
         createdAt: { type: string, format: date-time }
         steps: { $ref: '#/components/schemas/ReportSteps' }
