@@ -149,4 +149,14 @@ test.describe('admin portal', () => {
     await page.reload();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
+
+  test('changes language and theme with one button each', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.getByRole('button', { name: 'Theme: same as device' }).click();
+    await page.getByRole('button', { name: 'Theme: light' }).click();
+    await expect(page.getByRole('button', { name: 'Theme: dark' })).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'Language: English' }).click();
+    await expect(page.getByRole('button', { name: 'Langue : français' })).toBeVisible();
+  });
 });

@@ -6,7 +6,7 @@ import { Input } from '../components/common/Input';
 import { Banner } from '../ui/blocks';
 import { Icon, IconName, useShake } from '../ui/core';
 import { RingMark, Wordmark } from '../ui/Logo';
-import { LangSwitch, ThemeSwitch } from '../components/layout/AdminLayout';
+import { LangSwitch, ThemeSwitch } from '../ui/Switchers';
 import { useT } from '../i18n';
 import fako from '../assets/fako.jpg';
 

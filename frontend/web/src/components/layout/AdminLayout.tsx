@@ -5,10 +5,10 @@ import { useAuthStore } from '../../store/authStore';
 import { useReportStore } from '../../store/reportStore';
 import { Icon, IconName, Tip } from '../../ui/core';
 import { RingMark, Wordmark } from '../../ui/Logo';
-import { Avatar, Segmented } from '../../ui/blocks';
+import { Avatar } from '../../ui/blocks';
 import { IconButton } from '../common/Button';
-import { useThemeStore, ThemePref } from '../../ui/theme';
-import { fmtDate, Lang, useLangStore, useT } from '../../i18n';
+import { LangSwitch, ThemeSwitch } from '../../ui/Switchers';
+import { fmtDate, useT } from '../../i18n';
 
 type NavKey = 'board' | 'reports' | 'tasks' | 'records' | 'crew' | 'stats' | 'notify';
 const NAV: { to: string; icon: IconName; iconOn?: IconName; key: NavKey; badge?: boolean }[] = [
@@ -22,42 +22,6 @@ const NAV: { to: string; icon: IconName; iconOn?: IconName; key: NavKey; badge?:
 ];
 
 const RAIL_KEY = 'cl-rail';
-
-/** Light, dark or same as the device. Saved, and applied before paint by index.html. */
-export function ThemeSwitch() {
-  const tr = useT();
-  const { pref, setPref } = useThemeStore();
-  return (
-    <Segmented<ThemePref>
-      label={tr.theme.label}
-      size="sm"
-      value={pref}
-      onChange={setPref}
-      options={[
-        { value: 'light', label: '', icon: 'sun', tip: tr.theme.light },
-        { value: 'dark', label: '', icon: 'moon', tip: tr.theme.dark },
-        { value: 'system', label: '', icon: 'system', tip: tr.theme.system },
-      ]}
-    />
-  );
-}
-
-export function LangSwitch() {
-  const tr = useT();
-  const { lang, setLang } = useLangStore();
-  return (
-    <Segmented<Lang>
-      label={tr.lang.label}
-      size="sm"
-      value={lang}
-      onChange={setLang}
-      options={[
-        { value: 'en', label: 'EN', tip: tr.lang.en },
-        { value: 'fr', label: 'FR', tip: tr.lang.fr },
-      ]}
-    />
-  );
-}
 
 export function AdminLayout() {
   const tr = useT();
@@ -274,18 +238,13 @@ export function AdminLayout() {
             </span>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <div className="hidden sm:block">
-              <LangSwitch />
-            </div>
+            <LangSwitch />
             <ThemeSwitch />
           </div>
         </header>
 
         <main ref={mainRef} className="flex-1 overflow-y-auto">
           <Outlet />
-          <div className="px-4 pb-8 sm:hidden">
-            <LangSwitch />
-          </div>
         </main>
       </div>
     </div>

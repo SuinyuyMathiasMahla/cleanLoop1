@@ -34,8 +34,8 @@ export const fr: Dict = {
     seeAll: 'Tout voir',
     preview: 'Aperçu · données d’exemple',
   },
-  theme: { label: 'Thème', light: 'Clair', dark: 'Sombre', system: 'Comme l’appareil' },
-  lang: { label: 'Langue', en: 'English', fr: 'Français' },
+  theme: { light: 'Thème : clair', dark: 'Thème : sombre', system: 'Thème : comme l’appareil' },
+  lang: 'Langue : français',
   nav: {
     label: 'Menu principal',
     board: 'Tableau',

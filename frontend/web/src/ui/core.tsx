@@ -47,11 +47,12 @@ export function useShake() {
   return { shakeClass: on ? 'animate-shake' : '', onAnimationEnd: () => setOn(false), shake };
 }
 
-type Side = 'top' | 'bottom' | 'right';
+type Side = 'top' | 'bottom' | 'left' | 'right';
 const SIDES: Record<Side, string> = {
   top: 'bottom-full left-1/2 mb-2 -translate-x-1/2 translate-y-1 group-hover/tip:translate-y-0 group-focus-within/tip:translate-y-0',
   bottom:
     'top-full left-1/2 mt-2 -translate-x-1/2 -translate-y-1 group-hover/tip:translate-y-0 group-focus-within/tip:translate-y-0',
+  left: 'right-full top-1/2 mr-3 -translate-y-1/2 translate-x-1 group-hover/tip:translate-x-0 group-focus-within/tip:translate-x-0',
   right:
     'left-full top-1/2 ml-3 -translate-y-1/2 -translate-x-1 group-hover/tip:translate-x-0 group-focus-within/tip:translate-x-0',
 };

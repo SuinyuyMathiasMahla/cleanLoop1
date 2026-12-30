@@ -31,8 +31,8 @@ export const en = {
     seeAll: 'See all',
     preview: 'Preview · sample data',
   },
-  theme: { label: 'Theme', light: 'Light', dark: 'Dark', system: 'Same as device' },
-  lang: { label: 'Language', en: 'English', fr: 'Français' },
+  theme: { light: 'Theme: light', dark: 'Theme: dark', system: 'Theme: same as device' },
+  lang: 'Language: English',
   nav: {
     label: 'Main menu',
     board: 'Board',

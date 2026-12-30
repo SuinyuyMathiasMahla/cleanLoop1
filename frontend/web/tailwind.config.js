@@ -52,6 +52,10 @@ module.exports = {
           '0%': { transform: 'translateY(32px)', opacity: '0' },
           '100%': { transform: 'translateY(0)', opacity: '1' },
         },
+        rise: {
+          '0%': { transform: 'translateY(100%)' },
+          '100%': { transform: 'translateY(0)' },
+        },
         drawer: {
           '0%': { transform: 'translateX(-100%)' },
           '100%': { transform: 'translateX(0)' },
@@ -63,6 +67,7 @@ module.exports = {
         shimmer: 'shimmer 1.4s linear infinite',
         fade: 'fade .2s cubic-bezier(.34,.8,.34,1)',
         sheet: 'sheet .45s cubic-bezier(.38,1.21,.22,1)',
+        rise: 'rise .5s cubic-bezier(.38,1.21,.22,1)',
         drawer: 'drawer .35s cubic-bezier(.38,1.21,.22,1)',
       },
     },

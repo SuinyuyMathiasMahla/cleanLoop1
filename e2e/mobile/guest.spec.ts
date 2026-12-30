@@ -41,4 +41,17 @@ test.describe('guest', () => {
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByText(/Step [1-4] of 4/)).toHaveCount(0);
   });
+
+  test('changes language and theme with one button each', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(APP);
+    await page.getByRole('button', { name: 'Language: English' }).click();
+    await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
+    await page.getByRole('button', { name: 'Thème : comme le téléphone' }).click();
+    await page.getByRole('button', { name: 'Thème : clair' }).click();
+    await expect(page.getByRole('button', { name: 'Thème : sombre' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Thème : sombre' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Langue : français' })).toBeVisible();
+  });
 });

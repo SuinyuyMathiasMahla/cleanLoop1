@@ -5,9 +5,10 @@ import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
-import { Banner, Group, Row, Segmented, Sheet, ToggleRow } from '@/ui/blocks';
+import { Banner, Group, Row, Sheet, ToggleRow } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, T } from '@/ui/core';
+import { LangPicture, ThemePicture, useNextLang } from '@/ui/Switchers';
 import { HowCard } from './home';
 import { useTheme, useThemeStore } from '@/theme/theme';
 import { font, radius, space } from '@/theme/tokens';
@@ -33,8 +34,7 @@ export function ProfileView({
   const tr = useT();
   const c = useTheme();
   const { user, logout, isLoading, updateUser } = useAuthStore();
-  const lang = useLangStore((s) => s.lang);
-  const setLang = useLangStore((s) => s.setLang);
+  const nextLang = useNextLang();
   const pref = useThemeStore((s) => s.pref);
   const cycleTheme = useThemeStore((s) => s.cycle);
   const [phone, setPhone] = useState('');
@@ -79,12 +79,6 @@ export function ProfileView({
   );
 
   if (!user) return null;
-
-  function chooseLang(next: 'en' | 'fr') {
-    setLang(next);
-    // Best effort: the screen changes at once; the saved choice only steers push messages
-    profileApi.update({ language: next }).catch(() => {});
-  }
 
   async function setAlert(kind: keyof AlertPrefs, on: boolean) {
     const before = alerts;
@@ -203,15 +197,22 @@ export function ProfileView({
           ) : null}
         </View>
 
-        <Segmented
-          label={tr.profile.language}
-          value={lang}
-          onChange={chooseLang}
-          options={[
-            { key: 'en', label: 'English', icon: 'language' },
-            { key: 'fr', label: 'Français' },
-          ]}
-        />
+        <Group title={tr.profile.app}>
+          <Row
+            lead={<LangPicture />}
+            label={tr.profile.language}
+            value={tr.profile.languageName}
+            onPress={nextLang.toggle}
+            chevron={false}
+          />
+          <Row
+            lead={<ThemePicture />}
+            label={tr.profile.theme}
+            value={themeLabel}
+            onPress={cycleTheme}
+            chevron={false}
+          />
+        </Group>
 
         <Group title={tr.profile.you}>
           <Row
@@ -231,15 +232,6 @@ export function ProfileView({
           <Row icon="mail" label={tr.profile.email} value={user.email} chevron={false} />
         </Group>
         {!citizen ? <Banner text={tr.profile.adminMade} /> : null}
-
-        <Group title={tr.profile.app}>
-          <Row
-            icon={pref === 'dark' ? 'moon' : pref === 'light' ? 'sun' : 'system'}
-            label={tr.profile.theme}
-            value={themeLabel}
-            onPress={cycleTheme}
-          />
-        </Group>
 
         <Group title={tr.profile.alerts}>
           {citizen ? (
