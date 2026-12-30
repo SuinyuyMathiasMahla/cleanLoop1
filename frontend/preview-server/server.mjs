@@ -251,6 +251,9 @@ function presentReport(r, caller) {
     ward: cleanWard(r.ward),
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
+    ...(isAdmin(caller) || isCrew(caller)
+      ? { assignedCrewName: status === 'pending' ? null : (userName(task?.crewLeadId) ?? null) }
+      : {}),
     address: showReporter ? address : roundAddress(address),
     lat: showReporter ? lat : roundCoordinate(lat),
     lng: showReporter ? lng : roundCoordinate(lng),

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '../fixtures';
 import { nav, signInAdmin } from './helpers';
 
@@ -66,6 +67,41 @@ test.describe('admin portal', () => {
 
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
+  });
+
+  test('reports are saved as a PDF or an Excel sheet, past the page on screen', async ({
+    page,
+  }) => {
+    // Two reports to a page, so the export has to read on by itself
+    await page.route('**/reports?*', (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.set('limit', '2');
+      return route.continue({ url: url.toString() });
+    });
+    await nav(page, /^Reports/).click();
+    const save = async (item: string) => {
+      await page.getByRole('button', { name: 'Export' }).click();
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('menuitem', { name: item }).click(),
+      ]);
+      const file = await readFile(await download.path());
+      return { name: download.suggestedFilename(), file };
+    };
+
+    const pdf = await save('PDF document');
+    expect(pdf.name).toMatch(/^cleanloop-reports-\d{4}-\d{2}-\d{2}\.pdf$/);
+    expect(pdf.file.subarray(0, 5).toString()).toBe('%PDF-');
+
+    let read = 0;
+    page.on('response', async (res) => {
+      if (new URL(res.url()).pathname === '/reports') read += (await res.json()).reports.length;
+    });
+    const excel = await save('Excel sheet');
+    expect(excel.name).toMatch(/\.xlsx$/);
+    // An .xlsx file is a zip archive
+    expect(excel.file.subarray(0, 2).toString()).toBe('PK');
+    await expect.poll(() => read).toBe(7);
   });
 
   test('a cleaned report is reopened with a reason', async ({ page }) => {

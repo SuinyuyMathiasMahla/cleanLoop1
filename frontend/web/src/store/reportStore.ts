@@ -51,12 +51,22 @@ interface ReportState {
   selectedReport: Report | null;
   fetchReports: () => Promise<void>;
   fetchList: () => Promise<void>;
+  /** Every report the filters let through, not only the page on screen. */
+  fetchMatching: () => Promise<Report[]>;
   fetchReport: (id: string) => Promise<void>;
   reopenReport: (id: string, reason: string) => Promise<void>;
   deleteReport: (id: string) => Promise<void>;
   setFilters: (filters: Partial<ReportFilters>) => void;
   setSelectedReport: (report: Report | null) => void;
 }
+
+const query = ({ status, type, search, dateFrom, dateTo }: ReportFilters) => ({
+  ...(status ? { status } : {}),
+  ...(type ? { type } : {}),
+  ...(search ? { search } : {}),
+  ...(dateFrom ? { dateFrom: dayEdge(dateFrom, 'start') } : {}),
+  ...(dateTo ? { dateTo: dayEdge(dateTo, 'end') } : {}),
+});
 
 // Typing fires several searches; only the last one may fill the list.
 let latestList = 0;
@@ -87,19 +97,13 @@ export const useReportStore = create<ReportState>((set, get) => ({
   fetchList: async () => {
     const request = ++latestList;
     const { filters, cursors } = get();
-    const { page, limit, status, type, search, dateFrom, dateTo } = filters;
+    const { page, limit } = filters;
     set({ listLoading: true, listError: null });
     try {
       const { items, next } = await fetchPage<Report>(
         reportsApi.list,
         'reports',
-        {
-          ...(status ? { status } : {}),
-          ...(type ? { type } : {}),
-          ...(search ? { search } : {}),
-          ...(dateFrom ? { dateFrom: dayEdge(dateFrom, 'start') } : {}),
-          ...(dateTo ? { dateTo: dayEdge(dateTo, 'end') } : {}),
-        },
+        query(filters),
         limit,
         cursors[page - 1],
       );
@@ -118,6 +122,8 @@ export const useReportStore = create<ReportState>((set, get) => ({
       });
     }
   },
+
+  fetchMatching: () => fetchAll<Report>(reportsApi.list, 'reports', query(get().filters)),
 
   fetchReport: async (id: string) => {
     try {
