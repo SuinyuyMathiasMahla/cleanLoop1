@@ -1,17 +1,20 @@
-import React, { useCallback, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { Notification } from '@/services/api';
+import { Notification, Task, tasksApi } from '@/services/api';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
-import { Button, IconButton } from '@/ui/Button';
-import { BeforeAfter, Card, Empty, Skeleton } from '@/ui/blocks';
-import { Icon, IconName, Press, T } from '@/ui/core';
+import { Button } from '@/ui/Button';
+import { BeforeAfter, Card, Chip, Empty, Sheet, Skeleton } from '@/ui/blocks';
+import { Icon, IconName, T } from '@/ui/core';
+import { cardPhoto, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
-import { brand, font, radius, space } from '@/theme/tokens';
+import { brand, font, space } from '@/theme/tokens';
 import { dayLabel, formatTime, timeAgo, useT } from '@/i18n';
-import { afterPhoto, reportIdOf } from '@/utils/reports';
+import { alertId, AlertThread, alertThreads } from '@/utils/alerts';
+import { AnyReport, afterPhoto, isCleaned, reportIdOf } from '@/utils/reports';
+import { taskIdOf } from '@/utils/tasks';
 
 const ICON: Record<string, IconName> = {
   task_assigned: 'tasks',
@@ -22,13 +25,18 @@ const ICON: Record<string, IconName> = {
   general: 'megaphone',
 };
 
-const idOf = (n: Notification) => n.notificationId ?? n.id;
+type Thread = AlertThread<Notification>;
+type Filter = 'all' | 'unread' | 'report' | 'task' | 'city';
 
-/** Alerts, "photo cards first": the newest cleanup leads with its before and after. */
+/**
+ * Alerts as a list of conversations: one per report (or task), named after the place, with
+ * the latest news and how much of it is unread. Opening one opens what it is about.
+ */
 export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
   const router = useRouter();
   const tr = useT();
   const c = useTheme();
+  const { height } = useWindowDimensions();
   const {
     notifications,
     unreadCount,
@@ -39,31 +47,55 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
     markAllRead,
     remove,
   } = useNotificationStore();
-  const reports = useReportStore((s) => [...s.myReports, ...s.publicReports]);
+  const { myReports, publicReports, fetchMyReports } = useReportStore();
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [sheet, setSheet] = useState<'city' | 'clear' | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const about = role === 'crew' ? 'task' : 'report';
+
+  const load = useCallback(() => {
+    fetchNotifications();
+    // The names and photos of the threads; without them the alert's own title is used
+    if (about === 'report') fetchMyReports();
+    else
+      tasksApi
+        .getAll()
+        .then(({ data }) => setTasks(data.tasks ?? []))
+        .catch(() => {});
+  }, [about, fetchNotifications, fetchMyReports]);
 
   useFocusEffect(
     useCallback(() => {
-      fetchNotifications();
-    }, [fetchNotifications]),
+      load();
+    }, [load]),
   );
 
-  const sorted = useMemo(
-    () =>
-      [...notifications].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      ),
-    [notifications],
-  );
-  const lead =
-    role === 'citizen' ? sorted.find((n) => n.type === 'report_resolved' && n.reportId) : undefined;
-  const leadReport = lead ? reports.find((r) => reportIdOf(r) === lead.reportId) : undefined;
-  const city = sorted.filter((n) => n.type === 'general');
-  const rest = sorted.filter((n) => n !== lead && n.type !== 'general');
+  const threads = useMemo(() => alertThreads(notifications, about), [notifications, about]);
+  const reports = useMemo(() => {
+    const byId = new Map<string, AnyReport>();
+    [...publicReports, ...myReports].forEach((r) => byId.set(reportIdOf(r), r));
+    return byId;
+  }, [myReports, publicReports]);
+  const shows = (t: Thread, f: Filter) =>
+    f === 'all' || (f === 'unread' ? t.unread > 0 : t.kind === f);
+  const filters: Filter[] = ['all', 'unread', about, 'city'];
+  const visible = threads.filter((t) => shows(t, filter));
+  const city = threads.find((t) => t.kind === 'city');
+  const read = notifications.filter((n) => n.read);
 
-  function open(n: Notification) {
-    if (!n.read) markRead(idOf(n));
-    if (role === 'crew' && n.taskId) router.navigate(`/(crew)/task/${n.taskId}`);
-    else if (role === 'citizen' && n.reportId) router.navigate(`/(citizen)/report/${n.reportId}`);
+  function open(t: Thread) {
+    t.items.filter((n) => !n.read).forEach((n) => markRead(alertId(n)));
+    if (t.kind === 'city') setSheet('city');
+    else if (t.kind === 'task') router.navigate(`/(crew)/task/${t.ref}`);
+    else if (t.kind === 'report') router.navigate(`/(citizen)/report/${t.ref}`);
+  }
+
+  async function clearRead() {
+    setClearing(true);
+    for (const n of read) await remove(alertId(n));
+    setClearing(false);
+    setSheet(null);
   }
 
   const profile = role === 'crew' ? '/(crew)/tabs/profile' : '/(citizen)/tabs/profile';
@@ -73,11 +105,11 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
       withNav
       header={<BrandHeader onAvatar={() => router.navigate(profile)} />}
       refreshing={isLoading}
-      onRefresh={fetchNotifications}
+      onRefresh={load}
     >
       <View style={{ gap: space.lg }}>
         <View style={styles.head}>
-          <T v="h1" accessibilityRole="header">
+          <T v="h1" accessibilityRole="header" style={{ flexShrink: 1 }}>
             {tr.alerts.title}
           </T>
           {unreadCount > 0 ? (
@@ -93,9 +125,9 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
 
         {isLoading && notifications.length === 0 ? (
           <View style={{ gap: space.md }}>
-            <Skeleton height={230} r={24} />
-            <Skeleton height={64} r={18} />
-            <Skeleton height={64} r={18} />
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} height={84} r={24} />
+            ))}
           </View>
         ) : notifications.length === 0 ? (
           <Empty
@@ -108,145 +140,195 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                   ? tr.alerts.emptyCrew
                   : tr.alerts.emptyCitizen
             }
-            action={error ? tr.common.retry : undefined}
-            onAction={fetchNotifications}
+            action={error ? tr.common.retry : role === 'citizen' ? tr.home.report : undefined}
+            actionIcon={error ? undefined : 'camera'}
+            onAction={error ? load : () => router.navigate('/(citizen)/tabs/report')}
           />
         ) : (
           <>
-            {lead ? (
-              <Card
-                onPress={() => open(lead)}
-                style={{ padding: 0, overflow: 'hidden' }}
-                accessibilityLabel={lead.title}
+            {threads.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                accessibilityLabel={tr.alerts.filterLabel}
+                style={{ marginHorizontal: -space.xl }}
+                contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl }}
               >
-                <BeforeAfter
-                  before={leadReport?.photoUrl}
-                  after={leadReport ? afterPhoto(leadReport) : undefined}
-                  height={170}
-                  style={{ borderRadius: 0 }}
-                />
-                <View style={{ padding: 16, gap: 4 }}>
-                  <T v="h2">{lead.title}</T>
-                  <T v="small" muted>
-                    {lead.body}
-                  </T>
-                  <T v="caption" muted>
-                    {dayLabel(tr, lead.createdAt)} {formatTime(tr, lead.createdAt)}
-                  </T>
-                </View>
-                {!lead.read ? (
-                  <View style={[styles.dot, { backgroundColor: c.primary, top: 16, right: 16 }]} />
-                ) : null}
-              </Card>
+                {filters.map((f) => (
+                  <Chip
+                    key={f}
+                    label={tr.alerts.filters[f]}
+                    on={f === filter}
+                    onPress={() => setFilter(f)}
+                  />
+                ))}
+              </ScrollView>
             ) : null}
 
-            {city.map((n) => (
-              <Press
-                key={idOf(n)}
-                onPress={() => open(n)}
-                style={[styles.city, { backgroundColor: c.hero }]}
-                accessibilityRole="button"
-              >
-                <View style={[styles.cityIcon, { backgroundColor: brand.sage }]}>
-                  <Icon name="megaphone" size={20} color={brand.black} />
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <T v="title" color={c.onHero}>
-                    {n.title || tr.alerts.city}
-                  </T>
-                  <T v="small" color={c.onHero} style={{ opacity: 0.88 }}>
-                    {n.body}
-                  </T>
-                  <T v="overline" color={c.onHero} style={{ opacity: 0.75, marginTop: 6 }}>
-                    {tr.alerts.cityMessage} · {timeAgo(tr, n.createdAt)}
-                  </T>
-                </View>
-              </Press>
-            ))}
+            {visible.length === 0 && filter !== 'all' ? (
+              <Empty
+                icon={filter === 'unread' ? 'check' : 'bell'}
+                title={tr.alerts.noneTitle[filter]}
+                body={tr.alerts.noneBody[filter]}
+                action={tr.alerts.showAll}
+                onAction={() => setFilter('all')}
+              />
+            ) : (
+              visible.map((t) => (
+                <ThreadCard
+                  key={t.key}
+                  thread={t}
+                  report={t.kind === 'report' ? reports.get(t.ref!) : undefined}
+                  task={t.kind === 'task' ? tasks.find((x) => taskIdOf(x) === t.ref) : undefined}
+                  onPress={() => open(t)}
+                />
+              ))
+            )}
 
-            <View style={{ gap: space.sm }}>
-              {rest.map((n) => (
-                <View key={idOf(n)}>
-                  <Press
-                    onPress={() => open(n)}
-                    style={[styles.row, { backgroundColor: n.read ? c.surface : c.surface2 }]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${n.title}. ${n.body}`}
-                  >
-                    <View style={[styles.rowIcon, { backgroundColor: c.avatar }]}>
-                      <Icon name={ICON[n.type] ?? 'bell'} size={18} color={c.onAvatar} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <T v="label" style={!n.read && { fontFamily: font.bold }} numberOfLines={2}>
-                        {n.title}
-                      </T>
-                      <T v="small" muted numberOfLines={2}>
-                        {n.body}
-                      </T>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 8 }}>
-                      <T v="caption" muted>
-                        {timeAgo(tr, n.createdAt)}
-                      </T>
-                      {!n.read ? (
-                        <View
-                          style={[styles.dot, { backgroundColor: c.primary, position: 'relative' }]}
-                        />
-                      ) : null}
-                    </View>
-                  </Press>
-                  <View style={styles.dismiss}>
-                    <IconButton
-                      icon="x"
-                      label={tr.alerts.dismiss}
-                      variant="plain"
-                      size={32}
-                      color={c.muted}
-                      onPress={() => remove(idOf(n))}
-                    />
-                  </View>
-                </View>
-              ))}
-            </View>
+            {read.length && filter === 'all' ? (
+              <Button
+                label={tr.alerts.clear}
+                icon="broom"
+                variant="tonal"
+                onPress={() => setSheet('clear')}
+                style={{ backgroundColor: c.surface }}
+                full
+              />
+            ) : null}
           </>
         )}
       </View>
+
+      <Sheet open={sheet === 'city'} onClose={() => setSheet(null)} title={tr.alerts.city}>
+        <ScrollView
+          style={{ maxHeight: height * 0.6 }}
+          contentContainerStyle={{ gap: space.md }}
+          showsVerticalScrollIndicator={false}
+        >
+          {city?.items.map((n) => (
+            <Card key={alertId(n)} style={{ gap: 4 }}>
+              <T v="title">{n.title}</T>
+              <T v="body">{n.body}</T>
+              <T v="caption" muted style={{ marginTop: 4 }}>
+                {dayLabel(tr, n.createdAt)} {formatTime(tr, n.createdAt)}
+              </T>
+            </Card>
+          ))}
+        </ScrollView>
+      </Sheet>
+      <Sheet open={sheet === 'clear'} onClose={() => setSheet(null)} title={tr.alerts.clearQ}>
+        <View style={{ gap: space.md }}>
+          <T v="body">{tr.alerts.clearBody(read.length)}</T>
+          <Button
+            label={tr.alerts.clear}
+            onPress={clearRead}
+            state={clearing ? 'loading' : 'idle'}
+            full
+          />
+          <Button label={tr.common.cancel} variant="tonal" onPress={() => setSheet(null)} full />
+        </View>
+      </Sheet>
     </Screen>
   );
 }
 
+function ThreadCard({
+  thread,
+  report,
+  task,
+  onPress,
+}: {
+  thread: Thread;
+  report?: AnyReport;
+  task?: Task;
+  onPress: () => void;
+}) {
+  const tr = useT();
+  const c = useTheme();
+  const latest = thread.items[0];
+  const fresh = thread.unread > 0;
+  const name =
+    thread.kind === 'city'
+      ? tr.alerts.city
+      : (report?.address ?? task?.addresses?.[0] ?? task?.title ?? latest.title);
+  // Good news gets its picture, until it has been seen
+  const after = report && fresh && isCleaned(report) ? afterPhoto(report) : undefined;
+  return (
+    <Card
+      onPress={onPress}
+      style={{ padding: 12, gap: 12 }}
+      accessibilityLabel={`${name}. ${latest.body}${fresh ? `. ${tr.alerts.unread(thread.unread)}` : ''}`}
+    >
+      <View style={styles.row}>
+        {report && cardPhoto(report) ? (
+          <Thumb uri={cardPhoto(report)} size={56} round />
+        ) : (
+          <View
+            style={[styles.avatar, { backgroundColor: thread.kind === 'city' ? c.hero : c.avatar }]}
+          >
+            <Icon
+              name={ICON[latest.type] ?? 'bell'}
+              size={24}
+              color={thread.kind === 'city' ? brand.sage : c.onAvatar}
+            />
+          </View>
+        )}
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={styles.line}>
+            <T v="title" numberOfLines={1} style={{ flex: 1 }}>
+              {name}
+            </T>
+            <T v="caption" color={fresh ? c.ink : c.muted}>
+              {timeAgo(tr, latest.createdAt)}
+            </T>
+          </View>
+          <View style={styles.line}>
+            <T
+              v="small"
+              color={fresh ? c.ink : c.muted}
+              numberOfLines={2}
+              style={[{ flex: 1 }, fresh && { fontFamily: font.medium }]}
+            >
+              {latest.body || latest.title}
+            </T>
+            {fresh ? (
+              <View style={[styles.badge, { backgroundColor: c.primary }]}>
+                <T v="caption" color={c.onPrimary} style={{ fontFamily: font.bold }}>
+                  {thread.unread}
+                </T>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </View>
+      {after ? <BeforeAfter before={report?.photoUrl} after={after} height={150} /> : null}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  dot: { position: 'absolute', width: 10, height: 10, borderRadius: 5 },
-  city: {
+  head: {
+    minHeight: 40,
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
-    padding: 16,
-    borderRadius: radius.card,
-    alignItems: 'flex-start',
   },
-  cityIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    paddingRight: 40,
-    borderRadius: 18,
-    minHeight: 64,
-  },
-  rowIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  badge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dismiss: { position: 'absolute', right: 2, top: 2 },
 });

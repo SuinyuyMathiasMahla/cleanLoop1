@@ -10,6 +10,7 @@ import {
 import { Button, IconButton } from '@/ui/Button';
 import { BeforeAfter, Card, Chip, Empty, SectionHead, StepRing, Tracker } from '@/ui/blocks';
 import { Icon, IconName, Press, T } from '@/ui/core';
+import { cardPhoto, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
 import { brand, font, maxContentWidth, radius, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
@@ -176,23 +177,8 @@ export function FollowedReports({
   );
 }
 
-/** A cleaned report is shown by its cleanup photo, when the crew sent one. */
-const cardPhoto = (r: AnyReport) => (isCleaned(r) && afterPhoto(r)) || r.photoUrl;
-
-function Thumb({ uri, size, round }: { uri?: string; size: number; round?: boolean }) {
-  const c = useTheme();
-  const shape = { width: size, height: size, borderRadius: round ? size / 2 : 16 };
-  return uri ? (
-    <Image source={{ uri }} style={[shape, { backgroundColor: c.surface2 }]} />
-  ) : (
-    <View style={[shape, styles.center, { backgroundColor: c.surface2 }]}>
-      <Icon name="bin" size={size * 0.42} color={c.muted} />
-    </View>
-  );
-}
-
 /** One report, in the order people ask: what is happening, where, and what comes next. */
-function LiveCard({ report, onPress }: { report: AnyReport; onPress: () => void }) {
+export function LiveCard({ report, onPress }: { report: AnyReport; onPress: () => void }) {
   const tr = useT();
   const c = useTheme();
   const status = report.status ?? 'pending';
@@ -453,7 +439,6 @@ export function CleanedFeed({
   emptyBody: string;
 }) {
   const tr = useT();
-  const c = useTheme();
   const { width } = useWindowDimensions();
   const cardW = Math.min(width * 0.78, 300);
   return (

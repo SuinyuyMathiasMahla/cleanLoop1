@@ -138,3 +138,36 @@ export function firstReportDate(mine: AnyReport[]): string | undefined {
     .sort();
   return dates[0];
 }
+
+// ---------- The Reports library ----------
+
+export type LibraryFilter = 'all' | 'moving' | 'cleaned';
+export type LibrarySort = 'updated' | 'newest' | 'oldest' | 'place';
+
+/** Lower case without accents, so "ecole" finds "École". */
+const plain = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** Reports matching the filter and every typed word (place, ward, note or code), in order. */
+export function libraryReports<T extends AnyReport>(
+  list: T[],
+  { filter, sort, query }: { filter: LibraryFilter; sort: LibrarySort; query: string },
+): T[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const found = list.filter((r) => {
+    if (filter === 'moving' && isCleaned(r)) return false;
+    if (filter === 'cleaned' && !isCleaned(r)) return false;
+    const text = plain(
+      [r.address, wardOf(r), r.description, r.trackingCode].filter(Boolean).join(' '),
+    );
+    return words.every((w) => text.includes(w));
+  });
+  if (sort === 'updated') return newestFirst(found);
+  if (sort === 'place')
+    return [...found].sort((a, b) => (a.address ?? '').localeCompare(b.address ?? ''));
+  const way = sort === 'newest' ? -1 : 1;
+  return [...found].sort((a, b) => way * (time(a.createdAt) - time(b.createdAt)));
+}

@@ -66,6 +66,7 @@ export const Field = forwardRef<
         <View style={{ flex: 1, alignSelf: 'stretch', justifyContent: 'center' }}>
           <Animated.Text
             pointerEvents="none"
+            numberOfLines={1}
             style={[
               styles.label,
               {

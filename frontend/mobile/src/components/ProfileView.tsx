@@ -4,24 +4,28 @@ import { useFocusEffect } from 'expo-router';
 import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { BackHeader, Screen } from '@/ui/Screen';
-import { Button } from '@/ui/Button';
+import { Button, IconButton } from '@/ui/Button';
 import { Banner, Group, Row, Sheet, ToggleRow } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
-import { Icon, T } from '@/ui/core';
+import { Icon, IconName, T } from '@/ui/core';
 import { LangRow, ThemeRow } from '@/ui/Switchers';
 import { HowCard } from './home';
 import { useTheme } from '@/theme/theme';
-import { font, radius, space } from '@/theme/tokens';
+import { brand, font, radius, space } from '@/theme/tokens';
 import { useLangStore, useT } from '@/i18n';
 import { initialsOf } from '@/utils/format';
+import { shareText } from '@/utils/links';
 
 export interface Impact {
   headline: [string, string];
   sub: string;
-  chips?: string[];
+  /** Only what the numbers support; see utils/impact.ts. */
+  facts?: { icon: IconName; label: string; value: string }[];
+  /** What to share, once there is something to be proud of. */
+  share?: string;
 }
 
-/** Profile, "impact card": what the person has done, language near the top, three lists. */
+/** Profile: who you are, what your reports or tasks have done so far, then the settings. */
 export function ProfileView({
   role,
   since,
@@ -39,6 +43,7 @@ export function ProfileView({
     'edit' | 'how' | 'privacy' | 'council' | 'out' | 'delete' | null
   >(null);
   const [alerts, setAlerts] = useState<AlertPrefs>({ community: true, tasks: true });
+  const [copied, setCopied] = useState(false);
   const [alertError, setAlertError] = useState('');
   const [deleteState, setDeleteState] = useState<'idle' | 'loading' | 'done'>('idle');
   const [deleteError, setDeleteError] = useState('');
@@ -76,6 +81,12 @@ export function ProfileView({
   );
 
   if (!user) return null;
+
+  async function shareImpact() {
+    if ((await shareText(impact.share!)) !== 'copied') return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
 
   async function setAlert(kind: keyof AlertPrefs, on: boolean) {
     const before = alerts;
@@ -150,67 +161,69 @@ export function ProfileView({
               {initialsOf(user.name)}
             </T>
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, gap: 1 }}>
             <T v="h2" numberOfLines={1}>
               {user.name}
             </T>
-            <T v="small" muted>
-              {since}
+            <T v="small" muted numberOfLines={1}>
+              {user.email}
+            </T>
+            <T v="small" muted numberOfLines={1}>
+              {citizen ? phone || since : since}
             </T>
           </View>
+          {citizen ? <IconButton icon="edit" label={tr.profile.edit} onPress={openEdit} /> : null}
         </View>
+        {!citizen ? <Banner text={tr.profile.adminMade} /> : null}
 
-        <View
-          style={[styles.impact, { backgroundColor: c.hero }]}
-          accessible
-          accessibilityLabel={`${impact.headline.join(' ')} ${impact.sub}`}
-        >
-          <T v="display" color={c.onHero} style={{ fontFamily: font.medium }}>
-            {impact.headline[0]}
-          </T>
-          <T v="display" color={c.onHero}>
-            {impact.headline[1]}
-          </T>
-          <T v="small" color={c.onHero} style={{ marginTop: 10, opacity: 0.88 }}>
-            {impact.sub}
-          </T>
-          {impact.chips?.length ? (
-            <View style={styles.chips}>
-              {impact.chips.map((w) => (
-                <View key={w} style={styles.chip}>
-                  <Icon name="pin" size={14} color={c.onHero} />
-                  <T v="caption" color={c.onHero}>
-                    {w}
-                  </T>
-                </View>
-              ))}
+        <View style={{ gap: space.sm }}>
+          <View style={[styles.impact, { backgroundColor: c.hero }]}>
+            <View style={styles.impactTop}>
+              <T v="label" color={c.onHero} style={{ opacity: 0.88 }}>
+                {tr.profile.impact}
+              </T>
+              {impact.share ? (
+                <IconButton
+                  icon={copied ? 'check' : 'share'}
+                  label={copied ? tr.detail.copied : tr.profile.shareImpact}
+                  variant="glass"
+                  onPress={shareImpact}
+                />
+              ) : null}
             </View>
-          ) : null}
+            <View
+              accessible
+              accessibilityLabel={`${impact.headline.join(' ')} ${impact.sub}`}
+              style={{ marginTop: impact.share ? 4 : 10 }}
+            >
+              <T v="display" color={c.onHero} style={{ fontFamily: font.medium }}>
+                {impact.headline[0]}
+              </T>
+              <T v="display" color={brand.sage}>
+                {impact.headline[1]}
+              </T>
+              <T v="small" color={c.onHero} style={{ marginTop: 12, opacity: 0.88 }}>
+                {impact.sub}
+              </T>
+            </View>
+          </View>
+          {impact.facts?.map((f) => (
+            <View key={f.label} style={[styles.fact, { backgroundColor: c.surface }]}>
+              <Icon name={f.icon} size={24} />
+              <View style={{ flex: 1 }}>
+                <T v="small" muted>
+                  {f.label}
+                </T>
+                <T v="title">{f.value}</T>
+              </View>
+            </View>
+          ))}
         </View>
 
         <Group title={tr.profile.app}>
           <LangRow />
           <ThemeRow />
         </Group>
-
-        <Group title={tr.profile.you}>
-          <Row
-            icon="user"
-            label={tr.profile.name}
-            value={user.name}
-            onPress={citizen ? openEdit : undefined}
-          />
-          {citizen ? (
-            <Row
-              icon="phone"
-              label={tr.profile.phone}
-              value={phone || tr.profile.notAdded}
-              onPress={openEdit}
-            />
-          ) : null}
-          <Row icon="mail" label={tr.profile.email} value={user.email} chevron={false} />
-        </Group>
-        {!citizen ? <Banner text={tr.profile.adminMade} /> : null}
 
         <Group title={tr.profile.alerts}>
           {citizen ? (
@@ -241,26 +254,26 @@ export function ProfileView({
           <Row icon="city" label={tr.profile.council} onPress={() => setSheet('council')} />
         </Group>
 
-        <Button
-          label={tr.common.signOut}
-          icon="logout"
-          variant="outline"
-          onPress={() => setSheet('out')}
-          full
-        />
-        {citizen ? (
-          <Button
-            label={tr.profile.deleteAccount}
-            icon="trash"
-            variant="tonal"
-            onPress={() => {
-              setDeleteError('');
-              setDeleteState('idle');
-              setSheet('delete');
-            }}
-            full
+        <Group title={tr.profile.account}>
+          <Row
+            icon="logout"
+            label={tr.common.signOut}
+            chevron={false}
+            onPress={() => setSheet('out')}
           />
-        ) : null}
+          {citizen ? (
+            <Row
+              icon="trash"
+              label={tr.profile.deleteAccount}
+              chevron={false}
+              onPress={() => {
+                setDeleteError('');
+                setDeleteState('idle');
+                setSheet('delete');
+              }}
+            />
+          ) : null}
+        </Group>
         <T v="caption" muted center>
           {tr.profile.version}
         </T>
@@ -339,15 +352,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  impact: { borderRadius: radius.card + 2, padding: 20 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 },
-  chip: {
+  impact: { borderRadius: radius.card, padding: 20 },
+  impactTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  fact: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 28,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(167,185,160,0.24)',
+    gap: 14,
+    padding: 16,
+    borderRadius: 20,
   },
 });

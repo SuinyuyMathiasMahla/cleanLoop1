@@ -432,6 +432,7 @@ export function Skeleton({
 
 // ---------- Lists ----------
 
+/** A short list of settings or facts: a small heading, then each row as its own card. */
 export function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   const c = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
@@ -442,9 +443,9 @@ export function Group({ title, children }: { title?: string; children: React.Rea
           {title}
         </T>
       ) : null}
-      <View style={[styles.group, { backgroundColor: c.surface }]}>
+      <View style={{ gap: space.sm }}>
         {items.map((child, i) => (
-          <View key={i} style={i > 0 && { borderTopWidth: 1, borderTopColor: c.line }}>
+          <View key={i} style={[styles.group, { backgroundColor: c.surface }]}>
             {child}
           </View>
         ))}
@@ -727,7 +728,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: radius.md,
   },
-  group: { borderRadius: radius.card, overflow: 'hidden' },
+  group: { borderRadius: 20, overflow: 'hidden' },
   row: {
     minHeight: 56,
     flexDirection: 'row',
