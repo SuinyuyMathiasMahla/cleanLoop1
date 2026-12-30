@@ -115,6 +115,14 @@ export default function ReportDetail() {
               {[report.address, wardOf(report)].filter(Boolean).join(', ')}
             </T>
           </View>
+          {(report.siteReports ?? 1) > 1 ? (
+            <View style={styles.meta}>
+              <Icon name="group" size={18} color={c.muted} />
+              <T v="body" muted style={{ flex: 1 }}>
+                {tr.detail.siteReports(report.siteReports ?? 1)}
+              </T>
+            </View>
+          ) : null}
           <T v="small" muted>
             {done && report.completedAt && report.createdAt
               ? `${tr.reports.cleanedIn(formatDuration(report.createdAt, report.completedAt))} · ${dayLabel(tr, report.completedAt)}`

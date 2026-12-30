@@ -26,6 +26,8 @@ export interface QueuedPayload {
   guestPhone?: string;
   /** From the first try, which may have reached the server before the connection dropped. */
   clientKey?: string;
+  /** Set when the person said "me too", so there is no photo to send. */
+  sameAs?: string;
 }
 
 export interface QueuedReport {

@@ -155,6 +155,17 @@ export const fr: Dict = {
     contact: 'Laisser l’équipe vous appeler',
     keptHere: 'Il est aussi gardé sur ce téléphone, au premier écran.',
     next: 'La suite',
+    nearTitle: 'Déjà signalé ici',
+    nearMine: 'Vous l’avez déjà signalé',
+    nearBody:
+      'Vous voyez autre chose ? Envoyez votre photo ci-dessous, elle sera ajoutée à ce lieu.',
+    meToo: 'Moi aussi, le suivre',
+    openMine: 'Ouvrir votre signalement',
+    joinedTitle: 'Ajouté.',
+    joinedBody: 'D’autres ont signalé ce lieu. Vous serez averti quand il sera nettoyé.',
+    joinedBodyGuest: 'D’autres ont signalé ce lieu. Votre code dira quand il sera nettoyé.',
+    sameClosed:
+      'Ce signalement vient d’être clos. Envoyez votre photo pour signaler ce que vous voyez.',
   },
   reports: {
     title: 'Vos signalements',
@@ -218,6 +229,7 @@ export const fr: Dict = {
     notYet: 'Pas encore',
     noTime: 'Heure non enregistrée',
     code: 'Code de suivi',
+    siteReports: (n: number) => `${n} signalements de ce lieu`,
     story: 'Le déroulé',
     share: 'Partager',
     copied: 'Copié',

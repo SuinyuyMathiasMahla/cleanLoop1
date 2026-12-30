@@ -12,7 +12,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCurrentLocation } from '@/services/location';
-import { getApiErrorMessage } from '@/services/api';
+import { getApiErrorMessage, Report, reportsApi } from '@/services/api';
 import { uploadReportPhoto, useReportStore } from '@/store/reportStore';
 import { isRetryable, useOutboxStore } from '@/store/outboxStore';
 import { useGuestReportStore } from '@/store/guestReportStore';
@@ -21,11 +21,12 @@ import { Button, IconButton } from '@/ui/Button';
 import { Banner, Card, Chip } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, IconName, Press, T, haptic } from '@/ui/core';
-import { StepThread } from './reports';
+import { StepThread, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
 import { brand, radius, space } from '@/theme/tokens';
-import { useT } from '@/i18n';
+import { timeAgo, useT } from '@/i18n';
 import { randomKey } from '@/utils/randomKey';
+import { ownReportOf, reportIdOf, statusSentence } from '@/utils/reports';
 
 type Kind = 'overflow_bin' | 'illegal_dumping';
 type Step = 'camera' | 'compose' | 'done';
@@ -37,11 +38,14 @@ interface Place {
 }
 
 const NOTE_MAX = 500;
+const SMALL_SCREEN = 740;
 
 /**
- * Reporting in two taps: take the photo, say what it is, send. The photo starts uploading
- * as soon as its type is chosen, so sending is quick by the time a note is typed. Citizens
- * and guests share it; guests may add a name and phone and get a report code at the end.
+ * Reporting in two taps: take the photo, say what it is, send. Once the type is chosen the
+ * app asks whether the place is already reported. If it is, the person can say "me too"
+ * and save their data; if not, the photo starts uploading, so sending is quick by the time
+ * a note is typed. Citizens and guests share it; guests may add a name and phone and get a
+ * report code at the end.
  */
 export function ReportFlow({
   guest,
@@ -58,7 +62,7 @@ export function ReportFlow({
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const { submitReport, submitGuestReport, isSubmitting } = useReportStore();
+  const { submitReport, submitGuestReport, isSubmitting, lastSent, myReports } = useReportStore();
   const [permission, requestPermission] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
   const [active, setActive] = useState(false);
@@ -85,6 +89,9 @@ export function ReportFlow({
   const [clientKey, setClientKey] = useState(randomKey);
   const upload = useRef<Promise<string | undefined> | null>(null);
   const [photoState, setPhotoState] = useState<PhotoState>('idle');
+  // The open report this one would be grouped with, and whether the person joined it
+  const [near, setNear] = useState<Report | null>(null);
+  const [joining, setJoining] = useState(false);
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -108,6 +115,33 @@ export function ReportFlow({
     }, [locate]),
   );
 
+  // Their own reports, to recognise a place they already sent
+  useEffect(() => {
+    if (!guest && !useReportStore.getState().myLoaded) useReportStore.getState().fetchMyReports();
+  }, [guest]);
+
+  useEffect(() => {
+    if (step !== 'compose' || !photo || !kind || locating) return;
+    let current = true;
+    const known = place
+      ? reportsApi.getNearby(kind, place.latitude, place.longitude).then(
+          ({ data }) => data.report,
+          // No signal, or an API without it: report as usual, and the server groups it
+          () => null,
+        )
+      : Promise.resolve(null);
+    known.then((report) => {
+      if (!current) return;
+      setNear(report);
+      if (!report && !upload.current) startUpload(photo);
+    });
+    return () => {
+      current = false;
+    };
+    // startUpload only reads the photo it is given.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, photo, kind, place, locating]);
+
   useEffect(() => {
     if (sendState !== 'done') return;
     const timer = setTimeout(() => setStep('done'), 650);
@@ -128,6 +162,8 @@ export function ReportFlow({
     setNote('');
     setError('');
     setSentId(undefined);
+    setNear(null);
+    setJoining(false);
     setQueued(false);
     setSendState('idle');
     setReady(false);
@@ -145,8 +181,6 @@ export function ReportFlow({
         haptic('medium');
         setError('');
         setStep('compose');
-        // Retaken after the type was chosen: the new photo can go straight away
-        if (kind) startUpload(shot.uri);
       }
     } catch {
       setError(tr.common.error);
@@ -172,12 +206,13 @@ export function ReportFlow({
   }
 
   function choose(k: Kind) {
+    if (k !== kind) setNear(null);
     setKind(k);
     setError('');
-    if (photo && !upload.current) startUpload(photo);
   }
 
-  async function send() {
+  /** Sends the report, or joins the open one at the same place when `sameAs` names it. */
+  async function send(sameAs?: string) {
     if (!photo) return setError(tr.report.photoNeeded);
     if (!kind) {
       shake();
@@ -190,6 +225,7 @@ export function ReportFlow({
       return;
     }
     setError('');
+    setJoining(!!sameAs);
     setSendState('loading');
     const payload = {
       type: kind,
@@ -199,13 +235,14 @@ export function ReportFlow({
       description:
         [details.join(', '), note.trim()].filter(Boolean).join('. ').slice(0, NOTE_MAX) ||
         undefined,
-      photo,
+      photo: sameAs ? undefined : photo,
+      sameAs,
       guestName: name.trim() || undefined,
       guestPhone: phone.trim() || undefined,
       clientKey,
     };
     try {
-      const withPhoto = { ...payload, photoKey: await upload.current };
+      const withPhoto = sameAs ? payload : { ...payload, photoKey: await upload.current };
       const id = guest ? await submitGuestReport(withPhoto) : await submitReport(withPhoto);
       if (guest && id)
         useGuestReportStore.getState().remember({ code: id, address: place.address, type: kind });
@@ -226,6 +263,12 @@ export function ReportFlow({
       }
       setSendState('idle');
       shake();
+      if (sameAs && (err as { response?: { status?: number } }).response?.status === 409) {
+        // Cleaned while they were looking: their own photo is what counts now
+        setNear(null);
+        startUpload(photo);
+        return setError(tr.report.sameClosed);
+      }
       setError(`${tr.report.failed}. ${getApiErrorMessage(err)}`);
     }
   }
@@ -320,10 +363,13 @@ export function ReportFlow({
     );
   }
 
-  const photoHeight = Math.max(150, Math.min(300, Math.round(height * 0.27)));
+  // On a small phone the photo makes room, so "me too" is seen without scrolling
+  const photoHeight =
+    near && height < SMALL_SCREEN ? 120 : Math.max(150, Math.min(300, Math.round(height * 0.27)));
 
   // ---------- 3. Sent ----------
   if (step === 'done') {
+    const joined = !queued && !!lastSent?.siteId;
     return (
       <Screen
         header={
@@ -349,17 +395,25 @@ export function ReportFlow({
           <View style={styles.sentRow}>
             <View style={{ flex: 1, gap: 6 }}>
               <T v="display" accessibilityRole="header" accessibilityLiveRegion="polite">
-                {queued ? tr.outbox.savedTitle : tr.report.sentTitle}
+                {queued
+                  ? tr.outbox.savedTitle
+                  : joined
+                    ? tr.report.joinedTitle
+                    : tr.report.sentTitle}
               </T>
               <T v="body" muted>
                 {queued
                   ? guest
                     ? tr.outbox.savedBodyGuest
                     : tr.outbox.savedBody
-                  : tr.report.sentBody}
+                  : joined
+                    ? guest
+                      ? tr.report.joinedBodyGuest
+                      : tr.report.joinedBody
+                    : tr.report.sentBody}
               </T>
             </View>
-            {photo ? <Image source={{ uri: photo }} style={styles.sentPhoto} /> : null}
+            {photo && !joining ? <Image source={{ uri: photo }} style={styles.sentPhoto} /> : null}
           </View>
           {guest && sentId ? (
             <Card tone="hero">
@@ -381,8 +435,14 @@ export function ReportFlow({
               </T>
               <StepThread
                 guest={guest}
-                status="pending"
-                steps={{ reported: sentAt, assigned: null, onSite: null, cleaned: null }}
+                status={(joined && near?.steps && near.status) || 'pending'}
+                steps={{
+                  assigned: null,
+                  onSite: null,
+                  cleaned: null,
+                  ...(joined ? near?.steps : {}),
+                  reported: sentAt,
+                }}
               />
             </View>
           )}
@@ -402,6 +462,8 @@ export function ReportFlow({
     sent: { icon: 'check' as const, text: tr.report.photoSent },
     waiting: { icon: 'offline' as const, text: tr.report.photoWaiting },
   }[photoState];
+  const own = near && !guest ? ownReportOf(myReports, near) : undefined;
+  const busy = sendState !== 'idle';
 
   return (
     <Screen
@@ -412,9 +474,9 @@ export function ReportFlow({
           <Button
             label={tr.report.send}
             icon="send"
-            onPress={send}
-            state={sendState}
-            disabled={isSubmitting && sendState === 'idle'}
+            onPress={() => send()}
+            state={joining ? 'idle' : sendState}
+            disabled={joining ? busy : isSubmitting && !busy}
             full
           />
         </Animated.View>
@@ -484,6 +546,42 @@ export function ReportFlow({
             );
           })}
         </View>
+
+        {near ? (
+          <Card style={{ gap: space.md }}>
+            <View style={styles.near} accessibilityLiveRegion="polite">
+              <Thumb
+                uri={near.photoUrl}
+                size={64}
+                icon={kind === 'overflow_bin' ? 'bin' : 'dump'}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <T v="title">{own ? tr.report.nearMine : tr.report.nearTitle}</T>
+                <T v="small">{statusSentence(tr, near.status, near.crewName)}</T>
+                <T v="caption" muted>
+                  {[
+                    timeAgo(tr, near.createdAt),
+                    (near.siteReports ?? 1) > 1 && tr.detail.siteReports(near.siteReports ?? 1),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </T>
+              </View>
+            </View>
+            <Button
+              label={own ? tr.report.openMine : tr.report.meToo}
+              icon={own ? 'arrowRight' : 'userPlus'}
+              variant="tonal"
+              onPress={() => (own ? onFollow?.(reportIdOf(own)) : send(near.reportId))}
+              state={joining ? sendState : 'idle'}
+              disabled={busy && !joining}
+              full
+            />
+            <T v="caption" muted>
+              {tr.report.nearBody}
+            </T>
+          </Card>
+        ) : null}
 
         <View style={{ gap: space.sm }}>
           <T v="label" muted>
@@ -623,6 +721,7 @@ const styles = StyleSheet.create({
   kinds: { flexDirection: 'row', gap: space.md },
   kind: { flex: 1, minHeight: 128, padding: 14, gap: 2, borderRadius: radius.card, borderWidth: 2 },
   kindTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  near: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   sentRow: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   sentPhoto: { width: 96, height: 96, borderRadius: radius.card, backgroundColor: brand.forest },
