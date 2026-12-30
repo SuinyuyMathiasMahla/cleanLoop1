@@ -15,6 +15,7 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     ['in_progress', 'resolved'],
     ['in_progress', 'pending'],
     ['resolved', 'pending'],
+    ['duplicate', 'pending'],
   ];
   const refused: [string, string][] = [
     ['pending', 'resolved'],
@@ -23,7 +24,6 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     ['resolved', 'assigned'],
     ['awaiting_media', 'pending'],
     ['rejected', 'pending'],
-    ['duplicate', 'pending'],
     ['expired', 'submitted'],
   ];
   for (const [from, to] of allowed) {
@@ -490,5 +490,76 @@ describe('finding reports', () => {
 
   it('needs every filter to fit', () => {
     assert.ok(!fits({ type: 'dumping', search: 'soppo', ward: 'Bonduma' }));
+  });
+});
+
+describe('repeat reports of one site', () => {
+  const now = new Date('2026-12-30T12:00:00.000Z');
+  const limits = rules.groupingLimits(undefined, undefined);
+  const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3600_000).toISOString();
+  const metresNorth = (metres: number) => 4.1527 + metres / 111_195;
+  const site = (fields: Record<string, unknown> = {}) => ({
+    reportId: 's1',
+    type: 'overflow',
+    status: 'pending',
+    lat: 4.1527,
+    lng: 9.2906,
+    createdAt: at(1),
+    ...fields,
+  });
+  const report = (metres = 0) => ({ type: 'overflow', lat: metresNorth(metres), lng: 9.2906 });
+  const found = (sites: Record<string, unknown>[], metres = 0) =>
+    rules.findSite(report(metres), sites, now, limits)?.reportId;
+
+  it('uses 50 metres and 72 hours unless told otherwise', () => {
+    assert.deepEqual(limits, { radiusMetres: 50, windowHours: 72 });
+    assert.deepEqual(rules.groupingLimits('80', '24'), { radiusMetres: 80, windowHours: 24 });
+    assert.deepEqual(rules.groupingLimits('0', 'soon'), limits);
+  });
+
+  it('joins an open report of the same type within the distance and the time', () => {
+    assert.equal(found([site()], 49), 's1');
+    assert.equal(found([site()], 51), undefined);
+    assert.equal(found([site({ createdAt: at(72) })]), 's1');
+    assert.equal(found([site({ createdAt: at(72.1) })]), undefined);
+    assert.equal(found([site({ type: 'dumping' })]), undefined);
+  });
+
+  it('joins a site whatever its crew is doing, until it is cleaned', () => {
+    for (const status of ['pending', 'assigned', 'in_progress']) {
+      assert.equal(found([site({ status })]), 's1');
+    }
+    assert.equal(found([site({ status: 'resolved' })]), undefined);
+    assert.equal(found([site({ status: 'duplicate' })]), undefined);
+  });
+
+  it('takes the nearest site, and the oldest of two at the same place', () => {
+    const near = site({ reportId: 'near', lat: metresNorth(10) });
+    assert.equal(found([site(), near], 9), 'near');
+    assert.equal(found([site(), site({ reportId: 'older', createdAt: at(5) })]), 'older');
+  });
+
+  it('never guesses without coordinates', () => {
+    assert.equal(found([site({ lat: null, lng: null })]), undefined);
+    assert.equal(rules.findSite({ type: 'overflow' }, [site()], now, limits), undefined);
+  });
+
+  it('shows a repeat with its own words and the progress of its site', () => {
+    const shown = rules.withSiteProgress(
+      { reportId: 'r2', status: 'duplicate', description: 'Mine', createdAt: at(0) },
+      { ...site({ status: 'assigned', assignedAt: at(0.5) }), repeatIds: new Set(['r2', 'r3']) },
+    );
+    assert.equal(shown.reportId, 'r2');
+    assert.equal(shown.description, 'Mine');
+    assert.equal(shown.status, 'assigned');
+    assert.equal(shown.assignedAt, at(0.5));
+    assert.equal(rules.publicFields(shown).siteReports, 3);
+    assert.equal(rules.publicFields(site()).siteReports, 1);
+  });
+
+  it('lists the site once, and finds it by the code of any repeat', () => {
+    const grouped = { ...site(), repeatCodes: new Set(['ABC234']) };
+    assert.equal(rules.matchesFilter(grouped, { search: 'abc234' }), true);
+    assert.equal(rules.matchesFilter({ ...grouped, status: 'duplicate' }, {}), false);
   });
 });

@@ -97,3 +97,39 @@ describe('asking again to complete a finished task', () => {
     assert.equal(reports.moved.status, 'assigned');
   });
 });
+
+describe('cleaning a site several people reported', () => {
+  it('tells each person once, about their own report', async () => {
+    const told: Row[] = [];
+    ddb.send = (async (command: { constructor: { name: string }; input: Row }) => {
+      const { input } = command;
+      if (command.constructor.name === 'GetCommand' && input.TableName === 'users') {
+        return { Item: { userId: input.Key.userId } };
+      }
+      if (command.constructor.name === 'PutCommand') told.push(input.Item);
+      // A copy, as DynamoDB gives, so later writes do not change what was read
+      return command.constructor.name === 'PutCommand'
+        ? {}
+        : structuredClone(await fakeSend(command));
+    }) as unknown as typeof ddb.send;
+    task = { taskId: 't1', status: 'completed', crewLeadId: 'c', crewIds: [], reportIds: ['site'] };
+    reports = {
+      site: {
+        reportId: 'site',
+        status: 'in_progress',
+        assignedTaskId: 't1',
+        submittedBy: 'ada',
+        repeatIds: new Set(['ben-1', 'ben-2', 'guest']),
+      },
+      'ben-1': { reportId: 'ben-1', status: 'duplicate', submittedBy: 'ben' },
+      'ben-2': { reportId: 'ben-2', status: 'duplicate', submittedBy: 'ben' },
+      guest: { reportId: 'guest', status: 'duplicate' },
+    };
+    const { setTaskStatus } = await import('./service');
+    await setTaskStatus({ userId: 'c', actor: 'crew' }, 't1', { status: 'completed' });
+    assert.deepEqual(told.map((n) => [n.userId, n.reportId]).sort(), [
+      ['ada', 'site'],
+      ['ben', 'ben-1'],
+    ]);
+  });
+});

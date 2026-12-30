@@ -28,8 +28,16 @@ const CREATED_FIELDS = [
   'updatedAt',
 ] as const;
 
-export function createdView(report: Record<string, unknown>) {
-  return Object.fromEntries(CREATED_FIELDS.map((field) => [field, report[field]]));
+/** `site` is the report a repeat was linked to; its progress is the repeat's progress. */
+export function createdView(
+  report: Record<string, unknown>,
+  site?: Record<string, unknown>,
+): Record<string, unknown> {
+  const shown = site ? withSiteProgress(report, site) : report;
+  return {
+    ...Object.fromEntries(CREATED_FIELDS.map((field) => [field, shown[field]])),
+    siteId: report.parentReportId ?? null,
+  };
 }
 
 /**
@@ -78,7 +86,7 @@ const TARGET_TRANSITIONS: Record<string, readonly string[]> = {
   in_progress: ['resolved', 'pending'],
   resolved: ['pending'],
   rejected: [],
-  duplicate: [],
+  duplicate: ['pending'],
   expired: [],
 };
 
@@ -118,6 +126,90 @@ export function checkReopen(
   return { reason };
 }
 
+// ── Repeat reports of one site ─────────────────────────────────────────────
+//
+// A report of the same type as an open one, within `radiusMetres` of it and sent within
+// `windowHours` of it, is a repeat: it keeps its own record with status `duplicate` and
+// `parentReportId`, gets no task, and shows the progress of the report it repeats. The
+// limits live in backend/config/grouping.json.
+
+export const OPEN_STATUSES = ['pending', 'assigned', 'in_progress'] as const;
+export const REPEAT_STATUS = 'duplicate';
+
+export interface GroupingLimits {
+  radiusMetres: number;
+  windowHours: number;
+}
+
+export function groupingLimits(radius: string | undefined, hours: string | undefined) {
+  const positive = (setting: string | undefined, fallback: number) => {
+    const value = Number(setting);
+    return setting && Number.isFinite(value) && value > 0 ? value : fallback;
+  };
+  return { radiusMetres: positive(radius, 50), windowHours: positive(hours, 72) };
+}
+
+/** The earliest time an open report may have been sent and still take repeats. */
+export function groupingSince(now: Date, { windowHours }: GroupingLimits): string {
+  return new Date(now.getTime() - windowHours * 60 * 60 * 1000).toISOString();
+}
+
+type SiteReport = Record<string, any>;
+
+/** The nearest open report this one repeats, the oldest on a tie, or undefined for a new site. */
+export function findSite(
+  report: { type: unknown; lat?: unknown; lng?: unknown },
+  candidates: SiteReport[],
+  now: Date,
+  limits: GroupingLimits,
+): SiteReport | undefined {
+  if (!hasCoordinates(report)) return undefined;
+  const since = groupingSince(now, limits);
+  return candidates
+    .filter(
+      (site) =>
+        site.type === report.type &&
+        (OPEN_STATUSES as readonly unknown[]).includes(site.status) &&
+        typeof site.createdAt === 'string' &&
+        site.createdAt >= since &&
+        hasCoordinates(site),
+    )
+    .map((site) => ({
+      site,
+      metres:
+        haversineKm(Number(report.lat), Number(report.lng), Number(site.lat), Number(site.lng)) *
+        1000,
+    }))
+    .filter(({ metres }) => metres <= limits.radiusMetres)
+    .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
+}
+
+export const isRepeat = (report: { status?: unknown }): boolean => report.status === REPEAT_STATUS;
+
+/** The IDs of the reports that repeat this one; stored as a DynamoDB string set. */
+export function repeatIdsOf(report: { repeatIds?: unknown }): string[] {
+  return report.repeatIds ? [...(report.repeatIds as Iterable<string>)] : [];
+}
+
+const PROGRESS_FIELDS = [
+  'status',
+  'assignedTaskId',
+  'assignedCrewName',
+  'assignedAt',
+  'startedAt',
+  'completedAt',
+  'updatedAt',
+  'repeatIds',
+] as const;
+
+/** A repeat as people see it: its own words and photo, and the progress of its site. */
+export function withSiteProgress(report: SiteReport, site: SiteReport): SiteReport {
+  return {
+    ...report,
+    ...Object.fromEntries(PROGRESS_FIELDS.map((field) => [field, site[field]])),
+  };
+}
+
 // ── Finding reports ────────────────────────────────────────────────────────
 
 export interface ReportFilter {
@@ -138,15 +230,21 @@ const searchable = (value: unknown): string =>
 /**
  * Whether a report fits every filter given. `search` looks in the place, the ward and
  * both codes staff see: the tracking code and the end of the report ID, with or without #.
+ * Repeats never match: the report they repeat stands for them, and is found by their codes.
  */
 export function matchesFilter(report: Record<string, any>, filter: ReportFilter): boolean {
+  if (isRepeat(report)) return false;
   if (filter.type && report.type !== normalizeType(filter.type)) return false;
   if (filter.ward && report.ward !== filter.ward) return false;
   const wanted = searchable(filter.search).trim().replace(/^#/, '');
   if (!wanted) return true;
-  return [report.address, report.ward, report.trackingCode, report.reportId].some((value) =>
-    searchable(value).includes(wanted),
-  );
+  return [
+    report.address,
+    report.ward,
+    report.trackingCode,
+    report.reportId,
+    ...(report.repeatCodes ?? []),
+  ].some((value) => searchable(value).includes(wanted));
 }
 
 // ── New reports ────────────────────────────────────────────────────────────
@@ -403,6 +501,8 @@ export function publicFields(report: Record<string, unknown>, exactPosition = fa
     lng,
     description,
     createdAt,
+    siteId: report.parentReportId ?? null,
+    siteReports: 1 + repeatIdsOf(report).length,
   };
 }
 

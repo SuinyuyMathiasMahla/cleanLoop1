@@ -19,6 +19,7 @@ export const createReportBody = body({
     .string()
     .regex(/^[\w-]{16,100}$/, 'must be 16-100 letters, digits, - or _')
     .optional(),
+  sameAs: text(100).optional(),
 });
 
 const instant = z.string().datetime({ offset: true });
@@ -32,6 +33,12 @@ export const listReportsQuery = query({
   dateTo: instant.optional(),
   limit: limitParam.optional(),
   lastKey: cursorParam.optional(),
+});
+
+export const nearbyQuery = query({
+  type: text(40).optional(),
+  lat: text(30).optional(),
+  lng: text(30).optional(),
 });
 
 export const uploadQuery = query({

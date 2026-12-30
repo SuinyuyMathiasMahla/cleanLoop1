@@ -47,6 +47,7 @@ describe('guest reports', () => {
     assert.deepEqual(Object.keys(res.body).sort(), [
       'crewName',
       'reportId',
+      'siteReports',
       'status',
       'steps',
       'trackingCode',

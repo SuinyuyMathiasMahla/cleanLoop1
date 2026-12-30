@@ -287,6 +287,18 @@ export async function getReports(reportIds: string[]): Promise<(Item | undefined
   );
 }
 
+/** The reports grouped with one, read after it closed so none joins behind them. */
+export async function getRepeats(siteId: string): Promise<Item[]> {
+  const site = await dbGet({
+    TableName: REPORTS_TABLE,
+    Key: { reportId: siteId },
+    ConsistentRead: true,
+  });
+  const found = await getReports([...((site?.repeatIds as Iterable<string>) ?? [])]);
+  return found.filter((report): report is Item => !!report);
+}
+
+/** Fails its condition for a repeat, whose work is the task of the report it repeats. */
 export async function assignReport(reportId: string, taskId: string, now: string): Promise<void> {
   await dbUpdate({
     TableName: REPORTS_TABLE,
@@ -294,7 +306,13 @@ export async function assignReport(reportId: string, taskId: string, now: string
     UpdateExpression:
       'SET #s = :s, assignedTaskId = :tid, assignedAt = :now, updatedAt = :now REMOVE startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
-    ExpressionAttributeValues: { ':s': 'assigned', ':tid': taskId, ':now': now },
+    ExpressionAttributeValues: {
+      ':s': 'assigned',
+      ':tid': taskId,
+      ':now': now,
+      ':repeat': 'duplicate',
+    },
+    ConditionExpression: 'attribute_exists(reportId) AND #s <> :repeat',
   });
 }
 
