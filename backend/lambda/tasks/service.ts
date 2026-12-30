@@ -291,6 +291,25 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
   });
 }
 
+/**
+ * Tells everyone who reported a cleaned site, each person once and about their own report.
+ */
+async function notifySiteReporters(site: Item, taskId: string) {
+  const reports = [site, ...(site.repeatIds ? await repo.getRepeats(site.reportId) : [])];
+  const seen = new Set<string>();
+  const toTell = reports.filter(({ submittedBy }) => {
+    if (!submittedBy || seen.has(submittedBy)) return false;
+    seen.add(submittedBy);
+    return true;
+  });
+  logFailures(
+    'Report-resolved notification error',
+    await Promise.allSettled(
+      toTell.map((report) => notifyReportResolved(NOTIFICATIONS_TABLE, report, taskId)),
+    ),
+  );
+}
+
 async function resolveReports(task: Item, now: string) {
   const ids: string[] = task.reportIds ?? [];
   const found = await repo.getReports(ids);
@@ -314,9 +333,7 @@ async function resolveReports(task: Item, now: string) {
   );
   logFailures(
     'Report-resolved notification error',
-    await Promise.allSettled(
-      resolvedNow.map((report) => notifyReportResolved(NOTIFICATIONS_TABLE, report, task.taskId)),
-    ),
+    await Promise.allSettled(resolvedNow.map((report) => notifySiteReporters(report, task.taskId))),
   );
 }
 

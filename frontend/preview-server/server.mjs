@@ -19,6 +19,10 @@ const SLA = JSON.parse(
   readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
 );
 const SLA_SWEEP_MS = 60 * 1000;
+// When a report joins an open one, from the file the backend deploys with
+const GROUPING = JSON.parse(
+  readFileSync(new URL('../../backend/config/grouping.json', import.meta.url), 'utf8'),
+);
 
 let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
 let db = SCENARIOS[dataMode].build();
@@ -237,7 +241,38 @@ const roundCoordinate = (v) => {
 const roundAddress = (a) =>
   typeof a === 'string' && COORDS.test(a) ? a.split(',').map(roundCoordinate).join(',') : a;
 
-function presentReport(r, caller) {
+// Same rules as "Repeat reports of one site" in backend/lambda/reports/rules.ts.
+const OPEN = ['pending', 'assigned', 'in_progress'];
+const isRepeat = (r) => r.status === 'duplicate';
+const siteOf = (r) =>
+  isRepeat(r) ? db.reports.find((x) => x.reportId === r.parentReportId) : null;
+const repeatsOf = (r) => db.reports.filter((x) => x.parentReportId === r.reportId);
+const PROGRESS = [
+  'status',
+  'assignedTaskId',
+  'assignedAt',
+  'startedAt',
+  'completedAt',
+  'updatedAt',
+];
+const withProgress = (r, site) =>
+  site ? { ...r, ...Object.fromEntries(PROGRESS.map((k) => [k, site[k]])) } : r;
+function findSite({ type, lat, lng }, candidates = db.reports) {
+  if (lat == null || lng == null) return undefined;
+  const since = new Date(Date.now() - GROUPING.windowHours * 3600_000).toISOString();
+  return candidates
+    .filter(
+      (s) => s.type === type && OPEN.includes(s.status) && s.createdAt >= since && s.lat != null,
+    )
+    .map((site) => ({ site, metres: haversineKm(lat, lng, site.lat, site.lng) * 1000 }))
+    .filter(({ metres }) => metres <= GROUPING.radiusMetres)
+    .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
+}
+const siteClosed = () => fail(409, 'That report is no longer open near you');
+
+function presentReport(stored, caller) {
+  const site = siteOf(stored);
+  const r = withProgress(stored, site);
   const viewerId = caller?.userId;
   const showReporter =
     isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
@@ -259,13 +294,16 @@ function presentReport(r, caller) {
     lng: showReporter ? lng : roundCoordinate(lng),
     description,
     createdAt,
+    updatedAt: r.updatedAt ?? createdAt,
+    siteId: site?.reportId ?? null,
+    siteReports: 1 + repeatsOf(site ?? stored).length,
     ...(showReporter
       ? {
           submitterName:
             userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
         }
       : {}),
-    photoUrl: fileUrl(r.photoKey),
+    photoUrl: fileUrl(r.photoKey ?? site?.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
   };
@@ -424,7 +462,15 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
-const createdView = ({ sentKey: _key, skippedCrewIds: _skipped, ...stored }) => stored;
+function createdView(report) {
+  const {
+    sentKey: _key,
+    skippedCrewIds: _skipped,
+    parentReportId,
+    ...stored
+  } = withProgress(report, siteOf(report));
+  return { ...stored, siteId: parentReportId ?? null };
+}
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
   if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
@@ -434,6 +480,14 @@ async function saveReport({ caller, body }) {
   if (already) return [201, { report: createdView(already) }];
   if (body.photoKey)
     await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
+  let site;
+  if (body.sameAs) {
+    const named = db.reports.find((r) => r.reportId === body.sameAs);
+    site = named && findSite({ type, lat, lng }, [siteOf(named) ?? named]);
+    if (!site) siteClosed();
+    const own = caller && [site, ...repeatsOf(site)].find((r) => r.submittedBy === caller.userId);
+    if (own) return [201, { report: createdView(own) }];
+  } else site = findSite({ type, lat, lng });
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
     ...(sentKey ? { sentKey } : {}),
@@ -456,7 +510,10 @@ async function saveReport({ caller, body }) {
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  autoAssign(report);
+  if (site) {
+    Object.assign(report, { status: 'duplicate', parentReportId: site.reportId });
+    if (site.ward) report.ward ??= site.ward;
+  } else autoAssign(report);
   return [201, { report: createdView(report) }];
 }
 route('POST', '/reports', (ctx) => {
@@ -467,7 +524,9 @@ route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
 function listByStatus(query, caller) {
   const status = query.get('status');
-  const items = db.reports.filter((r) => !status || r.status === status).sort(newestFirst);
+  const items = db.reports
+    .filter((r) => !isRepeat(r) && (!status || r.status === status))
+    .sort(newestFirst);
   const { slice, nextKey } = page(items, query);
   return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
@@ -498,13 +557,17 @@ function fitsFilters(r, query) {
   const to = instant('dateTo');
   const type = query.get('type') === 'illegal_dumping' ? 'dumping' : query.get('type');
   const wanted = searchable(query.get('search')).trim().replace(/^#/, '');
+  const codes = repeatsOf(r).map((x) => x.trackingCode);
   return (
+    !isRepeat(r) &&
     (!query.get('status') || r.status === query.get('status')) &&
     (!query.get('ward') || r.ward === query.get('ward')) &&
     (!type || r.type === (type === 'overflow_bin' ? 'overflow' : type)) &&
     (!from || r.createdAt >= from) &&
     (!to || r.createdAt <= to) &&
-    [r.address, r.ward, r.trackingCode, r.reportId].some((v) => searchable(v).includes(wanted))
+    [r.address, r.ward, r.trackingCode, r.reportId, ...codes].some((v) =>
+      searchable(v).includes(wanted),
+    )
   );
 }
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
@@ -525,14 +588,32 @@ route('GET', '/reports/presigned-upload', ({ caller, query }) => {
 route('GET', '/reports/guest/presigned-upload', ({ query }) =>
   uploadLink('guest-uploads/', query.get('contentType')),
 );
-route('GET', '/reports/{reportId}', ({ caller, params }) => ({
-  report: presentReport(findReport(params.reportId), caller),
-}));
+route('GET', '/reports/nearby', ({ query }) => {
+  const type = { overflow_bin: 'overflow', illegal_dumping: 'dumping' }[query.get('type')];
+  const [lat, lng] = [Number(query.get('lat')), Number(query.get('lng'))];
+  if (!query.get('type') || !query.get('lat') || !query.get('lng') || !Number.isFinite(lat + lng))
+    fail(400, 'type, lat and lng are required');
+  const site = findSite({ type: type ?? query.get('type'), lat, lng });
+  return { report: site ? presentReport(site) : null };
+});
+route('GET', '/reports/{reportId}', ({ caller, params }) => {
+  const r = findReport(params.reportId);
+  const report = presentReport(r, caller);
+  if (!isAdmin(caller) && !isCrew(caller)) return { report };
+  const repeats = repeatsOf(r).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  return { report: { ...report, repeats: repeats.map((x) => presentReport(x, caller)) } };
+});
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const r = findReport(params.reportId);
-  db.reports = db.reports.filter((x) => x !== r);
-  return { reportId: r.reportId, deleted: true, imageDeleted: !!r.photoKey };
+  const repeats = repeatsOf(r);
+  db.reports = db.reports.filter((x) => x !== r && !repeats.includes(x));
+  return {
+    reportId: r.reportId,
+    deleted: true,
+    imageDeleted: !!r.photoKey,
+    repeatsDeleted: repeats.length,
+  };
 });
 route('GET', '/reports/{reportId}/status', ({ params }) => {
   const code = normalizeCode(decodeURIComponent(params.reportId));
@@ -543,10 +624,11 @@ route('GET', '/reports/{reportId}/status', ({ params }) => {
   return {
     reportId: r.reportId,
     trackingCode: view.trackingCode,
-    status: r.status,
+    status: view.status,
     steps: view.steps,
     crewName: view.crewName,
-    updatedAt: r.updatedAt,
+    siteReports: view.siteReports,
+    updatedAt: view.updatedAt,
   };
 });
 const tidyReason = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
@@ -557,6 +639,14 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!allowed.includes(body.status)) fail(400, `status must be one of: ${allowed.join(', ')}`);
   const r = findReport(params.reportId);
   if (r.status === body.status) return { reportId: r.reportId, status: r.status };
+  if (isRepeat(r) && body.status === 'pending') {
+    Object.assign(r, { status: 'pending', separatedAt: now(), separatedBy: caller.userId });
+    Object.assign(r, { slaEscalatedAt: now(), updatedAt: now() });
+    delete r.parentReportId;
+    // The real API leaves this to its next sweep, within a minute
+    autoAssign(r);
+    return { reportId: r.reportId, status: 'pending' };
+  }
   if (r.status !== 'resolved' || body.status !== 'pending')
     fail(409, 'Only a cleaned report can be reopened. Every other step follows its task');
   const reason = tidyReason(body.reason);
@@ -630,7 +720,7 @@ route('POST', '/tasks', ({ caller, body }) => {
   };
   db.tasks.unshift(task);
   for (const r of db.reports) {
-    if (!task.reportIds.includes(r.reportId)) continue;
+    if (!task.reportIds.includes(r.reportId) || isRepeat(r)) continue;
     Object.assign(r, {
       status: 'assigned',
       assignedTaskId: task.taskId,
@@ -753,7 +843,15 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
       (r) => t.reportIds.includes(r.reportId) && r.status !== 'resolved',
     );
     setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    open.filter((r) => r.status === 'resolved').forEach((r) => notifyResolved(r, t.taskId));
+    // Each person once, about their own report
+    for (const site of open.filter((r) => r.status === 'resolved')) {
+      const told = new Set();
+      for (const r of [site, ...repeatsOf(site)]) {
+        if (!r.submittedBy || told.has(r.submittedBy)) continue;
+        told.add(r.submittedBy);
+        notifyResolved(r, t.taskId);
+      }
+    }
   }
   return { taskId: t.taskId, status };
 });

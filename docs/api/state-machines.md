@@ -53,6 +53,7 @@ stateDiagram-v2
     resolved --> pending: admin reopens [reason given] / new task needed
 
     rejected --> [*]
+    duplicate --> pending: admin separates it / own task needed
     duplicate --> [*]
     expired --> [*]
     resolved --> [*]
@@ -67,7 +68,10 @@ Rules:
 - Report status follows its task: the task service changes the report in the same
   transaction as the task.
 - A duplicate keeps its own record and points at the parent with `parentReportId`; its
-  reporter is notified when the parent is resolved.
+  reporter is notified when the parent is resolved. Built ahead of the pipeline: a report
+  is linked when it is sent (`findSite` in `backend/lambda/reports/rules.ts`), or when the
+  person says "me too". The apps never see `duplicate`: a repeat shows its parent's status.
+- An admin may separate a duplicate grouped by mistake, which makes it `pending`.
 - Every change appends `{status, at, by}` to the report's history, which feeds the public
   tracking page.
 

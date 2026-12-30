@@ -42,6 +42,8 @@ const routes: Record<string, Route> = {
     ok(await service.listPublicReports(caller, queryOf(request, schemas.listReportsQuery))),
   'GET /reports/public/authenticated': async (caller, request) =>
     ok(await service.listPublicReports(caller, queryOf(request, schemas.listReportsQuery))),
+  'GET /reports/nearby': async (_caller, request) =>
+    ok(await service.findNearby(queryOf(request, schemas.nearbyQuery))),
   'GET /reports/mine': async (caller, request) =>
     ok(await service.listMyReports(caller, queryOf(request, schemas.listReportsQuery))),
   'GET /reports/presigned-upload': async (caller, request) =>

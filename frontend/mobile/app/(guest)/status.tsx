@@ -84,6 +84,11 @@ export default function StatusScreen() {
             <T v="body" muted>
               {tr.guest.message[result.status] ?? ''}
             </T>
+            {(result.siteReports ?? 1) > 1 ? (
+              <T v="body" muted>
+                {tr.detail.siteReports(result.siteReports ?? 1)}
+              </T>
+            ) : null}
             <T v="small" muted selectable>
               {tr.guest.updated(timeAgo(tr, result.updatedAt))} · {code.trim().toUpperCase()}
             </T>

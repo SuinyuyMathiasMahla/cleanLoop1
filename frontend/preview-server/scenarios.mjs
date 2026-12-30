@@ -130,6 +130,7 @@ export const SCENARIOS = {
         t.completedAt ??= hoursAgo(3);
       }
       for (const r of db.reports) {
+        if (r.status === 'duplicate') continue;
         r.status = 'resolved';
         r.completedAt ??= hoursAgo(3);
       }

@@ -1,8 +1,8 @@
 // DynamoDB access for the reports domain. Every read is a Get or a Query on an index
 // from docs/api/access-patterns.md; there is no Scan here.
-import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+import { dbDelete, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { createTask } from '../tasks/repository';
-import { FEED_PARTITION } from './rules';
+import { FEED_PARTITION, OPEN_STATUSES, REPEAT_STATUS } from './rules';
 import type { ProfileUpdate } from './rules';
 
 export { getUser, listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
@@ -48,6 +48,144 @@ export async function deleteReport(reportId: string): Promise<void> {
   await dbDelete({ TableName: REPORTS_TABLE, Key: { reportId } });
 }
 
+// ── Repeat reports of one site ──────────────────────────────────────────────
+
+export async function getReports(reportIds: string[]): Promise<Item[]> {
+  const found = await Promise.all(reportIds.map((reportId) => getReport(reportId)));
+  return found.filter((report): report is Item => !!report);
+}
+
+/** R8: open reports sent since a time, on StatusIndex, one query per open status. */
+export async function listOpenReportsSince(since: string): Promise<Item[]> {
+  const pages = await Promise.all(
+    OPEN_STATUSES.map(async (status) => {
+      const items: Item[] = [];
+      let startKey: Key | undefined;
+      do {
+        const page = await listReportsByStatus(status, {
+          limit: SEARCH_BATCH,
+          startKey,
+          from: since,
+        });
+        items.push(...page.items);
+        startKey = page.lastKey;
+      } while (startKey);
+      return items;
+    }),
+  );
+  return pages.flat();
+}
+
+const LINK_ATTEMPTS = 3;
+
+/**
+ * Stores a repeat and links it to its site in one transaction. It gets no `feed`, so the
+ * lists show the site once. `closed` means the site was cleaned or removed meanwhile, and
+ * `exists` that this repeat is already stored; both change nothing.
+ */
+export async function putRepeat(
+  report: Item,
+  siteId: string,
+): Promise<'stored' | 'exists' | 'closed'> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await dbTransactWrite({
+        TransactItems: [
+          {
+            Put: {
+              TableName: REPORTS_TABLE,
+              Item: { ...report, status: REPEAT_STATUS, parentReportId: siteId },
+              ConditionExpression: 'attribute_not_exists(reportId)',
+            },
+          },
+          {
+            Update: {
+              TableName: REPORTS_TABLE,
+              Key: { reportId: siteId },
+              UpdateExpression: 'ADD repeatIds :id, repeatCodes :code',
+              ConditionExpression: '#s IN (:s0, :s1, :s2)',
+              ExpressionAttributeNames: { '#s': 'status' },
+              ExpressionAttributeValues: {
+                ':id': new Set([report.reportId]),
+                ':code': new Set([report.trackingCode]),
+                ...Object.fromEntries(OPEN_STATUSES.map((status, i) => [`:s${i}`, status])),
+              },
+            },
+          },
+        ],
+      });
+      return 'stored';
+    } catch (error) {
+      const { name, CancellationReasons: reasons = [] } = error as {
+        name?: string;
+        CancellationReasons?: { Code?: string }[];
+      };
+      if (name !== 'TransactionCanceledException') throw error;
+      if (reasons[0]?.Code === 'ConditionalCheckFailed') return 'exists';
+      if (reasons[1]?.Code === 'ConditionalCheckFailed') return 'closed';
+      // Two neighbours reporting the same site in the same instant
+      if (attempt === LINK_ATTEMPTS) throw error;
+    }
+  }
+}
+
+const unlinkFromSite = (repeat: Item) => ({
+  TableName: REPORTS_TABLE,
+  Key: { reportId: repeat.parentReportId as string },
+  UpdateExpression: 'DELETE repeatIds :id, repeatCodes :code',
+  ConditionExpression: 'attribute_exists(reportId)',
+  ExpressionAttributeValues: {
+    ':id': new Set([repeat.reportId]),
+    ':code': new Set([repeat.trackingCode]),
+  },
+});
+
+/**
+ * Makes a repeat a report of its own, waiting for a crew. `slaEscalatedAt` is set for the
+ * same reason as in reopenReport. Returns false when it is no longer a repeat of that site.
+ */
+export async function separateRepeat(repeat: Item, by: string, now: string): Promise<boolean> {
+  try {
+    await dbTransactWrite({
+      TransactItems: [
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: repeat.reportId },
+            UpdateExpression:
+              'SET #s = :pending, feed = :feed, separatedAt = :now, separatedBy = :by, ' +
+              'slaEscalatedAt = :now, updatedAt = :now REMOVE parentReportId',
+            ConditionExpression: '#s = :repeat AND parentReportId = :site',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':pending': 'pending',
+              ':repeat': REPEAT_STATUS,
+              ':feed': FEED_PARTITION,
+              ':site': repeat.parentReportId,
+              ':by': by,
+              ':now': now,
+            },
+          },
+        },
+        { Update: unlinkFromSite(repeat) },
+      ],
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'TransactionCanceledException') return false;
+    throw error;
+  }
+}
+
+export async function deleteRepeat(repeat: Item): Promise<void> {
+  await dbTransactWrite({
+    TransactItems: [
+      { Delete: { TableName: REPORTS_TABLE, Key: { reportId: repeat.reportId } } },
+      { Update: unlinkFromSite(repeat) },
+    ],
+  });
+}
+
 interface PageRequest {
   limit: number;
   startKey?: Key;
@@ -86,11 +224,6 @@ export function listAllReports(page: PageRequest): Promise<Page> {
 /** R3 and R4: reports in one status, on StatusIndex. */
 export function listReportsByStatus(status: string, page: PageRequest): Promise<Page> {
   return queryIndex('StatusIndex', 'status', status, page);
-}
-
-/** R5: reports in one ward, on LocationIndex. */
-export function listReportsByWard(ward: string, page: PageRequest): Promise<Page> {
-  return queryIndex('LocationIndex', 'ward', ward, page);
 }
 
 /** Reports read per query, and at most per request, while looking for matches. */

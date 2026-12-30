@@ -185,6 +185,33 @@ export function createSeed({ empty = false } = {}) {
       submittedByName: 'Ben Sample',
       createdAt: hoursAgo(6),
     }),
+    // Two more people reported r-003: one with a photo, one who only said "me too"
+    report(8, {
+      type: 'overflow',
+      status: 'duplicate',
+      parentReportId: 'r-003',
+      address: 'Great Soppo, beside the pharmacy',
+      ward: 'Great Soppo',
+      lat: 4.17525,
+      lng: 9.23925,
+      photoKey: photo('street-bags'),
+      description: 'Rats around the bin at night.',
+      submittedByName: null,
+      guestName: 'Guest reporter',
+      createdAt: hoursAgo(12),
+    }),
+    report(9, {
+      type: 'overflow',
+      status: 'duplicate',
+      parentReportId: 'r-003',
+      address: 'Great Soppo roundabout',
+      ward: 'Great Soppo',
+      lat: 4.1752,
+      lng: 9.2389,
+      photoKey: null,
+      submittedByName: null,
+      createdAt: hoursAgo(5),
+    }),
   ];
 
   const tasks = [

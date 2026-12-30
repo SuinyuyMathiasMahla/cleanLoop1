@@ -23,9 +23,15 @@ export interface AnyReport {
   evidencePhotoUrls?: string[];
   lat?: number | string | null;
   lng?: number | string | null;
+  siteId?: string | null;
+  siteReports?: number;
 }
 
 export const reportIdOf = (r: AnyReport) => String(r.reportId ?? r.id ?? '');
+
+/** The person's own report of a site, when they already sent one. */
+export const ownReportOf = <T extends AnyReport>(mine: T[], site: AnyReport): T | undefined =>
+  mine.find((r) => reportIdOf(r) === reportIdOf(site) || r.siteId === reportIdOf(site));
 
 export const isCleaned = (r: AnyReport) => r.status === 'resolved';
 

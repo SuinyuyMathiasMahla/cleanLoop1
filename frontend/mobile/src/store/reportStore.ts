@@ -27,6 +27,8 @@ interface ReportStore {
   allReports: Report[];
   isLoading: boolean;
   isSubmitting: boolean;
+  /** The stored report the last send gave back, which may have joined another one. */
+  lastSent: Report | null;
   error: string | null;
 
   fetchPublicReports: (status?: string, append?: boolean) => Promise<void>;
@@ -60,6 +62,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   allReports: [],
   isLoading: false,
   isSubmitting: false,
+  lastSent: null,
   error: null,
 
   fetchPublicReports: async (status, append = false) => {
@@ -143,7 +146,9 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         description: data.description,
         photoKey,
         clientKey: data.clientKey,
+        sameAs: data.sameAs,
       });
+      set({ lastSent: response.data?.report ?? null });
       return response.data?.report?.reportId;
     } catch (err: any) {
       set({ error: err.message ?? 'Failed to submit report' });
@@ -169,7 +174,9 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         guestName: data.guestName,
         guestPhone: data.guestPhone,
         clientKey: data.clientKey,
+        sameAs: data.sameAs,
       });
+      set({ lastSent: response.data?.report ?? null });
       // Guests keep the short tracking code; older API versions only give the ID
       return response.data.report.trackingCode ?? response.data.report.reportId;
     } catch (err: any) {

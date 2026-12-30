@@ -205,6 +205,57 @@ export async function processPendingReports(): Promise<number> {
 
 // ── POST /reports and /reports/guest ───────────────────────────────────────
 
+const groupingLimits = () =>
+  rules.groupingLimits(process.env.GROUP_RADIUS_METRES, process.env.GROUP_WINDOW_HOURS);
+
+/** The open report a new one repeats, if there is one. */
+async function siteFor(fields: { type: string; lat?: unknown; lng?: unknown }) {
+  if (!rules.hasCoordinates(fields)) return undefined;
+  const now = new Date();
+  const limits = groupingLimits();
+  const open = await repo.listOpenReportsSince(rules.groupingSince(now, limits));
+  return rules.findSite(fields, open, now, limits);
+}
+
+/** The site a person said theirs is the same as, checked against the same limits. */
+async function namedSite(reportId: string, fields: rules.NewReportFields) {
+  let site = await repo.getReport(reportId, true);
+  if (site?.parentReportId) site = await repo.getReport(site.parentReportId, true);
+  const match = site && rules.findSite(fields, [site], new Date(), groupingLimits());
+  if (!match) throw siteClosed();
+  return match;
+}
+
+const siteClosed = () => new ServiceError(409, 'That report is no longer open near you');
+
+/** What this person already sent about the site, so saying "me too" twice counts once. */
+async function ownReportOf(site: Item, userId: string): Promise<Item | undefined> {
+  if (site.submittedBy === userId) return site;
+  const repeats = await repo.getReports(rules.repeatIdsOf(site));
+  return repeats.find((repeat) => repeat.submittedBy === userId);
+}
+
+/** The report another one repeats, to read its progress from. */
+const siteOf = async (report: Item): Promise<Item | undefined> =>
+  rules.isRepeat(report) ? repo.getReport(report.parentReportId) : undefined;
+
+/** GET /reports/nearby: the open report a new one here would be grouped with, or null. */
+export async function findNearby(query: { type?: string; lat?: string; lng?: string }) {
+  const type = rules.normalizeType(query.type);
+  const lat = Number(query.lat);
+  const lng = Number(query.lng);
+  if (!type || !query.lat || !query.lng || !Number.isFinite(lat + lng)) {
+    throw badRequest('type, lat and lng are required');
+  }
+  const site = await siteFor({ type, lat, lng });
+  return { report: site ? (await enrichReports([site]))[0] : null };
+}
+
+/**
+ * Stores a new report, or a repeat of an open one at the same place (rules.findSite), which
+ * gets no task of its own. `sameAs` names the report the person agreed theirs repeats; they
+ * may leave out the photo.
+ */
 export async function createReport(caller: Caller | null, body: Record<string, any>) {
   const fields = rules.parseNewReport(body);
   if ('error' in fields) throw badRequest(fields.error);
@@ -215,7 +266,7 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     : crypto.randomUUID();
   if (body.clientKey) {
     const already = await repo.getReport(reportId);
-    if (already) return { report: rules.createdView(already) };
+    if (already) return { report: rules.createdView(already, await siteOf(already)) };
   }
   if (body.photoKey !== undefined && body.photoKey !== null) {
     const problem =
@@ -223,9 +274,14 @@ export async function createReport(caller: Caller | null, body: Record<string, a
       (await checkUploadedImage(MEDIA_BUCKET, body.photoKey));
     if (problem) throw badRequest(problem);
   }
+  const site = body.sameAs ? await namedSite(body.sameAs, fields) : await siteFor(fields);
+  if (site && body.sameAs && userId) {
+    const own = await ownReportOf(site, userId);
+    if (own) return { report: rules.createdView(own, own === site ? undefined : site) };
+  }
   const [submitter, ward, trackingCode] = await Promise.all([
     caller ? repo.getUser(caller.userId) : Promise.resolve(undefined),
-    fields.ward ?? wardFor(fields.lat, fields.lng),
+    fields.ward ?? site?.ward ?? wardFor(fields.lat, fields.lng),
     freeCode(),
   ]);
   const now = new Date().toISOString();
@@ -251,11 +307,17 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     createdAt: now,
     updatedAt: now,
   };
-  if (!(await repo.putNewReport(report))) {
+  const linked = site ? await repo.putRepeat(report, site.reportId) : undefined;
+  if (linked === 'stored') {
+    return { report: rules.createdView({ ...report, parentReportId: site!.reportId }, site) };
+  }
+  // Cleaned in the meantime: what they see now is new waste, unless they only said "me too"
+  if (linked === 'closed' && body.sameAs) throw siteClosed();
+  if (linked === 'exists' || !(await repo.putNewReport(report))) {
     // The same report arrived twice at once and the other one was stored first
     const stored = await repo.getReport(reportId, true);
     if (!stored) throw notFound();
-    return { report: rules.createdView(stored) };
+    return { report: rules.createdView(stored, await siteOf(stored)) };
   }
 
   // Awaited: work left running after the response is frozen with the function. Automatic
@@ -291,14 +353,18 @@ const viewerOf = (caller: Caller | null): rules.Viewer => ({
 
 async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
   return Promise.all(
-    reports.map(async (report) => {
+    reports.map(async (stored) => {
+      const site = await siteOf(stored);
+      const report = site ? rules.withSiteProgress(stored, site) : stored;
+      // Someone who only said "me too" sees the photo of the report they joined
+      const photoKey = report.photoKey ?? site?.photoKey;
       const showReporter = rules.seesReporterDetails(report, viewer);
       const [author, task, photoUrl] = await Promise.all([
         showReporter && report.submittedBy
           ? repo.getUser(report.submittedBy)
           : Promise.resolve(undefined),
         report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
-        report.photoKey ? getPresignedGetUrl(MEDIA_BUCKET, report.photoKey) : Promise.resolve(null),
+        photoKey ? getPresignedGetUrl(MEDIA_BUCKET, photoKey) : Promise.resolve(null),
       ]);
       const evidencePhotoUrls = task?.evidencePhotoKeys
         ? await Promise.all(
@@ -322,6 +388,7 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
         photoUrl,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
+        updatedAt: report.updatedAt ?? report.createdAt,
       };
     }),
   );
@@ -358,7 +425,8 @@ export async function listReports(caller: Caller | null, query: ListQuery) {
       from: instantOf(query.dateFrom),
       to: instantOf(query.dateTo),
     };
-    if (query.type || query.search || (query.status && query.ward)) {
+    // Repeats stay in the ward index, so a ward list is matched too
+    if (query.type || query.search || query.ward) {
       const found = await repo.findReports(
         query,
         (report) => rules.matchesFilter(report, query),
@@ -367,7 +435,6 @@ export async function listReports(caller: Caller | null, query: ListQuery) {
       return pageOf(found, caller);
     }
     if (query.status) return pageOf(await repo.listReportsByStatus(query.status, page), caller);
-    if (query.ward) return pageOf(await repo.listReportsByWard(query.ward, page), caller);
     return pageOf(await repo.listAllReports(page), caller);
   }
   if (caller) return listMyReports(caller, { limit: query.limit ?? '50', lastKey: query.lastKey });
@@ -396,8 +463,13 @@ export async function listPublicReports(caller: Caller | null, query: ListQuery)
 
 export async function getReport(caller: Caller | null, reportId: string | undefined) {
   const report = await loadReport(reportId);
-  const [enriched] = await enrichReports([report], viewerOf(caller));
-  return { report: enriched };
+  const [[enriched], repeats] = await Promise.all([
+    enrichReports([report], viewerOf(caller)),
+    caller?.isStaff ? repo.getReports(rules.repeatIdsOf(report)) : [],
+  ]);
+  if (!caller?.isStaff) return { report: enriched };
+  repeats.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  return { report: { ...enriched, repeats: await enrichReports(repeats, viewerOf(caller)) } };
 }
 
 /**
@@ -413,26 +485,40 @@ export async function getReportStatus(idOrCode: string | undefined) {
   return {
     reportId: report.reportId,
     trackingCode: view.trackingCode,
-    status: report.status,
+    status: view.status,
     steps: view.steps,
     crewName: view.crewName,
-    updatedAt: report.updatedAt ?? report.createdAt,
+    siteReports: view.siteReports,
+    updatedAt: view.updatedAt,
   };
 }
 
 // ── Changing reports ───────────────────────────────────────────────────────
 
+async function deletePhoto(report: Item) {
+  if (!report.photoKey) return;
+  await s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key: report.photoKey }));
+}
+
+/** Deleting a site deletes the reports grouped with it; the portal says so first. */
 export async function deleteReport(caller: Caller | null, reportId: string | undefined) {
   if (!caller?.isAdmin) throw forbidden('Admin only');
   const report = await loadReport(reportId);
-  if (report.photoKey) {
-    await s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key: report.photoKey }));
-  }
-  await repo.deleteReport(report.reportId);
-  return { reportId: report.reportId, deleted: true, imageDeleted: !!report.photoKey };
+  const repeats = await repo.getReports(rules.repeatIdsOf(report));
+  await Promise.all([report, ...repeats].map(deletePhoto));
+  // The site goes last, so a failure half way can be tried again
+  await Promise.all(repeats.map((repeat) => repo.deleteReport(repeat.reportId)));
+  if (rules.isRepeat(report)) await repo.deleteRepeat(report);
+  else await repo.deleteReport(report.reportId);
+  return {
+    reportId: report.reportId,
+    deleted: true,
+    imageDeleted: !!report.photoKey,
+    repeatsDeleted: repeats.length,
+  };
 }
 
-/** Admin override. Any status from any status until SCRUM-47 switches on the target rules. */
+/** Reopens a cleaned report, or makes a repeat grouped by mistake a report of its own. */
 export async function setReportStatus(
   caller: Caller | null,
   reportId: string | undefined,
@@ -444,14 +530,21 @@ export async function setReportStatus(
   }
   const report = await loadReport(reportId);
   if (report.status === status) return { reportId, status };
+  const now = new Date().toISOString();
+  if (rules.isRepeat(report) && status === 'pending') {
+    if (!(await repo.separateRepeat(report, caller.userId, now))) throw changedMeanwhile();
+    return { reportId, status };
+  }
   const reopening = rules.checkReopen(report.status, status, reason);
   if ('status' in reopening) throw new ServiceError(reopening.status, reopening.message);
-  const now = new Date().toISOString();
   if (!(await repo.reopenReport(report.reportId, caller.userId, reopening.reason, now))) {
-    throw new ServiceError(409, 'The report changed in the meantime. Refresh and try again');
+    throw changedMeanwhile();
   }
   return { reportId, status };
 }
+
+const changedMeanwhile = () =>
+  new ServiceError(409, 'The report changed in the meantime. Refresh and try again');
 
 // ── Photo uploads ──────────────────────────────────────────────────────────
 
