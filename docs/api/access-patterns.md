@@ -46,7 +46,7 @@ Status: **Query** or **Get** already efficient; **Scan** to replace.
 | U3  | Active crew with a location | Automatic assignment                 | Query RoleIndex, filter `status = active` | Query RoleIndex with `role = CREW`, filter `status = active` |
 | U4  | All crew profiles           | `GET /crew`                          | Query RoleIndex                           | Query RoleIndex                                              |
 | U5  | All admins                  | Manual-assignment and overdue alerts | Query RoleIndex                           | Query RoleIndex                                              |
-| U6  | All citizens (and crew)     | Community notifications, broadcasts  | Query RoleIndex per role                  | Query RoleIndex per role; later an Expo push topic per area  |
+| U6  | All citizens (and crew)     | Admin broadcasts                     | Query RoleIndex per role                  | Query RoleIndex per role; later an Expo push topic per area  |
 
 ### Tasks
 

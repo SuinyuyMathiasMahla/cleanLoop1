@@ -12,6 +12,7 @@ export async function signInAdmin(page: Page) {
   await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible();
 }
 
+/** Returns a link in the portal's side navigation, scoped so page content cannot match. */
 export function nav(page: Page, name: string | RegExp) {
   return page.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name });
 }

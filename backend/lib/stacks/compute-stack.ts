@@ -105,6 +105,13 @@ export class ComputeStack extends cdk.Stack {
         resources: ['*'],
       }),
     );
+    // Automatic assignment emails the crew member it chooses
+    this.reportsHandler.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ses:SendEmail', 'ses:SendRawEmail'],
+        resources: ['*'],
+      }),
+    );
     // DELETE /profile removes the citizen's own sign-in
     this.reportsHandler.addToRolePolicy(
       new iam.PolicyStatement({
@@ -112,6 +119,18 @@ export class ComputeStack extends cdk.Stack {
         resources: [userPool.userPoolArn],
       }),
     );
+
+    // Assigns a new report right away, outside the request that created it
+    new events.Rule(this, 'ReportCreatedAssignmentRule', {
+      ruleName: `cleanloop-report-created-assignment-${stage}`,
+      eventBus: events.EventBus.fromEventBusName(
+        this,
+        'CleanLoopEventBus',
+        `cleanloop-events-${stage}`,
+      ),
+      eventPattern: { source: ['cleanloop.reports'], detailType: ['ReportCreated'] },
+      targets: [new targets.LambdaFunction(this.reportsHandler)],
+    });
 
     // Every minute, so a report missed by the immediate assignment on creation still meets
     // the 60-second upload-to-assignment target (NFR-003). Scheduled rules cost nothing;

@@ -7,7 +7,8 @@
 import http from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createSeed } from './seed.mjs';
+import { crc32, deflateSync } from 'node:zlib';
+import { DEFAULT_SCENARIO, SCENARIOS } from './scenarios.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -20,13 +21,18 @@ const SLA = JSON.parse(
 );
 const SLA_SWEEP_MS = 60 * 1000;
 
-let dataMode = process.env.PREVIEW_DATA === 'empty' ? 'empty' : 'sample';
-let db = createSeed({ empty: dataMode === 'empty' });
+let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
+let db = SCENARIOS[dataMode].build();
 
-/** Switch between the sample data and an empty start (accounts only). */
+/**
+ * Replaces the data with a named scenario from scenarios.mjs. Unknown names fall back to
+ * the sample data, so a typo never leaves the stand-in half loaded.
+ */
 export function resetPreviewData(mode = dataMode) {
-  dataMode = mode === 'empty' ? 'empty' : 'sample';
-  db = createSeed({ empty: dataMode === 'empty' });
+  dataMode = SCENARIOS[mode] ? mode : DEFAULT_SCENARIO;
+  db = SCENARIOS[dataMode].build();
+  // Scenarios about late work need the watchdog's alerts in place straight away
+  if (SCENARIOS[dataMode].sweep) runSlaWatchdog();
   return dataMode;
 }
 const now = () => new Date().toISOString();
@@ -185,6 +191,17 @@ function notify(userId, type, title, body, extra = {}) {
 const notifyRole = (role, ...args) =>
   db.users.filter((u) => u.role === role).forEach((u) => notify(u.userId, ...args));
 
+/** Only the person who sent the report hears that it is resolved. */
+const notifyResolved = (r, taskId) =>
+  r.submittedBy &&
+  notify(
+    r.submittedBy,
+    'report_resolved',
+    'Report resolved',
+    `The waste issue you reported at ${r.address} has been resolved.`,
+    { reportId: r.reportId, taskId },
+  );
+
 // Same rules as backend/lambda/reports/rules.ts: cleanWard, reportSteps, crewFirstName,
 // normalizeCode.
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
@@ -212,7 +229,19 @@ function stepsOf(r, task) {
 }
 const firstName = (name) => (typeof name === 'string' && name.trim().split(/\s+/)[0]) || null;
 
-function presentReport(r, viewerId) {
+// Same rules as backend/lambda/reports/rules.ts: seesReporterDetails, roundCoordinate,
+// roundAddress. Only staff and the sender see the name and the exact position.
+const roundCoordinate = (v) => {
+  if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return v;
+  return Math.round(Number(v) * 1000) / 1000;
+};
+const roundAddress = (a) =>
+  typeof a === 'string' && COORDS.test(a) ? a.split(',').map(roundCoordinate).join(',') : a;
+
+function presentReport(r, caller) {
+  const viewerId = caller?.userId;
+  const showReporter =
+    isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
   const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
@@ -223,13 +252,17 @@ function presentReport(r, viewerId) {
     ward: cleanWard(r.ward),
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
-    address,
-    lat,
-    lng,
+    address: showReporter ? address : roundAddress(address),
+    lat: showReporter ? lat : roundCoordinate(lat),
+    lng: showReporter ? lng : roundCoordinate(lng),
     description,
     createdAt,
-    submitterName:
-      userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+    ...(showReporter
+      ? {
+          submitterName:
+            userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
+        }
+      : {}),
     photoUrl: fileUrl(r.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
@@ -262,7 +295,11 @@ function haversineKm(aLat, aLng, bLat, bLng) {
 
 function autoAssign(report) {
   const crew = db.users.filter(
-    (u) => u.role === 'CREW' && u.status === 'active' && u.locationLat != null,
+    (u) =>
+      u.role === 'CREW' &&
+      u.status === 'active' &&
+      u.locationLat != null &&
+      !report.skippedCrewIds?.includes(u.userId),
   );
   const ranked = crew
     .map((c) => ({ c, km: haversineKm(report.lat, report.lng, c.locationLat, c.locationLng) }))
@@ -388,12 +425,25 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
+const createdView = ({
+  likedBy: _likes,
+  comments: _comments,
+  sentKey: _key,
+  skippedCrewIds: _skipped,
+  ...stored
+}) => stored;
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
+  if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
+    fail(400, 'Invalid body field "clientKey"');
+  const sentKey = body.clientKey && `${caller?.userId ?? 'guest'}:${body.clientKey}`;
+  const already = sentKey && db.reports.find((r) => r.sentKey === sentKey);
+  if (already) return [201, { report: createdView(already) }];
   if (body.photoKey)
     await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
+    ...(sentKey ? { sentKey } : {}),
     type,
     status: 'pending',
     trackingCode: newCode(),
@@ -415,20 +465,8 @@ async function saveReport({ caller, body }) {
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  db.users
-    .filter((u) => u.role === 'CITIZEN' && u.userId !== caller?.userId)
-    .forEach((u) =>
-      notify(
-        u.userId,
-        'report_new',
-        'New community report',
-        `A ${type === 'overflow' ? 'overflowing bin' : 'illegal dumping'} issue was reported at ${report.address}.`,
-        { reportId: report.reportId },
-      ),
-    );
   autoAssign(report);
-  const { likedBy: _likes, comments: _comments, ...stored } = report;
-  return [201, { report: stored }];
+  return [201, { report: createdView(report) }];
 }
 route('POST', '/reports', (ctx) => {
   if (!ctx.caller) fail(403, 'Forbidden');
@@ -436,11 +474,11 @@ route('POST', '/reports', (ctx) => {
 });
 route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
-function listByStatus(query, viewerId) {
+function listByStatus(query, caller) {
   const status = query.get('status');
   const items = db.reports.filter((r) => !status || r.status === status).sort(newestFirst);
   const { slice, nextKey } = page(items, query);
-  return { reports: slice.map((r) => presentReport(r, viewerId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports', ({ caller, query }) => {
   if (!caller) fail(403, 'Forbidden');
@@ -449,20 +487,18 @@ route('GET', '/reports', ({ caller, query }) => {
     if (ward) {
       const items = db.reports.filter((r) => r.ward === ward).sort(newestFirst);
       const { slice, nextKey } = page(items, query);
-      return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+      return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
     }
-    return listByStatus(query, caller.userId);
+    return listByStatus(query, caller);
   }
   return mine(caller, query);
 });
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
-route('GET', '/reports/public/authenticated', ({ caller, query }) =>
-  listByStatus(query, caller?.userId),
-);
+route('GET', '/reports/public/authenticated', ({ caller, query }) => listByStatus(query, caller));
 function mine(caller, query) {
   const items = db.reports.filter((r) => r.submittedBy === caller.userId).sort(newestFirst);
   const { slice, nextKey } = page(items, query, 20);
-  return { reports: slice.map((r) => presentReport(r, caller.userId)), nextKey };
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports/mine', ({ caller, query }) => {
   if (!caller) fail(403, 'Authentication required');
@@ -476,7 +512,7 @@ route('GET', '/reports/guest/presigned-upload', ({ query }) =>
   uploadLink('guest-uploads/', query.get('contentType')),
 );
 route('GET', '/reports/{reportId}', ({ caller, params }) => ({
-  report: presentReport(findReport(params.reportId), caller?.userId),
+  report: presentReport(findReport(params.reportId), caller),
 }));
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -532,13 +568,7 @@ route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   const wasResolved = r.status === 'resolved';
   Object.assign(r, { status: body.status, updatedAt: now() });
   if (body.status === 'resolved' && !wasResolved) {
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The waste issue reported at ${r.address} has been resolved.`,
-      { reportId: r.reportId },
-    );
+    notifyResolved(r);
   }
   return { reportId: r.reportId, status: r.status };
 });
@@ -556,9 +586,17 @@ function setReports(task, from, to) {
       r.assignedTaskId = null;
       delete r.assignedAt;
       delete r.startedAt;
+      r.skippedCrewIds = [...(r.skippedCrewIds ?? []), task.crewLeadId];
     }
     if (to === 'resolved') r.completedAt = now();
   }
+}
+/** The real API hands a released report to another crew on its next sweep, within a minute. */
+function releaseReports(task) {
+  setReports(task, ['assigned', 'in_progress'], 'pending');
+  db.reports
+    .filter((r) => task.reportIds.includes(r.reportId) && r.status === 'pending')
+    .forEach(autoAssign);
 }
 route('POST', '/tasks', ({ caller, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -650,7 +688,7 @@ route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
 route('DELETE', '/tasks/{taskId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const t = findTask(params.taskId);
-  setReports(t, ['assigned', 'in_progress'], 'pending');
+  releaseReports(t);
   db.tasks = db.tasks.filter((x) => x !== t);
   return { taskId: t.taskId, deleted: true };
 });
@@ -695,17 +733,14 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   t.status = status;
   t.updatedAt = now();
   if (status === 'in_progress') setReports(t, ['assigned'], 'in_progress');
-  if (status === 'cancelled') setReports(t, ['assigned', 'in_progress'], 'pending');
+  if (status === 'cancelled') releaseReports(t);
   if (status === 'completed') {
     t.completedAt = now();
-    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    notifyRole(
-      'CITIZEN',
-      'report_resolved',
-      'Report resolved',
-      `The crew completed "${t.title}".`,
-      { taskId: t.taskId },
+    const open = db.reports.filter(
+      (r) => t.reportIds.includes(r.reportId) && r.status !== 'resolved',
     );
+    setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
+    open.filter((r) => r.status === 'resolved').forEach((r) => notifyResolved(r, t.taskId));
   }
   return { taskId: t.taskId, status };
 });
@@ -871,6 +906,57 @@ function seedPhoto(n) {
 <text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
 }
 
+/**
+ * The same sample photos as PNG, because the native image component cannot draw SVG.
+ * A plain 400x300 picture of a bin on the scenario colour, encoded without any library.
+ */
+const pngCache = new Map();
+function seedPhotoPng(n) {
+  if (pngCache.has(n)) return pngCache.get(n);
+  const colours = [
+    [0x2f, 0x6f, 0x4f],
+    [0x7a, 0x5a, 0x3a],
+    [0x3c, 0x5a, 0x7a],
+    [0x4f, 0x6f, 0x2f],
+  ];
+  const [r, g, b] = colours[(n - 1) % colours.length];
+  const w = 400;
+  const h = 300;
+  // Lid and body of a bin, as white outlines
+  const inLid = (x, y) => x >= 115 && x < 285 && y >= 80 && y < 100;
+  const inBody = (x, y) =>
+    x >= 125 && x < 275 && y >= 95 && y < 225 && !(x >= 131 && x < 269 && y >= 101 && y < 219);
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * (w * 3 + 1);
+    raw[row] = 0; // no filter
+    for (let x = 0; x < w; x += 1) {
+      const white = inLid(x, y) || inBody(x, y);
+      raw.set(white ? [255, 255, 255] : [r, g, b], row + 1 + x * 3);
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  pngCache.set(n, png);
+  return png;
+}
+
 // ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
 const ACTIVE_TASK_STATUSES = ['assigned', 'scheduled', 'in_progress'];
 
@@ -957,15 +1043,24 @@ export function startPreviewServer() {
           db.uploads.set(key, { body: await readBody(req), type: req.headers['content-type'] });
           return send(res, 200, '', 'text/plain');
         }
-        const seed = key.match(/^__seed\/photo-(\d)\.svg$/);
-        if (seed) return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
+        const seed = key.match(/^__seed\/photo-(\d)\.(svg|png)$/);
+        if (seed?.[2] === 'svg') return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
+        if (seed) return send(res, 200, seedPhotoPng(Number(seed[1])), 'image/png');
         const file = db.uploads.get(key);
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }
       if (url.pathname === '/__reset' && req.method === 'POST') {
-        // POST /__reset?data=empty starts over with accounts only; ?data=sample restores the data.
+        // POST /__reset?data=<scenario> loads a scenario from scenarios.mjs; with no
+        // parameter it reloads the current one.
         const mode = resetPreviewData(url.searchParams.get('data') ?? dataMode);
         return send(res, 200, { reset: true, data: mode });
+      }
+      if (url.pathname === '/__scenarios') {
+        const list = Object.entries(SCENARIOS).map(([name, s]) => ({
+          name,
+          description: s.description,
+        }));
+        return send(res, 200, { current: dataMode, scenarios: list });
       }
       if (url.pathname === '/__health') return send(res, 200, { ok: true, preview: true });
       // Runs the watchdog now instead of waiting for the next minute

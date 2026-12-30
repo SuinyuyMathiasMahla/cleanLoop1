@@ -30,7 +30,7 @@ export class CleanLoopApp extends Construct {
       ...props,
     });
 
-    new NotificationsStack(scope, `CleanLoop-Notifications-${stage}`, {
+    const notificationsStack = new NotificationsStack(scope, `CleanLoop-Notifications-${stage}`, {
       ...props,
     });
 
@@ -45,6 +45,8 @@ export class CleanLoopApp extends Construct {
       sesFromEmail: process.env.SES_FROM_EMAIL ?? `noreply@cleanloop-${stage}.example.com`,
       ...props,
     });
+    // Its rule for new reports sits on the event bus, which it finds by name
+    computeStack.addDependency(notificationsStack);
 
     const apiStack = new ApiStack(scope, `CleanLoop-Api-${stage}`, {
       userPool: authStack.userPool,

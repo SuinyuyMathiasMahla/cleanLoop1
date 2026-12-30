@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Animated, StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
 import { AuthFrame } from '@/components/AuthFrame';
@@ -50,7 +50,7 @@ export default function LoginScreen() {
       sub={tr.auth.loginSub}
       onBack={() => router.replace('/(guest)')}
     >
-      <View style={[{ gap: space.md }, style as object]}>
+      <Animated.View style={[{ gap: space.md }, style]}>
         {error ? <Banner icon="danger" text={error} /> : null}
         <Field
           label={tr.auth.email}
@@ -84,7 +84,7 @@ export default function LoginScreen() {
           state={done ? 'done' : isLoading ? 'loading' : 'idle'}
           full
         />
-      </View>
+      </Animated.View>
       <View style={styles.or}>
         <View style={[styles.line, { backgroundColor: c.line }]} />
         <T v="small" muted>

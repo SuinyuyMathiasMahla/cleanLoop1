@@ -1,5 +1,5 @@
 import { dbPut } from './dynamo';
-import { forEachUserWithRole, ROLE_SPELLINGS } from './users';
+import { getUser } from './users';
 
 export interface NotificationRecipient {
   userId?: string;
@@ -109,20 +109,29 @@ export async function notifyUsers(
   }
 }
 
-/** Notifies every citizen who has not turned community alerts off, a page at a time. */
-export async function notifyCitizenCommunity(
-  _usersTable: string,
+/** Tells the citizen who sent a report that it is resolved. Guest reports have nobody to tell. */
+export async function notifyReportResolved(
   notificationsTable: string,
-  details: NotificationDetails,
-  excludedUserId?: string,
+  report: { reportId?: string; address?: unknown; submittedBy?: string },
+  taskId?: string,
 ): Promise<void> {
-  await forEachUserWithRole(ROLE_SPELLINGS.citizen, (users) =>
-    notifyUsers(
-      notificationsTable,
-      users.filter(
-        (user) => user.userId && user.userId !== excludedUserId && user.alerts?.community !== false,
-      ),
-      details,
-    ),
-  );
+  const reporter = report.submittedBy ? await getUser(report.submittedBy) : undefined;
+  if (!reporter) return;
+  const recipient = {
+    userId: reporter.userId,
+    // With report alerts off the message is still kept in the app, just not pushed.
+    expoPushToken: reporter.alerts?.community === false ? undefined : reporter.expoPushToken,
+    language: reporter.language,
+  };
+  await notifyUsers(notificationsTable, [recipient], {
+    type: 'report_resolved',
+    title: 'Report resolved',
+    body: `The waste issue you reported at ${report.address ?? 'the reported location'} has been resolved.`,
+    fr: {
+      title: 'Signalement réglé',
+      body: `Le problème de déchets que vous avez signalé à ${report.address ?? "l'endroit indiqué"} a été réglé.`,
+    },
+    reportId: report.reportId,
+    taskId,
+  });
 }

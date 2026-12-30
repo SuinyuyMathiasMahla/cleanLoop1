@@ -217,6 +217,23 @@ describe('automatic assignment', () => {
     );
   });
 
+  it('tells the chosen crew where to go and by when, in both languages', () => {
+    const text = rules.autoAssignmentText({ address: 'Molyko' }, '2026-12-03T08:00:00.000Z');
+    assert.match(text.body, /near Molyko.*03\/12\/2026/);
+    assert.match(text.fr.body, /près de Molyko.*03\/12\/2026/);
+    assert.match(rules.autoAssignmentText({}, '2026-12-03T08:00:00.000Z').body, /your area/);
+  });
+
+  it('passes over a crew the report was already taken back from', () => {
+    const crew = [{ userId: 'c1' }, { userId: 'c2' }];
+    assert.deepEqual(rules.withoutSkippedCrew(crew, ['c1']), [{ userId: 'c2' }]);
+    assert.deepEqual(rules.withoutSkippedCrew(crew, undefined), crew);
+    assert.match(
+      rules.manualAlertBody({ reportId: 'r1', skippedCrewIds: ['c1'] }),
+      /cancelled or removed, and no other/,
+    );
+  });
+
   it('explains to admins why a report needs manual assignment', () => {
     assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
     assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');
@@ -229,6 +246,26 @@ describe('automatic assignment', () => {
 
   it('rounds the stored distance to 100 m', () => {
     assert.equal(rules.roundDistanceKm(3.14159), 3.1);
+  });
+});
+
+describe('sending the same report twice', () => {
+  const key = 'k-0123456789abcdef';
+
+  it('gives one ID per sender and key', () => {
+    const id = rules.reportIdForKey(key, 'u1');
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(rules.reportIdForKey(key, 'u1'), id);
+    assert.notEqual(rules.reportIdForKey(key, 'u2'), id);
+    assert.notEqual(rules.reportIdForKey(key, null), id);
+    assert.notEqual(rules.reportIdForKey(`${key}0`, 'u1'), id);
+  });
+
+  it('returns the stored report without internal fields', () => {
+    const view = rules.createdView({ reportId: 'r1', feed: 'REPORT', skippedCrewIds: ['c1'] });
+    assert.equal(view.reportId, 'r1');
+    assert.ok(!('feed' in view));
+    assert.ok(!('skippedCrewIds' in view));
   });
 });
 
@@ -245,6 +282,26 @@ describe('reading reports', () => {
     assert.ok(!('guestPhone' in view));
     assert.ok(!('submittedBy' in view));
     assert.ok(!('photoKey' in view));
+  });
+
+  it('shows the reporter only to staff and to themselves', () => {
+    const report = { submittedBy: 'u1' };
+    assert.equal(rules.seesReporterDetails(report), false);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'u2' }), false);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'u1' }), true);
+    assert.equal(rules.seesReporterDetails(report, { userId: 'crew1', isStaff: true }), true);
+    // A guest report has no sender to match, so a guest never counts as its sender
+    assert.equal(rules.seesReporterDetails({}, {}), false);
+  });
+
+  it('rounds the public position to about 100 m, and keeps it exact for staff', () => {
+    const report = { lat: 4.15274, lng: '9.29061', address: '4.15274, 9.29061' };
+    const shown = rules.publicFields(report);
+    assert.deepEqual([shown.lat, shown.lng, shown.address], [4.153, 9.291, '4.153,9.291']);
+    const exact = rules.publicFields(report, true);
+    assert.deepEqual([exact.lat, exact.lng], [4.15274, '9.29061']);
+    assert.equal(rules.publicFields({ address: 'Molyko, Buea' }).address, 'Molyko, Buea');
+    assert.equal(rules.publicFields({ lat: null }).lat, null);
   });
 
   it('hides coordinates stored as a ward by older apps', () => {

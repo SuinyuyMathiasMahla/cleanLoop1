@@ -1,9 +1,56 @@
 // Pure business rules for reports and profiles. Nothing here reads the clock, the network
 // or a table, so every rule is unit tested in rules.test.ts.
 
+import { createHash } from 'node:crypto';
+
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/** What the person who sent a report gets back, now or when they send it again. */
+const CREATED_FIELDS = [
+  'reportId',
+  'trackingCode',
+  'type',
+  'status',
+  'ward',
+  'address',
+  'lat',
+  'lng',
+  'photoKey',
+  'description',
+  'submittedBy',
+  'submittedByName',
+  'guestName',
+  'guestPhone',
+  'assignedTaskId',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export function createdView(report: Record<string, unknown>) {
+  return Object.fromEntries(CREATED_FIELDS.map((field) => [field, report[field]]));
+}
+
+/**
+ * The ID for a report sent with a client key: the same sender and key always give the same
+ * ID, so sending twice stores one report. Hashed with the sender, so one person's key never
+ * leads to another's report.
+ */
+export function reportIdForKey(clientKey: string, userId: string | null): string {
+  const hex = createHash('sha256')
+    .update(`${userId ?? 'guest'}:${clientKey}`)
+    .digest('hex');
+  // Shaped as a version 8 UUID, the version for IDs made from the caller's own data
+  const variant = ((parseInt(hex[16], 16) & 3) | 8).toString(16);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    variant + hex.slice(17, 20),
+    hex.slice(20, 32),
+  ].join('-');
+}
 
 /** Every report stores this in `feed`, so FeedIndex lists all reports newest first. */
 export const FEED_PARTITION = 'REPORT';
@@ -172,6 +219,15 @@ export function chooseNearestCrew(
   return { kind: 'assign', crew: nearest, distanceKm: nearestKm };
 }
 
+/** Candidates minus the crews this report was already taken back from. */
+export function withoutSkippedCrew<T extends { userId: string }>(
+  candidates: T[],
+  skippedCrewIds: unknown,
+): T[] {
+  const skipped = new Set(Array.isArray(skippedCrewIds) ? skippedCrewIds : []);
+  return candidates.filter((candidate) => !skipped.has(candidate.userId));
+}
+
 export function maximumAssignDistanceKm(setting: string | undefined): number {
   const parsed = Number(setting);
   return setting && Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_ASSIGN_DISTANCE_KM;
@@ -202,6 +258,19 @@ export function autoTaskFor(
   };
 }
 
+/** What the chosen crew member is told, in both app languages. */
+export function autoAssignmentText(report: { address?: unknown }, dueAt: string) {
+  const day = (locale: string) => new Date(dueAt).toLocaleDateString(locale, { timeZone: 'UTC' });
+  return {
+    title: 'New task assigned',
+    body: `You have been assigned to a report near ${report.address ?? 'your area'}. It is due ${day('en-GB')}.`,
+    fr: {
+      title: 'Nouvelle tâche',
+      body: `Un signalement près de ${report.address ?? 'votre zone'} vous a été attribué. À terminer avant le ${day('fr-FR')}.`,
+    },
+  };
+}
+
 /** Rounded to 100 m, as stored on the report. */
 export function roundDistanceKm(distanceKm: number): number {
   return Math.round(distanceKm * 10) / 10;
@@ -212,12 +281,15 @@ export function manualAlertReason(distanceKm?: number): string {
 }
 
 export function manualAlertBody(
-  report: { reportId: string; address?: unknown },
+  report: { reportId: string; address?: unknown; skippedCrewIds?: unknown },
   distanceKm?: number,
 ): string {
+  const wasTakenBack = Array.isArray(report.skippedCrewIds) && report.skippedCrewIds.length > 0;
   const distance =
     distanceKm === undefined
-      ? 'No active crew member has a recorded location.'
+      ? wasTakenBack
+        ? 'Its task was cancelled or removed, and no other active crew member has a recorded location.'
+        : 'No active crew member has a recorded location.'
       : `The closest crew member is ${distanceKm.toFixed(1)} km away.`;
   return `Report ${report.reportId} at ${report.address ?? 'an unknown location'} remains pending. ${distance}`;
 }
@@ -229,9 +301,43 @@ export function typeLabel(type: unknown, language: Language = 'en'): string {
 
 // ── Reading reports ────────────────────────────────────────────────────────
 
+/** Who is reading a report; both left out for guests. */
+export interface Viewer {
+  userId?: string;
+  isStaff?: boolean;
+}
+
+/** Staff, and the citizen who sent the report, see its exact position and who sent it. */
+export function seesReporterDetails(
+  report: { submittedBy?: unknown },
+  viewer: Viewer = {},
+): boolean {
+  return !!viewer.isStaff || (!!viewer.userId && report.submittedBy === viewer.userId);
+}
+
+/** Three decimals is about 100 m: enough to follow a report, too coarse to name a house. */
+export function roundCoordinate(value: unknown): unknown {
+  if (value === null || value === undefined || value === '') return value;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(number * 1000) / 1000 : value;
+}
+
+/** An address that is only a pair of coordinates is rounded like the position itself. */
+export function roundAddress(address: unknown): unknown {
+  if (typeof address !== 'string' || !COORDINATES.test(address)) return address;
+  return address.split(',').map(roundCoordinate).join(',');
+}
+
 /** The fields anyone may see; no names, phone numbers or photo keys. */
-export function publicFields(report: Record<string, unknown>) {
-  const { reportId, type, status, address, lat, lng, description, createdAt } = report;
+export function publicFields(report: Record<string, unknown>, exactPosition = false) {
+  const { reportId, type, status, description, createdAt } = report;
+  const { address, lat, lng } = exactPosition
+    ? report
+    : {
+        address: roundAddress(report.address),
+        lat: roundCoordinate(report.lat),
+        lng: roundCoordinate(report.lng),
+      };
   const trackingCode = typeof report.trackingCode === 'string' ? report.trackingCode : null;
   return {
     reportId,

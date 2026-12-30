@@ -231,7 +231,7 @@ export const fr: Dict = {
     how: 'Le parcours d’un signalement',
     privacy: 'Vos photos et la vie privée',
     privacyBody:
-      'Votre photo et le lieu sont partagés avec la mairie et l’équipe qui nettoie. Les signalements nettoyés apparaissent dans le fil de Buea sans votre numéro ni votre e-mail.',
+      'Votre photo et le lieu sont partagés avec la mairie et l’équipe qui nettoie. Les signalements nettoyés apparaissent dans le fil de Buea sans votre nom, votre numéro ni votre e-mail.',
     council: 'Contacter la mairie de Buea',
     councilBody:
       'Passez aux bureaux de la mairie à Buea Town ou parlez au chef d’équipe sur place.',
@@ -240,8 +240,8 @@ export const fr: Dict = {
     adminMade:
       'Votre compte a été créé par la mairie. Demandez à votre responsable de le modifier.',
     signOutQ: 'Se déconnecter de CleanLoop ?',
-    alertCommunity: 'Signalements et nettoyages en ville',
-    alertCommunityHint: 'Nouveaux signalements et nettoyages terminés à Buea',
+    alertCommunity: 'Messages sur vos signalements',
+    alertCommunityHint: 'Désactivés, ils restent dans Alertes',
     alertTasks: 'Messages de tâches sur ce téléphone',
     alertTasksHint: 'Désactivés, les nouvelles tâches restent dans Alertes',
     alertFailed: 'Choix non enregistré. Vérifiez votre connexion et réessayez.',

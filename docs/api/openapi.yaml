@@ -118,8 +118,8 @@ paths:
       x-status: implemented
       summary: Submit a report as a signed-in citizen
       description: |
-        Saves the report as `pending`, notifies the community, publishes `ReportCreated`
-        and starts automatic assignment to the nearest active crew within
+        Saves the report as `pending` and publishes `ReportCreated`, which starts
+        automatic assignment to the nearest active crew within
         MAX_AUTO_ASSIGN_DISTANCE_KM (default 25 km). Without coordinates, or with no
         crew in range, admins are alerted for manual assignment (at most once a day per
         report). The new flow replaces this with `createReportDraft` and `submitReport`.
@@ -418,7 +418,7 @@ paths:
       summary: Set a report's status (admin)
       description: |
         Accepts any status from any status today. Marking `resolved` notifies the
-        community. See `docs/api/state-machines.md` for the transitions it should allow.
+        citizen who sent it. See `docs/api/state-machines.md` for the transitions it should allow.
       requestBody:
         required: true
         content:
@@ -717,7 +717,11 @@ paths:
       tags: [Tasks]
       operationId: deleteTask
       x-status: implemented
-      summary: Delete a task (admin); its reports go back to pending
+      summary: Delete a task (admin); its unfinished reports go back to pending
+      description: |
+        Resolved reports stay resolved, and reports since moved to another task are left
+        alone. Automatic assignment does not give the released ones to the same crew lead
+        again.
       responses:
         '200':
           description: Deleted
@@ -745,8 +749,9 @@ paths:
         photo uploaded for this task (JPEG, PNG or WebP, 10 MB at most) and attendance for
         every companion. Cancelling needs a `reason` (500 characters at most), which is
         stored on the task and sent to its crew. Starting the task moves its reports to
-        `in_progress`; cancelling returns them to `pending`. Completing resolves them and
-        notifies the community.
+        `in_progress`; cancelling returns them to `pending`, and automatic assignment does
+        not give them to the same crew lead again. Completing resolves them and
+        notifies the citizens who sent them.
       requestBody:
         required: true
         content:
@@ -1262,6 +1267,12 @@ components:
             from the coordinates with Google reverse geocoding, or leaves it out.
         description: { type: string }
         photoKey: { type: string, description: Key from a presigned upload }
+        clientKey:
+          type: string
+          pattern: '^[\w-]{16,100}$'
+          description: |
+            A random value the app makes once per report and sends again on every retry.
+            The same sender and key give back the report already stored, not a second one.
 
     ReportRecord:
       type: object
@@ -1297,15 +1308,21 @@ components:
           type: [string, 'null']
           description: Null when unknown, including older reports that stored coordinates
         address: { type: string }
-        lat: { type: [number, 'null'] }
-        lng: { type: [number, 'null'] }
+        lat:
+          type: [number, 'null']
+          description: Exact for staff and the sender, rounded to three decimals (about 100 m) for others
+        lng:
+          type: [number, 'null']
+          description: Rounded like `lat`
         description: { type: string }
         createdAt: { type: string, format: date-time }
         steps: { $ref: '#/components/schemas/ReportSteps' }
         crewName:
           type: [string, 'null']
           description: The crew lead's first name once the report is assigned
-        submitterName: { type: string }
+        submitterName:
+          type: string
+          description: Only for staff and for the citizen who sent the report; left out for everyone else
         photoUrl: { type: [string, 'null'], format: uri }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
         completedAt: { type: [string, 'null'], format: date-time }
@@ -1330,7 +1347,8 @@ components:
     AlertPrefs:
       type: object
       description: |
-        Missing means on. `community`: new reports and cleanups in the city (citizens).
+        Missing means on. `community`: push messages when the citizen's own report is
+        resolved; they still appear in the app. The name dates from city-wide alerts.
         `tasks`: push messages about the crew's own tasks; they still appear in the app.
       additionalProperties: false
       properties:
@@ -1413,11 +1431,7 @@ components:
         notificationId: { type: string, format: uuid }
         id: { type: string, description: Same as notificationId }
         userId: { type: string }
-        type:
-          {
-            type: string,
-            examples: [task_assigned, task_updated, report_new, report_resolved, general],
-          }
+        type: { type: string, examples: [task_assigned, task_updated, report_resolved, general] }
         title: { type: string }
         body: { type: string }
         taskId: { type: [string, 'null'] }
