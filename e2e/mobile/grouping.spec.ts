@@ -46,7 +46,7 @@ test.describe('a place already reported', () => {
     expect(uploads, 'no photo was sent').toEqual([]);
 
     await page.getByRole('button', { name: 'Follow this report' }).click();
-    await expect(page.getByText('2 reports of this place')).toBeVisible();
+    await expect(page.getByText('2 reports of this place', { exact: true })).toBeVisible();
   });
 
   test('someone who already reported the place is taken to their report', async ({
@@ -60,7 +60,7 @@ test.describe('a place already reported', () => {
     await photographBin(page);
     await expect(page.getByText('You already reported this')).toBeVisible();
     await page.getByRole('button', { name: 'Open your report' }).click();
-    await expect(page.getByText('3 reports of this place')).toBeVisible();
+    await expect(page.getByText('3 reports of this place', { exact: true })).toBeVisible();
   });
 
   test('a guest sends their own photo and still gets a code for the place', async ({
@@ -75,6 +75,6 @@ test.describe('a place already reported', () => {
     await page.getByRole('button', { name: 'Send report' }).click();
     await expect(page.getByRole('heading', { name: 'Added.' })).toBeVisible();
     await page.getByRole('button', { name: 'Check its status' }).click();
-    await expect(page.getByText('2 reports of this place')).toBeVisible();
+    await expect(page.getByText('2 reports of this place', { exact: true })).toBeVisible();
   });
 });
