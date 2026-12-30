@@ -211,10 +211,10 @@ export const fr: Dict = {
     noMatchBody: 'Essayez un autre filtre, ou effacez-les pour tout voir.',
     fresh: 'Aucun signalement',
     freshBody: 'Quand un citoyen envoie une photo depuis l’application, elle apparaît ici.',
-    errDelete: 'Le signalement et sa photo n’ont pas été supprimés. Réessayez.',
+    errDelete: 'Le signalement et ses photos n’ont pas été supprimés. Réessayez.',
     confirmTitle: 'Supprimer ce signalement ?',
     confirmBody:
-      'Le signalement et sa photo seront supprimés définitivement. Impossible d’annuler.',
+      'Le signalement et ses photos seront supprimés définitivement. Impossible d’annuler.',
     confirmAction: 'Supprimer le signalement',
     confirmBodySite: (c: number) =>
       `Ce signalement, ${n(c, 'autre signalement', 'autres signalements')} du même lieu et leurs photos seront supprimés définitivement. Impossible d’annuler.`,
@@ -236,6 +236,7 @@ export const fr: Dict = {
     errMerge: 'La fusion n’a pas eu lieu : un signalement a changé. Actualisez et réessayez.',
     detailTitle: (code: string) => `Signalement n° ${code}`,
     photoAlt: (place: string) => `Photo du signalement à ${place}`,
+    photoN: (i: number, count: number) => `Voir la photo ${i} sur ${count}`,
     place: 'Lieu',
     by: 'Envoyé par',
     sent: 'Envoyé',

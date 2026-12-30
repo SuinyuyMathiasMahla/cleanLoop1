@@ -8,6 +8,7 @@ import { Confirm, Modal } from '../components/common/Modal';
 import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
+import { ReportPhotos } from '../components/reports/ReportPhotos';
 import { SiteCount, SiteReports } from '../components/reports/SiteReports';
 import { PriorityTag } from '../components/common/PriorityTag';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
@@ -427,16 +428,7 @@ export function ReportsPage() {
               </span>
             </div>
 
-            {view.photoUrl && (
-              <img
-                src={view.photoUrl}
-                alt={tr.reports.photoAlt(view.address || typeLabel(tr, view.type))}
-                className="max-h-80 w-full rounded-card object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-            )}
+            <ReportPhotos key={`photos-${view.reportId}`} report={view} />
 
             <dl className="grid gap-4 sm:grid-cols-2">
               <Info icon="pin" label={tr.reports.place} value={view.address} />

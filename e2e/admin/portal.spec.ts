@@ -53,6 +53,17 @@ test.describe('admin portal', () => {
     await expect(page.getByText('2 of 7 reports are clean.')).toBeVisible();
   });
 
+  test('report details show every photo that was sent', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const row = page.getByRole('row', { name: /#R-001/ });
+    await row.getByRole('button', { name: 'Open report' }).click();
+    const photo = page.getByRole('dialog').getByRole('img', { name: /^Photo of the report at/ });
+    const first = await photo.getAttribute('src');
+    await expect(page.getByRole('button', { name: /^Show photo \d of 3$/ })).toHaveCount(3);
+    await page.getByRole('button', { name: 'Show photo 2 of 3' }).click();
+    await expect(photo).not.toHaveAttribute('src', first!);
+  });
+
   test('report details show the submitter and no raw coordinates', async ({ page }) => {
     await nav(page, /^Reports/).click();
     const row = page.getByRole('row', { name: /#R-001/ });
