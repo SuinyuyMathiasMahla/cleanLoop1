@@ -129,9 +129,11 @@ export function Screen({
   const scrolled = useRef(0);
 
   function showField() {
+    // Never in a browser, which does this itself and cannot tell which field it is
+    if (!keyboard) return;
     const field = TextInput.State.currentlyFocusedInput();
     const page = scroller.current;
-    if (!keyboard || !field || !page) return;
+    if (!field || !page) return;
     page.getNativeScrollRef()?.measureInWindow((_x, top, _w, height) => {
       field.measureInWindow((_fx, y, _fw, tall) => {
         const over = y + tall + UNDER_FIELD - (top + height);
