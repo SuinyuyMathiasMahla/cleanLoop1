@@ -125,7 +125,7 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
     .row-table tbody td.cell-full {
-      grid-column: auto;
+      grid-column: span 2;
     }
   }
   @container (min-width: 940px) {

@@ -194,6 +194,7 @@ export function Tracker({ status }: { status?: string }) {
 
 // ---------- Before and after pair ----------
 
+/** The two photos of a cleanup side by side; when one is missing the other takes the width. */
 export function BeforeAfter({
   before,
   after,
@@ -210,29 +211,25 @@ export function BeforeAfter({
   return (
     <View style={[styles.pair, { height, backgroundColor: c.surface2 }, style]}>
       {before ? (
-        <Image
-          source={{ uri: before }}
-          style={styles.pairImg}
-          accessibilityLabel={tr.home.before}
-        />
-      ) : (
-        <View style={styles.pairImg} />
-      )}
+        <View style={styles.pairImg}>
+          <Image source={{ uri: before }} style={{ flex: 1 }} accessibilityLabel={tr.home.before} />
+          <View style={[styles.tag, { left: 10, backgroundColor: brand.white }]}>
+            <T v="caption" color={brand.black}>
+              {tr.home.before}
+            </T>
+          </View>
+        </View>
+      ) : null}
       {after ? (
-        <Image source={{ uri: after }} style={styles.pairImg} accessibilityLabel={tr.home.after} />
-      ) : (
-        <View style={styles.pairImg} />
-      )}
-      <View style={[styles.tag, { left: 10, backgroundColor: brand.white }]}>
-        <T v="caption" color={brand.black}>
-          {tr.home.before}
-        </T>
-      </View>
-      <View style={[styles.tag, { right: 10, backgroundColor: brand.sage }]}>
-        <T v="caption" color={brand.black}>
-          {tr.home.after}
-        </T>
-      </View>
+        <View style={styles.pairImg}>
+          <Image source={{ uri: after }} style={{ flex: 1 }} accessibilityLabel={tr.home.after} />
+          <View style={[styles.tag, { right: 10, backgroundColor: brand.sage }]}>
+            <T v="caption" color={brand.black}>
+              {tr.home.after}
+            </T>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
