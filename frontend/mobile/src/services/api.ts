@@ -169,6 +169,9 @@ export interface ReportPayload {
   type: 'overflow_bin' | 'illegal_dumping';
   lat: number;
   lng: number;
+  locationSource?: 'gps' | 'manual';
+  /** With `area`, `lat` and `lng` are the middle of an area. */
+  locationPrecision?: 'exact' | 'area';
   address?: string;
   description?: string;
   photoKeys?: string[];

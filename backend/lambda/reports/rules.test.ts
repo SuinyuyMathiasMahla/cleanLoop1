@@ -128,6 +128,54 @@ describe('new reports', () => {
     assert.equal(noWard.ward, undefined);
   });
 
+  it('keeps how the place was set, and only the centre of an area for an area', () => {
+    const point = { lat: 4.1591, lng: 9.2805 };
+    assert.deepEqual(rules.parseHowPlaced({}, point), {});
+    assert.deepEqual(rules.parseHowPlaced({ locationSource: 'manual' }, point), {
+      locationSource: 'manual',
+      locationPrecision: 'exact',
+    });
+    assert.deepEqual(
+      rules.parseHowPlaced({ locationSource: 'gps', locationPrecision: 'area' }, point),
+      { locationSource: 'manual', locationPrecision: 'area' },
+    );
+    assert.deepEqual(rules.parseHowPlaced({ locationSource: 'gps' }, {}), {});
+    assert.ok('error' in rules.parseHowPlaced({ locationPrecision: 'area' }, {}));
+  });
+
+  it('takes the spot an admin gives only when it is on the map', () => {
+    assert.deepEqual(rules.parsePoint({ lat: '4.15', lng: 9.28 }), { lat: 4.15, lng: 9.28 });
+    for (const bad of [
+      {},
+      { lat: 4 },
+      { lat: '', lng: '' },
+      { lat: 91, lng: 9 },
+      { lat: 'x', lng: 9 },
+    ])
+      assert.equal(rules.parsePoint(bad), undefined);
+  });
+
+  it('never compares a report that names only its area with others', () => {
+    const now = new Date('2026-12-30T12:00:00Z');
+    const limits = { radiusMetres: 50, windowHours: 72 };
+    const site = {
+      reportId: 'a',
+      type: 'overflow',
+      status: 'pending',
+      lat: 4.1591,
+      lng: 9.2805,
+      createdAt: '2026-12-30T11:00:00.000Z',
+    };
+    const area = { ...site, reportId: 'b', locationPrecision: 'area' };
+    assert.equal(rules.findSite(site, [site], now, limits), site);
+    assert.equal(rules.findSite(area, [site], now, limits), undefined);
+    assert.equal(rules.findSite(site, [area], now, limits), undefined);
+    assert.deepEqual(rules.mergeCandidates(area, [site], 250), []);
+    assert.deepEqual(rules.mergeCandidates(site, [area], 250), []);
+    assert.equal(rules.publicFields(area).locationPrecision, 'area');
+    assert.equal(rules.publicFields(site).locationPrecision, 'exact');
+  });
+
   it('tells whether a report can be placed on a map', () => {
     assert.equal(rules.hasCoordinates({ lat: 4.1, lng: 9.2 }), true);
     assert.equal(rules.hasCoordinates({ lat: null, lng: 9.2 }), false);
@@ -279,6 +327,11 @@ describe('automatic assignment', () => {
   it('explains to admins why a report needs manual assignment', () => {
     assert.equal(rules.manualAlertReason(), 'location_or_crew_unavailable');
     assert.equal(rules.manualAlertReason(30), 'nearest_crew_too_far');
+    assert.equal(rules.manualAlertReason(undefined, true), 'only_area_known');
+    assert.match(
+      rules.manualAlertBody({ reportId: 'r1', address: 'Molyko', locationPrecision: 'area' }),
+      /only an area. Place it on the map/,
+    );
     assert.match(
       rules.manualAlertBody({ reportId: 'r1', address: 'Molyko' }, 30.04),
       /30\.0 km away/,

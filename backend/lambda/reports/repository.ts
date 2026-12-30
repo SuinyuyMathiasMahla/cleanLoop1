@@ -483,6 +483,45 @@ export async function reopenReport(
 }
 
 /**
+ * Gives a report that named only its area the spot an admin put it on. Returns false when it
+ * was placed or closed in the meantime.
+ */
+export async function placeReport(
+  reportId: string,
+  { lat, lng, ward }: { lat: number; lng: number; ward?: string },
+  by: string,
+  now: string,
+): Promise<boolean> {
+  try {
+    await dbUpdate({
+      TableName: REPORTS_TABLE,
+      Key: { reportId },
+      UpdateExpression:
+        'SET lat = :lat, lng = :lng, locationPrecision = :exact, placedAt = :now, ' +
+        `placedBy = :by, updatedAt = :now${ward ? ', ward = :ward' : ''} ` +
+        'REMOVE manualAssignmentAlertedAt, manualAssignmentAlertReason',
+      ConditionExpression: 'locationPrecision = :area AND NOT #s IN (:resolved, :repeat)',
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: {
+        ':lat': lat,
+        ':lng': lng,
+        ':exact': 'exact',
+        ':area': 'area',
+        ':resolved': 'resolved',
+        ':repeat': REPEAT_STATUS,
+        ':by': by,
+        ':now': now,
+        ...(ward ? { ':ward': ward } : {}),
+      },
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
+}
+
+/**
  * Records that admins were alerted about a report nobody could be assigned to. Returns
  * false when they were already alerted within the cooldown, so they are not alerted again.
  */

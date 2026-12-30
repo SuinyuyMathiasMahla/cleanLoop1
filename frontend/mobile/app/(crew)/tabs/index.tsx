@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useReportStore } from '@/store/reportStore';
 import { useTaskStore } from '@/store/taskStore';
@@ -9,23 +9,11 @@ import { Icon, T } from '@/ui/core';
 import { ReportCard } from '@/components/reports';
 import { NextTaskCard, WorkCard } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
-import { brand, radius, space } from '@/theme/tokens';
+import { radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
+import { SitesMap } from '@/ui/TileMap';
 import { isOpen, sortBySchedule, taskIdOf } from '@/utils/tasks';
 import { AnyReport, reportIdOf } from '@/utils/reports';
-
-// react-native-maps has no web build, so it is only loaded on phones.
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
-let MapView: any = null;
-let Marker: any = null;
-let UrlTile: any = null;
-if (Platform.OS !== 'web') {
-  const maps = require('react-native-maps');
-  MapView = maps.default;
-  Marker = maps.Marker;
-  UrlTile = maps.UrlTile;
-}
-/* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 
 const STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
 type St = (typeof STATUSES)[number];
@@ -37,11 +25,6 @@ export default function CrewHome() {
   const { allReports, fetchAllReports } = useReportStore();
   const { tasks: mine, isLoading: loading, loaded, error, fetchTasks } = useTaskStore();
   const [tab, setTab] = useState<St>('pending');
-  const mapRef = useRef<{
-    fitToCoordinates: (c: unknown[], o: unknown) => void;
-    animateToRegion: (r: unknown, ms: number) => void;
-  } | null>(null);
-
   const load = useCallback(() => {
     fetchTasks();
     fetchAllReports();
@@ -73,34 +56,10 @@ export default function CrewHome() {
       ),
     [allReports, assigned],
   );
-  const sitesKey = sites.map((r) => `${reportIdOf(r)}:${r.lat},${r.lng}`).join('|');
-  useEffect(() => {
-    if (!mapRef.current || sites.length === 0) return;
-    if (sites.length > 1) {
-      mapRef.current.fitToCoordinates(
-        sites.map((r) => ({ latitude: Number(r.lat), longitude: Number(r.lng) })),
-        { edgePadding: { top: 48, right: 48, bottom: 48, left: 48 }, animated: true },
-      );
-    } else {
-      mapRef.current.animateToRegion(
-        {
-          latitude: Number(sites[0].lat),
-          longitude: Number(sites[0].lng),
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
-        },
-        350,
-      );
-    }
-    // The key captures every change to the site list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sitesKey]);
-
   const counts = Object.fromEntries(
     STATUSES.map((s) => [s, (allReports as AnyReport[]).filter((r) => r.status === s).length]),
   ) as Record<St, number>;
   const list = (allReports as AnyReport[]).filter((r) => r.status === tab).slice(0, 20);
-  const first = sites[0];
 
   return (
     <Screen
@@ -165,46 +124,21 @@ export default function CrewHome() {
 
           <View style={{ gap: space.md }}>
             <SectionHead title={tr.crew.map} />
-            <View style={[styles.map, { backgroundColor: c.surface }]}>
-              {MapView ? (
-                <MapView
-                  ref={mapRef}
-                  style={StyleSheet.absoluteFill}
-                  mapType="none"
-                  rotateEnabled={false}
-                  pitchEnabled={false}
-                  initialRegion={{
-                    latitude: first ? Number(first.lat) : 4.155,
-                    longitude: first ? Number(first.lng) : 9.241,
-                    latitudeDelta: sites.length > 1 ? 0.06 : 0.015,
-                    longitudeDelta: sites.length > 1 ? 0.06 : 0.015,
-                  }}
-                >
-                  {UrlTile ? (
-                    <UrlTile
-                      urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      maximumZ={19}
-                      tileSize={256}
-                    />
-                  ) : null}
-                  {sites.map((r) => (
-                    <Marker
-                      key={reportIdOf(r)}
-                      coordinate={{ latitude: Number(r.lat), longitude: Number(r.lng) }}
-                      title={r.address ?? ''}
-                      description={r.description ?? ''}
-                      pinColor={r.status === 'in_progress' ? brand.sage : brand.forest}
-                    />
-                  ))}
-                </MapView>
-              ) : (
-                <View style={styles.mapWeb}>
-                  <Icon name="map" size={32} color={c.muted} />
-                  <T v="small" muted center>
-                    {tr.crew.mapWeb}
-                  </T>
-                </View>
-              )}
+            <View>
+              <SitesMap
+                height={220}
+                sites={sites.map((r) => ({
+                  id: reportIdOf(r),
+                  latitude: Number(r.lat),
+                  longitude: Number(r.lng),
+                  label: r.address ?? tr.crew.map,
+                  active: r.status === 'in_progress',
+                }))}
+                onPress={(id) => {
+                  const task = open.find((t) => t.reportIds?.includes(id));
+                  if (task) router.navigate(`/(crew)/task/${taskIdOf(task)}`);
+                }}
+              />
               <View style={[styles.mapTag, { backgroundColor: c.bg }]}>
                 <Icon name="pin" size={16} />
                 <T v="caption">
@@ -249,8 +183,6 @@ export default function CrewHome() {
 }
 
 const styles = StyleSheet.create({
-  map: { height: 220, borderRadius: radius.card, overflow: 'hidden' },
-  mapWeb: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   mapTag: {
     position: 'absolute',
     left: 12,

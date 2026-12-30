@@ -66,6 +66,8 @@ const routes: Record<string, Route> = {
     ok(await service.getReport(caller, reportId)),
   'DELETE /reports/{reportId}': async (caller, _request, reportId) =>
     ok(await service.deleteReport(caller, reportId)),
+  'PATCH /reports/{reportId}': async (caller, request, reportId) =>
+    ok(await service.placeReport(caller, reportId, bodyOf(request, schemas.placeReportBody))),
   'GET /reports/{reportId}/status': async (_caller, _request, reportId) =>
     ok(await service.getReportStatus(reportId)),
   'PATCH /reports/{reportId}/status': async (caller, request, reportId) =>

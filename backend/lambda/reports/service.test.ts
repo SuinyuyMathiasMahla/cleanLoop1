@@ -64,6 +64,47 @@ describe('setting a report status', () => {
   });
 });
 
+describe('placing a report that names only its area', () => {
+  const place = async (body: Row, caller = admin) =>
+    (await import('./service')).placeReport(caller, 'r1', body);
+  let taken: boolean;
+
+  beforeEach(() => {
+    // Assigned by hand already, so nothing is announced
+    report = { reportId: 'r1', status: 'assigned', locationPrecision: 'area', ward: 'Molyko' };
+    updates = [];
+    taken = false;
+    ddb.send = (async ({ constructor, input }: { constructor: { name: string }; input: Row }) => {
+      if (constructor.name === 'GetCommand') return { Item: report };
+      if (taken) throw Object.assign(new Error(), { name: 'ConditionalCheckFailedException' });
+      updates.push(input);
+      return {};
+    }) as unknown as typeof ddb.send;
+  });
+
+  it('stores the spot, as long as nobody placed or closed it first', async () => {
+    assert.deepEqual(await place({ lat: 4.1602, lng: 9.2811 }), {
+      reportId: 'r1',
+      lat: 4.1602,
+      lng: 9.2811,
+      locationPrecision: 'exact',
+    });
+    assert.match(updates[0].ConditionExpression, /locationPrecision = :area/);
+    assert.equal(updates[0].ExpressionAttributeValues[':by'], 'a1');
+    taken = true;
+    await assert.rejects(place({ lat: 4.1602, lng: 9.2811 }), { status: 409 });
+  });
+
+  it('refuses other callers, bad spots and reports that have theirs', async () => {
+    const spot = { lat: 4.1602, lng: 9.2811 };
+    await assert.rejects(place(spot, { ...admin, isAdmin: false }), { status: 403 });
+    await assert.rejects(place({ lat: 4.1602 }), { status: 400 });
+    report = { ...report, locationPrecision: 'exact' };
+    await assert.rejects(place(spot), { status: 409 });
+    assert.deepEqual(updates, []);
+  });
+});
+
 describe('a report of a place already reported', () => {
   const refused = (...codes: string[]) =>
     Object.assign(new Error('refused'), {

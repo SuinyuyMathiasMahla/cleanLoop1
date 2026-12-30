@@ -178,12 +178,12 @@ const isOlder = (a: SiteReport, b: SiteReport): boolean =>
 
 /** The nearest open report this one repeats, the oldest on a tie, or undefined for a new site. */
 export function findSite(
-  report: { type: unknown; lat?: unknown; lng?: unknown },
+  report: { type: unknown; lat?: unknown; lng?: unknown; locationPrecision?: unknown },
   candidates: SiteReport[],
   now: Date,
   limits: GroupingLimits,
 ): SiteReport | undefined {
-  if (!hasCoordinates(report)) return undefined;
+  if (!hasCoordinates(report) || isAreaOnly(report)) return undefined;
   const since = groupingSince(now, limits);
   return candidates
     .filter(
@@ -192,7 +192,8 @@ export function findSite(
         isOpen(site) &&
         typeof site.createdAt === 'string' &&
         site.createdAt >= since &&
-        hasCoordinates(site),
+        hasCoordinates(site) &&
+        !isAreaOnly(site),
     )
     .map((site) => ({ site, metres: metresBetween(report, site) }))
     .filter(({ metres }) => metres <= limits.radiusMetres)
@@ -225,9 +226,11 @@ export function mergeCandidates(
   radiusMetres: number,
   limit = 5,
 ): { report: SiteReport; metres: number }[] {
-  if (!isOpen(report) || !hasCoordinates(report)) return [];
+  if (!isOpen(report) || !hasCoordinates(report) || isAreaOnly(report)) return [];
   return open
-    .filter((other) => other.reportId !== report.reportId && hasCoordinates(other))
+    .filter(
+      (other) => other.reportId !== report.reportId && hasCoordinates(other) && !isAreaOnly(other),
+    )
     .map((other) => ({ report: other, metres: Math.round(metresBetween(report, other)) }))
     .filter(({ metres }) => metres <= radiusMetres)
     .sort((a, b) => a.metres - b.metres)
@@ -360,6 +363,44 @@ export function parseNewReport(body: Record<string, any>): NewReportFields | { e
     ward: cleanWard(body.ward),
     address: body.address ?? `${lat},${lng}`,
   };
+}
+
+export interface HowPlaced {
+  locationSource?: 'gps' | 'manual';
+  locationPrecision?: 'exact' | 'area';
+}
+
+/**
+ * How the place was set: found by the phone, a pin put on the map, or only an area picked by
+ * name, whose centre is then the position. Nothing for app versions that do not say.
+ */
+export function parseHowPlaced(body: HowPlaced, point: Point): HowPlaced | { error: string } {
+  if (body.locationPrecision === 'area') {
+    if (!hasCoordinates(point)) return { error: 'an area needs the coordinates of its centre' };
+    return { locationSource: 'manual', locationPrecision: 'area' };
+  }
+  if (!body.locationSource || !hasCoordinates(point)) return {};
+  return { locationSource: body.locationSource, locationPrecision: 'exact' };
+}
+
+/**
+ * Whether only the area is known. The position is then the middle of the area, too rough to
+ * compare with other reports or to send a crew to, until an admin puts it on the map.
+ */
+export const isAreaOnly = (report: { locationPrecision?: unknown }): boolean =>
+  report.locationPrecision === 'area';
+
+/** The spot an admin gives a report, or undefined when it is not on the map. */
+export function parsePoint(body: Point): { lat: number; lng: number } | undefined {
+  if (!hasCoordinates(body) || body.lat === '' || body.lng === '') return undefined;
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
+}
+
+interface Point {
+  lat?: unknown;
+  lng?: unknown;
 }
 
 export function hasCoordinates(report: { lat?: unknown; lng?: unknown }): boolean {
@@ -527,14 +568,23 @@ export function roundDistanceKm(distanceKm: number): number {
   return Math.round(distanceKm * 10) / 10;
 }
 
-export function manualAlertReason(distanceKm?: number): string {
+export function manualAlertReason(distanceKm?: number, areaOnly = false): string {
+  if (areaOnly) return 'only_area_known';
   return distanceKm === undefined ? 'location_or_crew_unavailable' : 'nearest_crew_too_far';
 }
 
 export function manualAlertBody(
-  report: { reportId: string; address?: unknown; skippedCrewIds?: unknown },
+  report: {
+    reportId: string;
+    address?: unknown;
+    skippedCrewIds?: unknown;
+    locationPrecision?: unknown;
+  },
   distanceKm?: number,
 ): string {
+  if (isAreaOnly(report)) {
+    return `Report ${report.reportId} at ${report.address} gives only an area. Place it on the map and a crew is sent.`;
+  }
   const wasTakenBack = Array.isArray(report.skippedCrewIds) && report.skippedCrewIds.length > 0;
   const distance =
     distanceKm === undefined
@@ -599,6 +649,7 @@ export function publicFields(report: Record<string, unknown>, exactPosition = fa
     address,
     lat,
     lng,
+    locationPrecision: isAreaOnly(report) ? 'area' : 'exact',
     description,
     createdAt,
     siteId: report.parentReportId ?? null,

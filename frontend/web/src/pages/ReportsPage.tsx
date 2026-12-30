@@ -9,6 +9,7 @@ import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { ReportPhotos } from '../components/reports/ReportPhotos';
+import { AreaTag, isAreaOnly, PlaceReport } from '../components/reports/PlaceReport';
 import { SiteCount, SiteReports } from '../components/reports/SiteReports';
 import { PriorityTag } from '../components/common/PriorityTag';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
@@ -45,6 +46,7 @@ export function ReportsPage() {
 
   const [search, setSearch] = useState(filters.search ?? '');
   const [view, setView] = useState<Report | null>(null);
+  const [toPlace, setToPlace] = useState<Report | null>(null);
   const [toReopen, setToReopen] = useState<Report | null>(null);
   const [toDelete, setToDelete] = useState<Report | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -277,6 +279,7 @@ export function ReportsPage() {
                         <StatusBadge status={r.status} />
                         <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
                         <SiteCount report={r} />
+                        <AreaTag report={r} />
                       </span>
                     </span>
                   </button>
@@ -331,6 +334,7 @@ export function ReportsPage() {
                         <StatusBadge status={r.status} />
                         <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
                         <SiteCount report={r} />
+                        <AreaTag report={r} />
                       </span>
                     </Td>
                     <Td className="whitespace-nowrap text-muted">{ago(tr, r.createdAt)}</Td>
@@ -428,6 +432,25 @@ export function ReportsPage() {
               </span>
             </div>
 
+            {isAreaOnly(view) && view.status !== 'resolved' && (
+              <Banner
+                icon="pin"
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setToPlace(view);
+                      setView(null);
+                    }}
+                  >
+                    {tr.placing.open}
+                  </Button>
+                }
+              >
+                {tr.placing.notice}
+              </Banner>
+            )}
+
             <ReportPhotos key={`photos-${view.reportId}`} report={view} />
 
             <dl className="grid gap-4 sm:grid-cols-2">
@@ -473,6 +496,20 @@ export function ReportsPage() {
             )}
           </div>
         </Modal>
+      )}
+
+      {toPlace && (
+        <PlaceReport
+          report={toPlace}
+          onClose={() => {
+            setView(toPlace);
+            setToPlace(null);
+          }}
+          onPlaced={(placed) => {
+            setToPlace(null);
+            setView(placed);
+          }}
+        />
       )}
 
       {toReopen && (

@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
+  TextInput,
   View,
   ViewStyle,
   StyleProp,
@@ -13,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { IconButton } from './Button';
 import { Press, T } from './core';
 import { RingMark, Wordmark } from './Logo';
+import { useKeyboardHeight } from './useKeyboardHeight';
 import { ThemeButton } from './Switchers';
 import { useTheme } from '@/theme/theme';
 import { maxContentWidth, space } from '@/theme/tokens';
@@ -89,9 +91,13 @@ export function BackHeader({
   );
 }
 
+/** Room kept under the field being typed in, for its error line. */
+const UNDER_FIELD = 36;
+
 /**
  * The page frame: safe areas, a centred column on wide screens, pull to refresh and
- * room for the floating nav.
+ * room for the floating nav. Android no longer shrinks the page for the keyboard, so the
+ * frame does, and brings the field being typed in above it.
  */
 export function Screen({
   header,
@@ -118,9 +124,33 @@ export function Screen({
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const bottom = (withNav ? 112 : 24) + (withBar ? 74 : 0) + insets.bottom;
+  const keyboard = useKeyboardHeight(insets.bottom);
+  const scroller = useRef<ScrollView>(null);
+  const scrolled = useRef(0);
+
+  function showField() {
+    // Never in a browser, which does this itself and cannot tell which field it is
+    if (!keyboard) return;
+    const field = TextInput.State.currentlyFocusedInput();
+    const page = scroller.current;
+    if (!field || !page) return;
+    page.getNativeScrollRef()?.measureInWindow((_x, top, _w, height) => {
+      field.measureInWindow((_fx, y, _fw, tall) => {
+        const over = y + tall + UNDER_FIELD - (top + height);
+        const move = over > 0 ? Math.min(over, y - top) : 0;
+        if (move > 0) page.scrollTo({ y: scrolled.current + move, animated: true });
+      });
+    });
+  }
+
   const body = <View style={[styles.column, contentStyle]}>{children}</View>;
   return (
-    <View style={[styles.root, { backgroundColor: c.bg, paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: c.bg, paddingTop: insets.top, paddingBottom: keyboard },
+      ]}
+    >
       <StatusBar
         barStyle={c.scheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={c.bg}
@@ -128,6 +158,12 @@ export function Screen({
       {header ? <View style={[styles.column, styles.headerWrap]}>{header}</View> : null}
       {scroll ? (
         <ScrollView
+          ref={scroller}
+          onLayout={showField}
+          onScroll={(e) => {
+            scrolled.current = e.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={32}
           contentContainerStyle={{ paddingBottom: bottom, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"

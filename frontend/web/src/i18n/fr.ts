@@ -182,6 +182,16 @@ export const fr: Dict = {
     low: 'Basse',
     raised: (level: string, people: number) => `${level}, relevée après ${people} signalements`,
   },
+  placing: {
+    tag: 'Quartier seul',
+    notice: 'Seul le quartier est connu : aucune équipe n’est encore envoyée.',
+    open: 'Placer sur la carte',
+    title: 'Où sont ces déchets ?',
+    body: 'Trouvez l’endroit grâce au repère et à la photo. Déplacez l’épingle ou cliquez sur l’endroit. Une équipe part une fois l’endroit enregistré.',
+    save: 'Enregistrer l’endroit',
+    errMove: 'Déplacez d’abord l’épingle jusqu’à l’endroit.',
+    errSave: 'L’endroit n’a pas été enregistré. Actualisez et réessayez.',
+  },
   reports: {
     title: 'Signalements',
     sub: (c: number) => n(c, 'signalement', 'signalements'),

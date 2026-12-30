@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Image,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -14,6 +13,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from './useKeyboardHeight';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
 import { RingMark } from './Logo';
@@ -73,7 +73,7 @@ export function SectionHead({
   const c = useTheme();
   return (
     <View style={styles.sectionHead}>
-      <T v="h2" accessibilityRole="header" style={{ flexShrink: 1 }}>
+      <T v="h2" accessibilityRole="header" style={{ flex: 1 }}>
         {title}
       </T>
       {action && onAction ? (
@@ -662,12 +662,10 @@ export function Sheet({
   const c = useTheme();
   const tr = useT();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight(insets.bottom);
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
+      <View style={{ flex: 1, paddingBottom: keyboard }}>
         <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]}
           onPress={onClose}
@@ -685,7 +683,7 @@ export function Sheet({
           ) : null}
           {children}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

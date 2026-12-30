@@ -106,7 +106,10 @@ export function ReportStrip({ onPress }: { onPress: () => void }) {
       accessibilityLabel={tr.home.report}
       style={styles.strip}
     >
-      <Image source={FAKO} style={styles.stripPhoto} resizeMode="cover" />
+      {/* On phones a picture's 100% leaves out the card's padding, so a layer without any holds it */}
+      <View style={styles.stripPhoto}>
+        <Image source={FAKO} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+      </View>
       <View style={[styles.stripPhoto, { backgroundColor: 'rgba(12,24,16,0.5)' }]} />
       <T v="h2" color={brand.white} style={{ flex: 1 }}>
         {tr.home.hero}
@@ -532,8 +535,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    width: '100%',
-    height: '100%',
   },
   stripKey: {
     height: 52,

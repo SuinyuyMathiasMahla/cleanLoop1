@@ -112,7 +112,7 @@ export function IconButton({
   icon: IconName;
   label: string;
   onPress?: () => void;
-  variant?: 'surface' | 'plain' | 'primary' | 'glass';
+  variant?: 'surface' | 'plain' | 'primary' | 'glass' | 'light';
   size?: number;
   color?: string;
   badge?: boolean;
@@ -125,9 +125,17 @@ export function IconButton({
     plain: 'transparent',
     primary: c.primary,
     glass: 'rgba(255,255,255,0.18)',
+    light: brand.white,
   }[variant];
   const fg =
-    color ?? { surface: c.ink, plain: c.ink, primary: c.onPrimary, glass: brand.white }[variant];
+    color ??
+    {
+      surface: c.ink,
+      plain: c.ink,
+      primary: c.onPrimary,
+      glass: brand.white,
+      light: brand.black,
+    }[variant];
   return (
     <View>
       <Press
