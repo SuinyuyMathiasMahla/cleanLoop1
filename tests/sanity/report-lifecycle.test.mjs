@@ -453,7 +453,7 @@ describe('reports out of range', () => {
         JSON.parse(await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')),
       ),
     );
-    assert.deepEqual(limits[0], limits[1]);
+    assert.equal(limits[0].maxPerReport, limits[1].maxPerReport);
     const max = limits[0].maxPerReport;
     const keys = [];
     for (let i = 0; i <= max; i += 1) keys.push(await uploadReportPhoto(as.citizen));

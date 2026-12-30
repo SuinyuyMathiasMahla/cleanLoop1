@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { reportsApi, uploadToS3 } from '@/services/api';
+import { photoToSend } from '@/services/photos';
 import { useAuthStore } from '@/store/authStore';
 
 interface Report {
@@ -43,11 +44,11 @@ interface ReportStore {
 
 /** Sends the photo on its own and gives back the key a report is submitted with. */
 export async function uploadReportPhoto(uri: string, guest?: boolean): Promise<string> {
-  const contentType = uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const { uri: file, contentType } = await photoToSend(uri);
   const { data } = guest
     ? await reportsApi.getGuestPresignedUpload(contentType)
     : await reportsApi.getPresignedUpload(contentType);
-  await uploadToS3(data.url, uri, contentType);
+  await uploadToS3(data.url, file, contentType);
   return data.key;
 }
 

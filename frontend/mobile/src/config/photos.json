@@ -1,3 +1,5 @@
 {
-  "maxPerReport": 4
+  "maxPerReport": 4,
+  "longSide": 1600,
+  "quality": 0.7
 }
