@@ -1,12 +1,16 @@
 type List = (params: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>;
 
 /** Follow the API's cursor until every page is loaded, stopping on a repeated cursor. */
-export async function fetchAll<T>(list: List, key: string): Promise<T[]> {
+export async function fetchAll<T>(
+  list: List,
+  key: string,
+  params: Record<string, unknown> = {},
+): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let lastKey: string | undefined;
   do {
-    const { data } = await list({ limit: 500, ...(lastKey ? { lastKey } : {}) });
+    const { data } = await list({ ...params, limit: 500, ...(lastKey ? { lastKey } : {}) });
     items.push(...((data[key] as T[] | undefined) ?? []));
     const next = data.nextKey as string | null | undefined;
     if (next && seen.has(next))

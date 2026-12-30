@@ -1,7 +1,7 @@
-import { KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { haptic, Icon, IconName } from './core';
-import { IconButton } from '../components/common/Button';
+import { Button, type ButtonState, IconButton } from '../components/common/Button';
 
 export interface MenuOption<K extends string> {
   key: K;
@@ -9,19 +9,25 @@ export interface MenuOption<K extends string> {
   icon?: IconName;
 }
 
-/** An icon button that opens a small dropdown where one option is chosen. */
-export function IconMenu<K extends string>({
-  icon,
+interface TriggerProps {
+  'aria-haspopup': 'menu';
+  'aria-expanded': boolean;
+  onClick: () => void;
+}
+
+/** A button of any kind and the small list it opens. With a `value`, one item is ticked. */
+function Dropdown<K extends string>({
   label,
   value,
   options,
-  onChange,
+  onPick,
+  trigger,
 }: {
-  icon: IconName;
   label: string;
-  value: K;
+  value?: K;
   options: MenuOption<K>[];
-  onChange: (key: K) => void;
+  onPick: (key: K) => void;
+  trigger: (props: TriggerProps, open: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -34,7 +40,10 @@ export function IconMenu<K extends string>({
 
   useEffect(() => {
     if (!open) return;
-    list.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+    const all = list.current;
+    (
+      all?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? all?.querySelector('button')
+    )?.focus();
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -60,18 +69,16 @@ export function IconMenu<K extends string>({
     } else if (e.key === 'Tab') setOpen(false);
   }
 
-  const current = options.find((o) => o.key === value)?.label;
   return (
     <div ref={root} className="relative">
-      <IconButton
-        icon={icon}
-        label={`${label}, ${current}`}
-        tip={!open}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={open ? 'bg-surface2' : 'bg-surface'}
-      />
+      {trigger(
+        {
+          'aria-haspopup': 'menu',
+          'aria-expanded': open,
+          onClick: () => setOpen((o) => !o),
+        },
+        open,
+      )}
       {open && (
         <div
           ref={list}
@@ -86,13 +93,13 @@ export function IconMenu<K extends string>({
               <button
                 key={o.key}
                 type="button"
-                role="menuitemradio"
-                aria-checked={on}
+                role={value === undefined ? 'menuitem' : 'menuitemradio'}
+                aria-checked={value === undefined ? undefined : on}
                 tabIndex={-1}
                 onClick={() => {
                   haptic();
                   close();
-                  if (!on) onChange(o.key);
+                  if (!on) onPick(o.key);
                 }}
                 className={clsx(
                   'press flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-left text-sm font-semibold text-ink',
@@ -108,5 +115,79 @@ export function IconMenu<K extends string>({
         </div>
       )}
     </div>
+  );
+}
+
+/** An icon button that opens a small dropdown where one option is chosen. */
+export function IconMenu<K extends string>({
+  icon,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  icon: IconName;
+  label: string;
+  value: K;
+  options: MenuOption<K>[];
+  onChange: (key: K) => void;
+}) {
+  const current = options.find((o) => o.key === value)?.label;
+  return (
+    <Dropdown
+      label={label}
+      value={value}
+      options={options}
+      onPick={onChange}
+      trigger={(props, open) => (
+        <IconButton
+          icon={icon}
+          label={`${label}, ${current}`}
+          tip={!open}
+          className={open ? 'bg-surface2' : 'bg-surface'}
+          {...props}
+        />
+      )}
+    />
+  );
+}
+
+/** A labelled button that opens a list of things to do. */
+export function ButtonMenu<K extends string>({
+  icon,
+  label,
+  options,
+  onPick,
+  variant = 'tonal',
+  state,
+  disabled,
+}: {
+  icon: IconName;
+  label: string;
+  options: MenuOption<K>[];
+  onPick: (key: K) => void;
+  variant?: 'primary' | 'tonal';
+  state?: ButtonState;
+  disabled?: boolean;
+}) {
+  return (
+    <Dropdown
+      label={label}
+      options={options}
+      onPick={onPick}
+      trigger={(props) => (
+        <Button
+          size="sm"
+          variant={variant}
+          icon={icon}
+          iconRight={disabled ? undefined : 'chevronDown'}
+          state={state}
+          disabled={disabled}
+          {...props}
+        >
+          {label}
+        </Button>
+      )}
+    />
   );
 }

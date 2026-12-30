@@ -8,7 +8,8 @@ import { Avatar, Banner, Bar, NumberTile, Page, PageHead, Table, Td } from '../u
 import { Tip } from '../ui/core';
 import { fmtDate, useT } from '../i18n';
 import { crewRows, CrewLike, monthKey, shiftMonth, TaskLike } from '../utils/crewStats';
-import { downloadCsv } from '../utils/csv';
+import type { ExportDoc } from '../export';
+import { ExportMenu } from '../export/ExportMenu';
 
 // A month's report opens on the 28th of the next month, once late completions are in.
 const RELEASE_DAY = 28;
@@ -26,6 +27,8 @@ export function CrewStatisticsPage() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [exportError, setExportError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -60,23 +63,34 @@ export function CrewStatisticsPage() {
     year: 'numeric',
   });
 
-  const download = () => {
-    if (!canDownload) return;
-    downloadCsv(
-      `cleanloop-crew-work-${month}.csv`,
-      tr.stats.csv,
-      rows.map((r) => [
-        r.member.name,
-        r.member.email ?? '',
-        month,
-        r.assigned,
-        r.completed,
-        r.reportsResolved,
-        r.onTime,
-        r.rate === null ? '' : `${r.rate}%`,
-      ]),
-    );
-  };
+  const build = (): ExportDoc => ({
+    file: `cleanloop-crew-work-${month}`,
+    title: tr.stats.title,
+    scope: monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1),
+    facts: [
+      { label: tr.stats.completed, value: String(completed) },
+      { label: tr.stats.resolved, value: String(resolved) },
+      { label: tr.stats.onTime, value: rate === null ? tr.stats.noneYet : `${rate}%` },
+    ],
+    columns: [
+      { label: tr.stats.colMember, width: 28 },
+      { label: tr.stats.colEmail, width: 32, under: true },
+      { label: tr.stats.colAssigned, width: 14, kind: 'number' },
+      { label: tr.stats.colCompleted, width: 14, kind: 'number' },
+      { label: tr.stats.colResolved, width: 14, kind: 'number' },
+      { label: tr.stats.colOnTime, width: 14, kind: 'number' },
+      { label: tr.stats.colRate, width: 16, kind: 'percent' },
+    ],
+    rows: rows.map((r) => [
+      r.member.name,
+      r.member.email,
+      r.assigned,
+      r.completed,
+      r.reportsResolved,
+      r.onTime,
+      r.rate,
+    ]),
+  });
 
   return (
     <Page>
@@ -113,25 +127,22 @@ export function CrewStatisticsPage() {
               {tr.common.refresh}
             </Button>
             <Tip
-              label={
-                canDownload
-                  ? tr.stats.csvTip
-                  : tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))
-              }
+              show={!canDownload}
+              label={tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))}
             >
-              <Button
-                size="sm"
-                icon={canDownload ? 'download' : 'lock'}
-                onClick={download}
-                disabled={!canDownload || rows.length === 0}
-              >
-                {tr.stats.download}
-              </Button>
+              <ExportMenu
+                variant="primary"
+                build={build}
+                onError={setExportError}
+                locked={!canDownload}
+                disabled={rows.length === 0}
+              />
             </Tip>
           </>
         }
       />
 
+      {exportError && <Banner tone="error">{exportError}</Banner>}
       {!canDownload && (
         <Banner tone="warn">
           {tr.stats.locked(

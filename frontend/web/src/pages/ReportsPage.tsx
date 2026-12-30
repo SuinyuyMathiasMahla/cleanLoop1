@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { format } from 'date-fns';
 import { useReportStore, Report, ReportStatus, ReportType } from '../store/reportStore';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, IconButton } from '../components/common/Button';
@@ -11,8 +12,9 @@ import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
 import { Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, IconName, shortId } from '../ui/core';
-import { ago, fmtDateTime, typeLabel, useT } from '../i18n';
-import { downloadCsv } from '../utils/csv';
+import { ago, fmtDate, fmtDateTime, typeLabel, useT } from '../i18n';
+import type { ExportDoc } from '../export';
+import { ExportMenu } from '../export/ExportMenu';
 
 const STATUSES: ReportStatus[] = ['pending', 'assigned', 'in_progress', 'resolved'];
 const TYPES: ReportType[] = ['overflow', 'dumping'];
@@ -30,6 +32,7 @@ export function ReportsPage() {
     listError: loadError,
     filters,
     fetchList,
+    fetchMatching,
     reopenReport,
     deleteReport,
     setFilters,
@@ -90,18 +93,48 @@ export function ReportsPage() {
     }
   };
 
-  const exportCsv = () =>
-    downloadCsv(
-      `cleanloop-reports-${new Date().toISOString().slice(0, 10)}.csv`,
-      tr.reports.csv,
-      reports.map((r) => [
+  /** Every report behind the filters, with the filters named so the file explains itself. */
+  const build = async (): Promise<ExportDoc> => {
+    const all = await fetchMatching();
+    const day = (d: string) => fmtDate(tr, `${d}T00:00:00`);
+    const scope = [
+      filters.type && typeLabel(tr, filters.type),
+      filters.status && tr.status[filters.status as ReportStatus],
+      filters.search && `“${filters.search}”`,
+      filters.dateFrom && tr.export.from(day(filters.dateFrom)),
+      filters.dateTo && tr.export.to(day(filters.dateTo)),
+    ].filter(Boolean);
+    return {
+      file: `cleanloop-reports-${format(new Date(), 'yyyy-MM-dd')}`,
+      title: tr.reports.title,
+      scope: scope.join(', ') || tr.export.everything,
+      facts: [
+        { label: tr.reports.title, value: String(all.length) },
+        ...STATUSES.map((s) => ({
+          label: tr.status[s],
+          value: String(all.filter((r) => r.status === s).length),
+        })),
+      ],
+      columns: [
+        { label: tr.reports.colReport, width: 20 },
+        { label: tr.reports.colCode, width: 12, under: true },
+        { label: tr.reports.colPlace, width: 40 },
+        { label: tr.reports.ward, width: 18 },
+        { label: tr.reports.colStatus, width: 23, kind: 'status' },
+        { label: tr.reports.colSent, width: 22, kind: 'date' },
+        { label: tr.reports.crew, width: 22 },
+      ],
+      rows: all.map((r) => [
         typeLabel(tr, r.type),
+        `#${shortId(r.reportId)}`,
         r.address,
-        tr.status[r.status] ?? r.status,
-        r.createdAt,
-        crewOf(r) ?? '',
+        r.ward,
+        { status: r.status, label: tr.status[r.status] ?? r.status },
+        new Date(r.createdAt),
+        crewOf(r),
       ]),
-    );
+    };
+  };
 
   const clear = () => {
     setSearch('');
@@ -119,17 +152,7 @@ export function ReportsPage() {
       <PageHead
         title={tr.reports.title}
         sub={hasNext ? tr.reports.subMore(counted) : tr.reports.sub(counted)}
-        actions={
-          <Button
-            variant="tonal"
-            size="sm"
-            icon="download"
-            onClick={exportCsv}
-            disabled={reports.length === 0}
-          >
-            {tr.reports.export}
-          </Button>
-        }
+        actions={<ExportMenu build={build} onError={setError} disabled={reports.length === 0} />}
       />
 
       {/* Filters only once there is something to filter. */}
