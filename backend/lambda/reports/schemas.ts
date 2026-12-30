@@ -49,6 +49,7 @@ export const uploadQuery = query({
 export const setStatusBody = body({
   status: text(40).optional(),
   reason: text(2000).optional(),
+  siteId: text(100).optional(),
 });
 export const profileBody = body({
   name: text(200).optional(),

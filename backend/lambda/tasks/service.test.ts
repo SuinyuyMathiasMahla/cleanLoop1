@@ -133,3 +133,48 @@ describe('cleaning a site several people reported', () => {
     ]);
   });
 });
+
+describe('the priority of tasks', () => {
+  it('follows the most urgent report, and puts urgent work first for the crew', async () => {
+    const three = new Set(['x', 'y', 'z']);
+    const rows: Record<string, Row> = {
+      bin: { reportId: 'bin', type: 'overflow' },
+      dump: { reportId: 'dump', type: 'dumping', repeatIds: three },
+    };
+    const own = (taskId: string, createdAt: string, extra: Row) => ({
+      taskId,
+      createdAt,
+      status: 'assigned',
+      crewLeadId: 'crew1',
+      crewIds: [],
+      ...extra,
+    });
+    const tasks = [
+      own('plain', '2026-12-28', { reportIds: ['bin'] }),
+      own('older', '2026-12-27', { reportIds: ['bin', 'deleted'] }),
+      own('set', '2026-12-29', { reportIds: ['dump'], priority: 'low' }),
+      own('raised', '2026-12-30', { reportIds: ['bin', 'dump'] }),
+    ];
+    ddb.send = (async ({ constructor, input }: { constructor: { name: string }; input: Row }) => {
+      if (constructor.name === 'QueryCommand') {
+        return { Items: input.IndexName === 'CrewIndex' ? tasks : [] };
+      }
+      if (constructor.name !== 'BatchGetCommand') return {};
+      const [table, { Keys }] = Object.entries(input.RequestItems as Row)[0];
+      const found = Keys.map((key: Row) => rows[key.reportId]).filter(Boolean);
+      return { Responses: { [table]: found } };
+    }) as unknown as typeof ddb.send;
+
+    const { listTasks } = await import('./service');
+    const list = await listTasks({ userId: 'crew1', actor: 'crew' }, {});
+    assert.deepEqual(
+      list.tasks.map((t: Row) => [t.taskId, t.priority]),
+      [
+        ['raised', 'urgent'],
+        ['older', 'medium'],
+        ['plain', 'medium'],
+        ['set', 'low'],
+      ],
+    );
+  });
+});

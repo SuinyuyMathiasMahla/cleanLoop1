@@ -11,6 +11,8 @@ import { notifyReportResolved, notifyUsers } from '../shared/notifications';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
+import { sitePriority } from '../reports/rules';
+import { byPriorityThenAge, highestPriority, isPriority } from '../shared/priority';
 import { sendDueReminderEmail, sendTaskAssignmentEmail } from '../shared/emails';
 
 const s3 = new S3Client({});
@@ -158,6 +160,16 @@ export async function createTask(caller: Caller, body: Record<string, any>) {
 
 // ── GET /tasks ─────────────────────────────────────────────────────────────
 
+/** Each task with its own priority, else the most urgent of its reports (BR-004). */
+async function withPriority(tasks: Item[]): Promise<Item[]> {
+  const reports = await repo.getReportsById(tasks.flatMap((task) => task.reportIds ?? []));
+  return tasks.map((task) => {
+    if (isPriority(task.priority)) return task;
+    const linked = ((task.reportIds ?? []) as string[]).flatMap((id) => reports.get(id) ?? []);
+    return { ...task, priority: highestPriority(linked.map((r) => sitePriority(r).priority)) };
+  });
+}
+
 export async function listTasks(
   caller: Caller,
   query: { status?: string; limit?: string; lastKey?: string },
@@ -169,7 +181,7 @@ export async function listTasks(
       if (query.lastKey && !startKey) throw badRequest('lastKey is not valid');
       const page = await repo.listTasksByStatus(query.status, limit, startKey);
       return {
-        tasks: page.items,
+        tasks: await withPriority(page.items),
         total: page.items.length,
         nextKey: rules.encodeCursor(page.lastKey),
       };
@@ -179,11 +191,16 @@ export async function listTasks(
       throw badRequest('lastKey is not valid');
     }
     const page = await repo.listAllTasks(limit, cursor);
-    return { tasks: page.items, total: page.items.length, nextKey: rules.encodeCursor(page.next) };
+    return {
+      tasks: await withPriority(page.items),
+      total: page.items.length,
+      nextKey: rules.encodeCursor(page.next),
+    };
   }
 
   if (caller.actor === 'crew') {
-    const tasks = await repo.listTasksForMember(caller.userId);
+    const tasks = await withPriority(await repo.listTasksForMember(caller.userId));
+    tasks.sort(byPriorityThenAge);
     return { tasks, total: tasks.length };
   }
 
@@ -203,7 +220,8 @@ export async function getTask(caller: Caller, taskId: string | undefined) {
     name: (users.get(userId)?.name as string | undefined) ?? 'Crew member',
     isLead: userId === task.crewLeadId,
   }));
-  return { task: { ...task, crewRoster } };
+  const [prioritised] = await withPriority([task]);
+  return { task: { ...prioritised, crewRoster } };
 }
 
 // ── PATCH /tasks/{taskId} ──────────────────────────────────────────────────

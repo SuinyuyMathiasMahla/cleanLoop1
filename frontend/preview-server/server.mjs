@@ -268,6 +268,72 @@ function findSite({ type, lat, lng }, candidates = db.reports) {
     .filter(({ metres }) => metres <= GROUPING.radiusMetres)
     .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
 }
+/** sitePriority, with the rules of backend/lambda/shared/priority.ts. */
+const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const REPEATS_PER_RAISE = 3;
+function sitePriority(site) {
+  const base = site.priority ?? (site.type === 'dumping' ? 'high' : 'medium');
+  const raised = repeatsOf(site).length >= REPEATS_PER_RAISE && base !== 'urgent';
+  const priority = raised ? PRIORITIES[PRIORITIES.indexOf(base) - 1] : base;
+  return { priority, priorityRaised: raised };
+}
+function withPriority(task) {
+  if (task.priority) return task;
+  const ranks = db.reports
+    .filter((r) => task.reportIds.includes(r.reportId))
+    .map((r) => PRIORITIES.indexOf(sitePriority(r).priority));
+  return { ...task, priority: ranks.length ? PRIORITIES[Math.min(...ranks)] : 'medium' };
+}
+const mostUrgentFirst = (a, b) =>
+  PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) ||
+  a.createdAt.localeCompare(b.createdAt);
+
+/** mergeCandidates: open reports close enough for an admin to merge with this one. */
+function openNear(r, caller) {
+  if (!OPEN.includes(r.status) || r.lat == null) return [];
+  return db.reports
+    .filter((x) => x !== r && OPEN.includes(x.status) && x.lat != null)
+    .map((x) => ({ x, metres: Math.round(haversineKm(r.lat, r.lng, x.lat, x.lng) * 1000) }))
+    .filter(({ metres }) => metres <= GROUPING.mergeRadiusMetres)
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, 5)
+    .map(({ x, metres }) => ({ ...presentReport(x, caller), metres }));
+}
+
+/** planMerge and mergeInto: the one whose crew is further along stays, else the older. */
+function mergeReports(a, b, caller) {
+  const step = (r) => OPEN.indexOf(r.status);
+  if (a === b || step(a) < 0 || step(b) < 0 || (step(a) === 2 && step(b) === 2))
+    fail(409, 'Only two open reports can be merged, with a crew at one at most');
+  const older = a.createdAt === b.createdAt ? a.reportId < b.reportId : a.createdAt < b.createdAt;
+  const [site, joining] = (step(a) === step(b) ? older : step(a) > step(b)) ? [a, b] : [b, a];
+  const task = db.tasks.find((t) => t.taskId === joining.assignedTaskId);
+  if (task?.status === 'in_progress')
+    fail(409, 'The report changed in the meantime. Refresh and try again');
+  for (const r of [joining, ...repeatsOf(joining)]) r.parentReportId = site.reportId;
+  Object.assign(joining, { status: 'duplicate', assignedTaskId: null, mergedAt: now() });
+  Object.assign(joining, { mergedBy: caller.userId, updatedAt: now() });
+  delete joining.assignedAt;
+  if (task && ['assigned', 'scheduled'].includes(task.status)) {
+    const left = task.reportIds.filter((id) => id !== joining.reportId);
+    if (left.length) task.reportIds = left;
+    else {
+      Object.assign(task, { status: 'cancelled', cancelledAt: now(), cancelledBy: caller.userId });
+      task.cancelReason = 'The place was reported twice and is cleaned in another task';
+      new Set([task.crewLeadId, ...task.crewIds].filter(Boolean)).forEach((id) =>
+        notify(
+          id,
+          'task_updated',
+          'Task cancelled',
+          `"${task.title}" is no longer needed: the place was reported twice and is cleaned in another task.`,
+          { taskId: task.taskId, reportId: site.reportId },
+        ),
+      );
+    }
+    task.updatedAt = now();
+  }
+  return { reportId: joining.reportId, siteId: site.reportId, status: 'duplicate' };
+}
 const siteClosed = () => fail(409, 'That report is no longer open near you');
 
 function presentReport(stored, caller) {
@@ -287,7 +353,10 @@ function presentReport(stored, caller) {
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
     ...(isAdmin(caller) || isCrew(caller)
-      ? { assignedCrewName: status === 'pending' ? null : (userName(task?.crewLeadId) ?? null) }
+      ? {
+          assignedCrewName: status === 'pending' ? null : (userName(task?.crewLeadId) ?? null),
+          ...sitePriority(site ?? stored),
+        }
       : {}),
     address: showReporter ? address : roundAddress(address),
     lat: showReporter ? lat : roundCoordinate(lat),
@@ -601,7 +670,13 @@ route('GET', '/reports/{reportId}', ({ caller, params }) => {
   const report = presentReport(r, caller);
   if (!isAdmin(caller) && !isCrew(caller)) return { report };
   const repeats = repeatsOf(r).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  return { report: { ...report, repeats: repeats.map((x) => presentReport(x, caller)) } };
+  return {
+    report: {
+      ...report,
+      repeats: repeats.map((x) => presentReport(x, caller)),
+      ...(isAdmin(caller) ? { nearby: openNear(r, caller) } : {}),
+    },
+  };
 });
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -635,6 +710,10 @@ const tidyReason = (value) => (typeof value === 'string' ? value.trim().replace(
 
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
+  if (body.status === 'duplicate') {
+    if (!body.siteId) fail(400, 'siteId is required to merge');
+    return mergeReports(findReport(params.reportId), findReport(body.siteId), caller);
+  }
   const allowed = ['pending', 'assigned', 'in_progress', 'resolved'];
   if (!allowed.includes(body.status)) fail(400, `status must be one of: ${allowed.join(', ')}`);
   const r = findReport(params.reportId);
@@ -742,10 +821,13 @@ route('GET', '/tasks', ({ caller, query }) => {
     const items = db.tasks.filter((t) => !status || t.status === status);
     const { slice, nextKey } = page(items, query, 500);
     // Like the Lambda handler, total is the size of this page, not of the whole table
-    return { tasks: slice, total: slice.length, nextKey };
+    return { tasks: slice.map(withPriority), total: slice.length, nextKey };
   }
   if (isCrew(caller)) {
-    const tasks = db.tasks.filter((t) => onTask(t, caller.userId));
+    const tasks = db.tasks
+      .filter((t) => onTask(t, caller.userId))
+      .map(withPriority)
+      .sort(mostUrgentFirst);
     return { tasks, total: tasks.length };
   }
   fail(403, 'Only admin or crew can list tasks');
@@ -763,7 +845,7 @@ route('GET', '/tasks/{taskId}', ({ caller, params }) => {
   const addresses = t.reportIds
     .map((id) => db.reports.find((r) => r.reportId === id)?.address)
     .filter(Boolean);
-  return { task: { ...t, crewRoster, addresses } };
+  return { task: { ...withPriority(t), crewRoster, addresses } };
 });
 route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');

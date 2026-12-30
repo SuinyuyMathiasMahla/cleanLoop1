@@ -16,10 +16,13 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     ['in_progress', 'pending'],
     ['resolved', 'pending'],
     ['duplicate', 'pending'],
+    ['pending', 'duplicate'],
+    ['assigned', 'duplicate'],
   ];
   const refused: [string, string][] = [
     ['pending', 'resolved'],
     ['pending', 'in_progress'],
+    ['in_progress', 'duplicate'],
     ['assigned', 'resolved'],
     ['resolved', 'assigned'],
     ['awaiting_media', 'pending'],
@@ -561,5 +564,87 @@ describe('repeat reports of one site', () => {
     const grouped = { ...site(), repeatCodes: new Set(['ABC234']) };
     assert.equal(rules.matchesFilter(grouped, { search: 'abc234' }), true);
     assert.equal(rules.matchesFilter({ ...grouped, status: 'duplicate' }, {}), false);
+  });
+});
+
+describe('priority of a site (BR-004)', () => {
+  const site = (repeats: number, extra = {}) => ({
+    type: 'overflow',
+    repeatIds: repeats ? new Set(Array.from({ length: repeats }, (_, i) => `r${i}`)) : undefined,
+    ...extra,
+  });
+
+  it('starts from the kind of waste, and rises one level at three repeats', () => {
+    assert.deepEqual(rules.sitePriority(site(2)), { priority: 'medium', priorityRaised: false });
+    assert.deepEqual(rules.sitePriority(site(3)), { priority: 'high', priorityRaised: true });
+    assert.equal(rules.sitePriority(site(9)).priority, 'high', 'once only');
+    assert.equal(rules.sitePriority(site(3, { type: 'dumping' })).priority, 'urgent');
+  });
+
+  it('raises a priority set on the report, never past urgent', () => {
+    assert.equal(rules.sitePriority(site(3, { priority: 'low' })).priority, 'medium');
+    assert.deepEqual(rules.sitePriority(site(3, { priority: 'urgent' })), {
+      priority: 'urgent',
+      priorityRaised: false,
+    });
+  });
+});
+
+describe('merging two reports of one place', () => {
+  const now = new Date('2026-12-30T12:00:00.000Z');
+  const row = (reportId: string, extra = {}) => ({
+    reportId,
+    type: 'overflow',
+    status: 'pending',
+    lat: 4.1527,
+    lng: 9.2906,
+    createdAt: '2026-12-30T10:00:00.000Z',
+    ...extra,
+  });
+  const kept = (a: object, b: object) => {
+    const plan = rules.planMerge(a, b);
+    return plan && [plan.site.reportId, plan.joining.reportId];
+  };
+
+  it('keeps the one whose crew is further along, else the older', () => {
+    const older = row('b', { createdAt: '2026-12-30T09:00:00.000Z' });
+    assert.deepEqual(kept(row('a'), older), ['b', 'a']);
+    assert.deepEqual(kept(row('a', { status: 'assigned' }), older), ['a', 'b']);
+    assert.deepEqual(kept(older, row('a', { status: 'in_progress' })), ['a', 'b']);
+    assert.deepEqual(kept(row('b'), row('a')), ['a', 'b'], 'the same instant is settled by ID');
+  });
+
+  it('refuses closed or grouped reports, itself, and two sites with a crew at work', () => {
+    assert.equal(kept(row('a'), row('b', { status: 'resolved' })), undefined);
+    assert.equal(kept(row('a'), row('b', { status: 'duplicate' })), undefined);
+    assert.equal(kept(row('a'), row('a')), undefined);
+    const working = { status: 'in_progress' };
+    assert.equal(kept(row('a', working), row('b', working)), undefined);
+  });
+
+  it('offers other open reports nearby, nearest first, of any type or age', () => {
+    const near = row('near', { lat: 4.1536, type: 'dumping', createdAt: '2026-12-01' });
+    const nearer = row('nearer', { lat: 4.1531 });
+    const far = row('far', { lat: 4.17 });
+    const found = rules.mergeCandidates(row('a'), [near, far, row('a'), nearer], 250);
+    assert.deepEqual(
+      found.map(({ report, metres }) => [report.reportId, metres]),
+      [
+        ['nearer', 44],
+        ['near', 100],
+      ],
+    );
+    assert.deepEqual(rules.mergeCandidates(row('a', { status: 'resolved' }), [nearer], 250), []);
+  });
+
+  it('finds the older report a new one missed in the same instant', () => {
+    const limits = { radiusMetres: 50, windowHours: 72 };
+    const find = (report: object, others: object[]) =>
+      rules.findOlderSite(report, others, now, limits)?.reportId;
+    assert.equal(find(row('b'), [row('a'), row('b'), row('c')]), 'a');
+    assert.equal(find(row('a'), [row('a'), row('b')]), undefined, 'the older one stays');
+    assert.equal(find(row('b', { separatedAt: 'x' }), [row('a')]), undefined);
+    assert.equal(find(row('b', { reopenedAt: 'x' }), [row('a')]), undefined);
+    assert.equal(find(row('b'), [row('a', { type: 'dumping' })]), undefined);
   });
 });

@@ -430,12 +430,15 @@ paths:
       tags: [Reports]
       operationId: setReportStatus
       x-status: implemented
-      summary: Reopen a cleaned report, or separate a repeat (admin)
+      summary: Reopen a cleaned report, separate a repeat, or merge two (admin)
       description: |
         Moves a `resolved` report back to `pending` with a `reason`, and frees it from its
         finished task, so it is assigned again. On a repeat, `pending` makes it a report of
-        its own, waiting for a crew; no reason is needed. Any other change answers 409: a report
-        otherwise follows its task. Sending the status it already has changes nothing.
+        its own, waiting for a crew; no reason is needed. `duplicate` with a `siteId` merges two
+        open reports of one place: the one whose crew is further along stays, else the older,
+        and the task made for the other alone is cancelled. The reply names the report that
+        joined (`reportId`) and the one that stays (`siteId`). Any other change answers 409: a
+        report otherwise follows its task. Sending the status it already has changes nothing.
       requestBody:
         required: true
         content:
@@ -444,11 +447,14 @@ paths:
               type: object
               required: [status]
               properties:
-                status: { $ref: '#/components/schemas/ReportStatus' }
+                status: { enum: [pending, duplicate] }
                 reason:
                   type: string
                   maxLength: 500
                   description: Required to reopen the report
+                siteId:
+                  type: string
+                  description: Required with `duplicate`, the other report of the place
       responses:
         '200':
           description: Status set
@@ -458,7 +464,8 @@ paths:
                 type: object
                 properties:
                   reportId: { type: string }
-                  status: { $ref: '#/components/schemas/ReportStatus' }
+                  siteId: { type: string, description: Only after a merge }
+                  status: { enum: [pending, assigned, in_progress, resolved, duplicate] }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1270,6 +1277,12 @@ components:
         `overflow_bin` and `illegal_dumping` are accepted on input and stored as
         `overflow` and `dumping`.
 
+    Priority:
+      enum: [urgent, high, medium, low]
+      description: |
+        BR-004. Illegal dumping starts High and an overflowing bin Medium; three repeats
+        raise the place by one level. A task takes the most urgent of its reports.
+
     ReportStatus:
       enum: [pending, assigned, in_progress, resolved]
       description: |
@@ -1376,6 +1389,16 @@ components:
           type: array
           description: Only for staff, on one report
           items: { $ref: '#/components/schemas/Report' }
+        nearby:
+          type: array
+          description: |
+            Only for admins, on one open report: up to five other open reports within 250 m,
+            nearest first, that it may be merged with. Each also has `metres`.
+          items: { $ref: '#/components/schemas/Report' }
+        priority: { $ref: '#/components/schemas/Priority', description: Only for staff }
+        priorityRaised:
+          type: boolean
+          description: Only for staff; true when repeats raised the priority
 
     ReportSteps:
       type: object

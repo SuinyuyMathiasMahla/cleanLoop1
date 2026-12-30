@@ -54,6 +54,8 @@ stateDiagram-v2
 
     rejected --> [*]
     duplicate --> pending: admin separates it / own task needed
+    pending --> duplicate: joins an older report / link to parent
+    assigned --> duplicate: admin merges two places / its task is cancelled
     duplicate --> [*]
     expired --> [*]
     resolved --> [*]
@@ -62,7 +64,8 @@ stateDiagram-v2
 Rules:
 
 - `submitted` lasts while the processing pipeline runs (moderation, geocoding, duplicate
-  check, image analysis). The parent report's priority rises once it has 3 duplicates.
+  check, image analysis). The parent report's priority rises one level at 3 duplicates
+  (`sitePriority`), worked out when it is read.
 - Only the rows above are allowed. The status endpoint rejects anything else with 409,
   so the admin override becomes "reopen" and "reject" with a reason, not a free choice.
 - Report status follows its task: the task service changes the report in the same
@@ -72,6 +75,10 @@ Rules:
   is linked when it is sent (`findSite` in `backend/lambda/reports/rules.ts`), or when the
   person says "me too". The apps never see `duplicate`: a repeat shows its parent's status.
 - An admin may separate a duplicate grouped by mistake, which makes it `pending`.
+- Two people reporting a place in the same instant can miss each other, so a new report is
+  checked once more before a crew is sent (`findOlderSite`) and joins the older one.
+- An admin may merge two open reports (`planMerge`). The one whose crew is further along
+  stays, else the older; it cannot be done with a crew at work on both.
 - Every change appends `{status, at, by}` to the report's history, which feeds the public
   tracking page.
 

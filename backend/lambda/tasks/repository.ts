@@ -287,6 +287,16 @@ export async function getReports(reportIds: string[]): Promise<(Item | undefined
   );
 }
 
+/** Reports by ID, for many tasks at once; missing ones are left out. */
+export async function getReportsById(reportIds: string[]): Promise<Map<string, Item>> {
+  const unique = [...new Set(reportIds)];
+  const found: Item[] = await dbBatchGet(
+    REPORTS_TABLE,
+    unique.map((reportId) => ({ reportId })),
+  );
+  return new Map(found.map((report) => [report.reportId as string, report]));
+}
+
 /** The reports grouped with one, read after it closed so none joins behind them. */
 export async function getRepeats(siteId: string): Promise<Item[]> {
   const site = await dbGet({
