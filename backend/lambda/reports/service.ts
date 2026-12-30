@@ -307,17 +307,17 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
             ),
           )
         : [];
-      const crewName =
+      const crewLead =
         report.status === 'pending'
-          ? null
-          : rules.crewFirstName(
-              report.assignedCrewName ??
-                (task?.crewLeadId ? (await repo.getUser(task.crewLeadId))?.name : undefined),
-            );
+          ? undefined
+          : (report.assignedCrewName ??
+            (task?.crewLeadId ? (await repo.getUser(task.crewLeadId))?.name : undefined));
       return {
         ...rules.publicFields(report, showReporter),
         steps: rules.reportSteps(report, task),
-        crewName,
+        crewName: rules.crewFirstName(crewLead),
+        // Staff read the full name in the portal; everyone else gets the first name only.
+        ...(viewer.isStaff ? { assignedCrewName: crewLead ?? null } : {}),
         ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
         photoUrl,
         evidencePhotoUrls,
