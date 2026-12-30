@@ -3,6 +3,12 @@ import { en, Dict } from './en';
 import { fr } from './fr';
 
 export type Lang = 'en' | 'fr';
+
+/** Each language under its own name, as people look for it. */
+export const LANGS: { key: Lang; label: string }[] = [
+  { key: 'en', label: 'English' },
+  { key: 'fr', label: 'Français' },
+];
 const KEY = 'cl-lang';
 const read = (): Lang => {
   try {

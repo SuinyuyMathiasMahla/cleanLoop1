@@ -102,6 +102,7 @@ interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElem
   size?: 'sm' | 'md';
   badge?: number;
   tipSide?: 'top' | 'bottom' | 'right';
+  tip?: boolean;
 }
 
 const ICON_VARIANTS = {
@@ -119,11 +120,12 @@ export function IconButton({
   size = 'md',
   badge,
   tipSide = 'bottom',
+  tip = true,
   className,
   ...props
 }: IconButtonProps) {
   return (
-    <Tip label={label} side={tipSide}>
+    <Tip label={label} side={tipSide} show={tip}>
       <button
         type="button"
         aria-label={label}

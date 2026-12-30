@@ -940,3 +940,104 @@ first"; a quiet area sees an invitation instead of the feed. Strings exist in En
 French. Checked at 375x667, 390x844, 412x915, 344x882, 540x720, 768x1024, 820x1180, 853x1280,
 1024x1366 and 1366x768: no sideways overflow, Report waste above the fold everywhere, text
 contrast 4.5:1 or more in both themes.
+
+## 7. Patterns from popular apps
+
+The Scrum Master asked for a redesign of every page built on the habits people already have
+from the apps they use daily. The look (sections 5 and 6) stays; what changes is how pages
+work. A pattern is used only where it answers a real question on that page, and it has to
+hold up on a cheap phone with slow data, in English and French.
+
+| Pattern                                              | Seen in             | In CleanLoop                                                                                             |
+| ---------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Round photos with a ring, in a row at the top        | Instagram, WhatsApp | My reports on Home. The ring is the four steps, so progress shows without opening anything               |
+| One live card: what, where, what comes next          | Uber                | The chosen report, the crew's current task, the citizen's tracking page                                  |
+| Posts: place, photo, status                          | Instagram, Facebook | Reports around the city, with before and after photos once cleaned                                       |
+| Filter chips above a list, one tap                   | WhatsApp, Spotify   | Home feed, reports, tasks, alerts and the portal's lists                                                 |
+| Tabs by the thumb, main action always there          | WhatsApp, Instagram | The floating pill and camera key, on every main page                                                     |
+| Show it now, send it in the background               | Instagram, WhatsApp | Read alerts, a finished task; a photo starts uploading while the note is typed; sent, waiting and failed |
+| A list of conversations: unread first, latest line   | WhatsApp            | Alerts grouped by report, each opening that report                                                       |
+| A thread with updates in order                       | WhatsApp            | A report's page: steps, times and crew photos in one timeline                                            |
+| Now playing: a slim bar that stays while you move on | Spotify             | The crew's task under way, above the tabs on pages other than Home                                       |
+| Library: search, sort, pin, list or grid             | Spotify             | My reports                                                                                               |
+| A yearly look back                                   | Spotify             | Your impact, on Profile                                                                                  |
+
+Likes and comments were tried and removed (this replaces every earlier mention of them): a
+heart told nobody anything, no one at the council read the comments, and public comments need
+someone to moderate them in several languages. A detail that helps the crew goes in the
+report's note.
+
+Left out on purpose: endless scrolling and autoplay (data cost), disappearing content,
+follower counts and streaks (nothing here should reward reporting more than is true), and
+actions reachable only by a hidden gesture such as a double tap or a swipe.
+
+Order of work: citizen Home first and on its own, then the rest in one go: new
+report, my reports, report page, alerts, profile; guest home, tracking, sign in and sign up;
+crew home, tasks, task page, record; then the portal, starting with the board.
+
+### Font and icons for these patterns
+
+These replace Jost and Solar in both apps, wherever earlier sections name them.
+
+- **Figtree** (SIL Open Font License): round and plain like the lettering of Spotify and
+  Instagram, and easier to read than Jost at 12 to 14 px, French accents included.
+- **MingCute** (Apache 2.0): a 2 px rounded line with a filled partner for the selected
+  state, the way Instagram and WhatsApp mark the open tab. The refuse sack is our own.
+
+### Language and theme menus
+
+One plain icon each, from the same set as every other icon, and each opens a small dropdown
+with the current choice ticked. The theme icon shows the choice: sun, moon or device.
+
+- Languages are listed under their own names and without flags: English and French are both
+  Cameroon's own, and a British or French flag would say otherwise.
+- Before sign-in both sit in the header, since a new user needs their language first. After
+  sign-in the language moves to Profile and the theme stays in the header.
+- Drawn pictures (the mountain by day and night, speech bubbles) were tried and dropped: they
+  clashed with the line icons around them.
+
+### Citizen Home
+
+Top to bottom it answers: report something, what happened to mine, what is around me.
+
+- The mountain card shrinks to a strip once someone has reported before. A new account still
+  gets the full card and the four steps explained.
+- First sign-in: tap a step to read what happens, on the same ring reports get later. The
+  city's real reports follow, so the page is never blank.
+- Empty screens and sections get a drawn scene: Buea under the mountain, with the four-step
+  ring as the sun, unlit when nothing is reported and full when all is clean; blank report
+  cards on Reports. A filter with no match keeps the short form.
+- My reports stay in the row until cleaned and for seven days after.
+- The feed leaves out reports already followed above and shows three posts at a time, so
+  photos load only when asked for.
+
+### The other pages
+
+Rebuilt in one go after Home. Where these differ from sections 7 to 11 above, these hold.
+
+- **New report** is one page after the camera: the photo, two kinds to choose from, tap-on
+  details, a note, Send. The photo uploads as soon as a kind is chosen. The "Ready to send?"
+  step and the stamp are gone; the last page shows the four steps instead.
+- **Reports** is a library: search from six reports up, filters with counts, sort, list or
+  photos (remembered). It replaces the grouped view.
+- **One report** and guest tracking read as a thread: each step with its time, the citizen's
+  note under the first and more cleanup photos under the last.
+- **Alerts** are conversations: one per report (per task for crew) and one for the council,
+  unread first. Clearing read alerts asks before it deletes.
+- **Profile** leads with what the person's reports have led to. A usual cleaning time shows
+  only from three cleaned reports, and a crew's on-time share only from three finished tasks.
+- **Guests** find the reports they sent from this phone on the first screen.
+- **Crew** pages turn around one task: a card on Home, a short checklist, one key at the
+  bottom that starts the task and then finishes it. A bar over the tabs leads back to the task
+  under way. Citizens get no such bar: Home, Reports and Alerts already say the same.
+- **Figures on phones** are one full-width line or summary, never a row of narrow tiles: on
+  the first try "100%" broke over three lines.
+- **Portal** lists are separate row cards. When the columns do not fit the space, each row
+  stacks into a card that names its values, so nothing is cut off or scrolls sideways.
+- No page greets: sign in says "Sign in".
+
+Sources: [WhatsApp's 2024 design update](https://www.meta.com/design-at-meta/blog/whatsapp-user-interface-update/),
+[Spotify's Your Library](https://newsroom.spotify.com/2021-04-29/listeners-can-explore-their-spotify-collections-faster-and-easier-with-a-new-your-library-2/),
+[Uber's live trip status](https://www.uber.com/blog/live-activity-on-ios/),
+[Instagram on perceived speed](https://highscalability.com/3-secrets-to-lightning-fast-mobile-design-at-instagram/).
+The other rows come from knowing the apps, not from a published source.

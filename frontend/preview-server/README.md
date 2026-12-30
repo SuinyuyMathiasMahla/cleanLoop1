@@ -21,13 +21,14 @@ can also switch while it runs: `POST /__reset?data=empty` empties it, and
 
 `scenarios.mjs` reshapes the seed so particular screen states can be reached on demand:
 
-| Scenario    | What it shows                                                         |
-| ----------- | --------------------------------------------------------------------- |
-| `sample`    | The standard data: reports in every status, three crews, some alerts  |
-| `empty`     | Accounts only: every first-day empty state                            |
-| `busy`      | 47 reports, 30 alerts per account, long French text: paging, overflow |
-| `overdue`   | Active tasks past due and old pending reports, with alerts sent       |
-| `crew-idle` | Every task done and every report resolved                             |
+| Scenario      | What it shows                                                         |
+| ------------- | --------------------------------------------------------------------- |
+| `sample`      | The standard data: reports in every status, three crews, some alerts  |
+| `empty`       | Accounts only: every first-day empty state                            |
+| `first-login` | A city in use, seen by a citizen who has just joined                  |
+| `busy`        | 47 reports, 30 alerts per account, long French text: paging, overflow |
+| `overdue`     | Active tasks past due and old pending reports, with alerts sent       |
+| `crew-idle`   | Every task done and every report resolved                             |
 
 Load one while preview runs, or start with it:
 
@@ -121,6 +122,24 @@ Any password works. Sign-up confirmation and password-reset codes are always `12
 | `crew3@preview.test`     | Crew companion                                |
 
 Every name, email and phone number in `seed.mjs` is made up.
+
+## Sample photos
+
+`photos/` holds real photos from Wikimedia Commons, cropped to 4:3, resized to 800 by 600
+and compressed. They stay under the licence shown. They stand in for the made-up reports and
+do not show the places those reports name, apart from the university gate. Neither app ships
+them.
+
+| File                 | Original                                                                                                                                                                    | By         | Licence                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------- |
+| `street-bags.jpg`    | [Accumulation de déchets en milieu urbain – Douala.jpg](https://commons.wikimedia.org/wiki/File:Accumulation_de_d%C3%A9chets_en_milieu_urbain_%E2%80%93_Douala.jpg)         | Sid Mbog   | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `market-street.jpg`  | [Accumulation de déchets en milieu urbain – Douala - 3.jpg](https://commons.wikimedia.org/wiki/File:Accumulation_de_d%C3%A9chets_en_milieu_urbain_%E2%80%93_Douala_-_3.jpg) | Sid Mbog   | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `roadside-heap.jpg`  | [Accumulation de déchets en milieu urbain – Douala - 5.jpg](https://commons.wikimedia.org/wiki/File:Accumulation_de_d%C3%A9chets_en_milieu_urbain_%E2%80%93_Douala_-_5.jpg) | Sid Mbog   | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `full-container.jpg` | [Overflowing Bin Talpiot 01.jpg](https://commons.wikimedia.org/wiki/File:Overflowing_Bin_Talpiot_01.jpg)                                                                    | SuperJew   | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `blocked-drain.jpg`  | [Illegal waste dump in Nigeria 05.jpg](https://commons.wikimedia.org/wiki/File:Illegal_waste_dump_in_Nigeria_05.jpg)                                                        | Aishatu98  | [CC0](https://creativecommons.org/publicdomain/zero/1.0/)       |
+| `loose-litter.jpg`   | [Illegal waste dump in Nigeria 10.jpg](https://commons.wikimedia.org/wiki/File:Illegal_waste_dump_in_Nigeria_10.jpg)                                                        | Aishatu98  | [CC0](https://creativecommons.org/publicdomain/zero/1.0/)       |
+| `dumped-bags.jpg`    | [Illegal waste dump in Nigeria 06.jpg](https://commons.wikimedia.org/wiki/File:Illegal_waste_dump_in_Nigeria_06.jpg)                                                        | Aishatu98  | [CC0](https://creativecommons.org/publicdomain/zero/1.0/)       |
+| `clean-gate.jpg`     | [UB Junction.jpg](https://commons.wikimedia.org/wiki/File:UB_Junction.jpg)                                                                                                  | Betterfoto | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
 ## How it works
 

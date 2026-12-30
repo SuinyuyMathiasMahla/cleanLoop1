@@ -1,26 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, Linking, Platform, StyleSheet, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { reportsApi, getApiErrorMessage } from '@/services/api';
 import { useReportStore } from '@/store/reportStore';
 import { BackHeader, Screen } from '@/ui/Screen';
-import { Banner, BeforeAfter, Card, Group, Row, Skeleton, Tracker } from '@/ui/blocks';
+import { Banner, BeforeAfter, Skeleton, Tracker } from '@/ui/blocks';
+import { Button } from '@/ui/Button';
 import { Icon, T } from '@/ui/core';
-import { ReportSocial } from '@/components/ReportSocial';
+import { Said, StepThread } from '@/components/reports';
 import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
-import { formatDuration, formatTime, timeAgo, typeLabel, useT, dayLabel } from '@/i18n';
+import { dayLabel, formatDuration, timeAgo, typeLabel, useT } from '@/i18n';
 import {
   AnyReport,
   afterPhoto,
   isCleaned,
   reportIdOf,
   statusSentence,
-  stepRows,
   wardOf,
 } from '@/utils/reports';
+import { openInMaps, shareText } from '@/utils/links';
 
-/** Report detail, "headline first": the status as a sentence, then the tracker. */
+/** One report: its photo, where it stands, and the thread of everything that happened. */
 export default function ReportDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const tr = useT();
@@ -31,7 +32,7 @@ export default function ReportDetail() {
   const [report, setReport] = useState<AnyReport | undefined>(cached);
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
-  const [steps, setSteps] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,125 +51,142 @@ export default function ReportDetail() {
     load();
   }, [load]);
 
-  const done = report ? isCleaned(report) : false;
-  const status = report?.status ?? 'pending';
-  const photo = report?.photoUrl as string | undefined;
-  const lat = Number(report?.lat);
-  const lng = Number(report?.lng);
-  const hasPlace = Number.isFinite(lat) && Number.isFinite(lng) && report?.lat != null;
-
-  function openMaps() {
-    const q = `${lat},${lng}`;
-    const url = Platform.select({
-      ios: `maps:0,0?q=${q}`,
-      android: `geo:0,0?q=${q}`,
-      default: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`,
-    });
-    Linking.openURL(url!).catch(() => {});
-  }
-
-  return (
-    <Screen header={<BackHeader />} refreshing={loading && !!report} onRefresh={load}>
-      {!report ? (
-        loading ? (
+  if (!report) {
+    return (
+      <Screen header={<BackHeader />}>
+        {loading ? (
           <View style={{ gap: space.lg }}>
-            <Skeleton height={80} width="70%" />
+            <Skeleton height={220} r={radius.card} />
+            <Skeleton height={64} width="70%" />
             <Skeleton height={20} />
-            <Skeleton height={120} r={24} />
+            <Skeleton height={160} r={radius.card} />
           </View>
         ) : (
           <Banner icon="danger" text={error || tr.common.error} onPress={load} />
-        )
-      ) : (
-        <View style={{ gap: space.xl }}>
-          <View>
-            <T v="h1" style={{ fontSize: 38, lineHeight: 40 }} accessibilityRole="header">
-              {done ? tr.detail.cleanedThanks : statusSentence(tr, status, report.crewName)}
-            </T>
-            <T v="body" muted style={{ marginTop: 8 }}>
-              {done && report.completedAt && report.createdAt
-                ? `${tr.reports.cleanedIn(formatDuration(report.createdAt as string, report.completedAt as string))} · ${dayLabel(tr, report.completedAt as string)}`
-                : `${tr.detail.updated(timeAgo(tr, (report.updatedAt as string) ?? (report.createdAt as string)))} · ${tr.detail.reportedAgo(timeAgo(tr, report.createdAt as string))}`}
+        )}
+      </Screen>
+    );
+  }
+
+  const done = isCleaned(report);
+  const status = report.status ?? 'pending';
+  const place = report.address || typeLabel(tr, report.type);
+  const headline = done ? tr.detail.cleanedThanks : statusSentence(tr, status, report.crewName);
+  const lat = Number(report.lat);
+  const lng = Number(report.lng);
+  const hasPlace = report.lat != null && Number.isFinite(lat) && Number.isFinite(lng);
+  // Older API versions send no step times: use what the report itself has
+  const steps = report.steps ?? {
+    reported: report.createdAt ?? null,
+    assigned: null,
+    onSite: null,
+    cleaned: report.completedAt ?? null,
+  };
+  const after = (report.evidencePhotoUrls ?? []).filter(Boolean);
+
+  async function share() {
+    const text = tr.detail.shareText(place, tr.status.sentence[status], report?.trackingCode);
+    if ((await shareText(text)) === 'copied') {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <Screen header={<BackHeader title={place} />} refreshing={loading} onRefresh={load}>
+      <View style={{ gap: space.xl }}>
+        {done && afterPhoto(report) ? (
+          <BeforeAfter before={report.photoUrl} after={afterPhoto(report)} height={220} />
+        ) : report.photoUrl ? (
+          <Image
+            source={{ uri: report.photoUrl }}
+            style={[styles.photo, { backgroundColor: c.surface2 }]}
+            accessibilityLabel={typeLabel(tr, report.type)}
+          />
+        ) : null}
+
+        <View style={{ gap: 8 }}>
+          <T v="h1" style={{ fontSize: 34, lineHeight: 37 }} accessibilityRole="header">
+            {headline}
+          </T>
+          <View style={styles.meta}>
+            <Icon name="pin" size={18} color={c.muted} />
+            <T v="body" muted style={{ flex: 1 }}>
+              {[report.address, wardOf(report)].filter(Boolean).join(', ')}
             </T>
           </View>
-
-          <Tracker status={status} />
-
-          {done && afterPhoto(report) ? (
-            <BeforeAfter before={photo} after={afterPhoto(report)} height={220} />
-          ) : (
-            <Card style={styles.pcard}>
-              {photo ? (
-                <Image
-                  source={{ uri: photo }}
-                  style={styles.pimg}
-                  accessibilityLabel={typeLabel(tr, report.type)}
-                />
-              ) : null}
-              <View style={{ flex: 1, gap: 4 }}>
-                <T v="title">{typeLabel(tr, report.type)}</T>
-                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                  <Icon name="pin" size={16} color={c.muted} />
-                  <T v="small" muted style={{ flex: 1 }} numberOfLines={2}>
-                    {[report.address, wardOf(report as AnyReport)].filter(Boolean).join(', ')}
-                  </T>
-                </View>
-                {report.description ? (
-                  <T v="small" style={{ fontStyle: 'italic' }} numberOfLines={3}>
-                    “{report.description as string}”
-                  </T>
-                ) : null}
-              </View>
-            </Card>
-          )}
-
-          <Group>
-            {hasPlace ? <Row icon="map" label={tr.detail.openMaps} onPress={openMaps} /> : null}
-            <Row icon="reports" label={tr.detail.steps} onPress={() => setSteps((s) => !s)} />
-            {steps && report.steps
-              ? stepRows(tr, report.steps, status).map((row) => (
-                  <Row key={row.key} label={row.label} value={row.value} chevron={false} />
-                ))
-              : null}
-            {steps && report.trackingCode ? (
-              <Row label={tr.detail.code} value={report.trackingCode} chevron={false} />
-            ) : null}
-            {/* Older API versions send no step times: show what the report itself has */}
-            {steps && !report.steps ? (
-              <Row
-                label={tr.detail.sent}
-                value={
-                  report.createdAt
-                    ? `${dayLabel(tr, report.createdAt as string)} ${formatTime(tr, report.createdAt as string)}`
-                    : ''
-                }
-                chevron={false}
-              />
-            ) : null}
-            {steps && !report.steps && report.updatedAt ? (
-              <Row
-                label={tr.detail.lastUpdate}
-                value={`${dayLabel(tr, report.updatedAt as string)} ${formatTime(tr, report.updatedAt as string)}`}
-                chevron={false}
-              />
-            ) : null}
-            {steps && !report.steps && report.completedAt ? (
-              <Row
-                label={tr.detail.cleaned}
-                value={`${dayLabel(tr, report.completedAt as string)} ${formatTime(tr, report.completedAt as string)}`}
-                chevron={false}
-              />
-            ) : null}
-          </Group>
-
-          <ReportSocial report={report} />
+          <T v="small" muted>
+            {done && report.completedAt && report.createdAt
+              ? `${tr.reports.cleanedIn(formatDuration(report.createdAt, report.completedAt))} · ${dayLabel(tr, report.completedAt)}`
+              : tr.detail.updated(timeAgo(tr, report.updatedAt ?? report.createdAt))}
+          </T>
         </View>
-      )}
+
+        <Tracker status={status} />
+
+        <View style={styles.actions}>
+          {hasPlace ? (
+            <Button
+              label={tr.detail.openMaps}
+              icon="map"
+              variant="tonal"
+              small
+              onPress={() => openInMaps(lat, lng)}
+            />
+          ) : null}
+          <Button
+            label={copied ? tr.detail.copied : tr.detail.share}
+            icon={copied ? 'check' : 'share'}
+            variant="tonal"
+            small
+            onPress={share}
+          />
+        </View>
+
+        <View style={{ gap: space.lg }}>
+          <T v="h2" accessibilityRole="header">
+            {tr.detail.story}
+          </T>
+          <StepThread
+            status={status}
+            steps={steps}
+            extra={{
+              reported: report.description ? <Said>{report.description}</Said> : undefined,
+              // The first photo is already the "after" at the top
+              cleaned:
+                after.length > 1 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {after.slice(1).map((uri) => (
+                      <Image
+                        key={uri}
+                        source={{ uri }}
+                        style={styles.after}
+                        accessibilityLabel={tr.reports.proofTitle}
+                      />
+                    ))}
+                  </ScrollView>
+                ) : undefined,
+            }}
+          />
+        </View>
+
+        {report.trackingCode ? (
+          <T v="small" muted selectable>
+            {tr.detail.code}: {report.trackingCode}
+          </T>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  pcard: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
-  pimg: { width: 88, height: 88, borderRadius: radius.md },
+  photo: { width: '100%', height: 220, borderRadius: radius.card },
+  meta: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  after: { width: 96, height: 96, borderRadius: radius.md },
 });

@@ -13,13 +13,12 @@ import { useRouter } from 'expo-router';
 import { IconButton } from './Button';
 import { Press, T } from './core';
 import { RingMark, Wordmark } from './Logo';
-import { useTheme, useThemeStore } from '@/theme/theme';
+import { ThemeButton } from './Switchers';
+import { useTheme } from '@/theme/theme';
 import { maxContentWidth, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { initialsOf } from '@/utils/format';
-
-const THEME_ICON = { system: 'system', light: 'sun', dark: 'moon' } as const;
 
 /** Slim header for the main screens: logo, theme switch, avatar. */
 export function BrandHeader({
@@ -31,8 +30,6 @@ export function BrandHeader({
 }) {
   const c = useTheme();
   const tr = useT();
-  const pref = useThemeStore((s) => s.pref);
-  const cycle = useThemeStore((s) => s.cycle);
   const user = useAuthStore((s) => s.user);
   return (
     <View style={styles.header}>
@@ -42,7 +39,7 @@ export function BrandHeader({
       </View>
       <View style={styles.actions}>
         {right}
-        <IconButton icon={THEME_ICON[pref]} label={tr.theme[pref]} onPress={cycle} />
+        <ThemeButton />
         {user && onAvatar ? (
           <Press
             onPress={onAvatar}
@@ -103,6 +100,7 @@ export function Screen({
   refreshing,
   onRefresh,
   withNav,
+  withBar,
   contentStyle,
   footer,
 }: {
@@ -112,12 +110,14 @@ export function Screen({
   refreshing?: boolean;
   onRefresh?: () => void;
   withNav?: boolean;
+  /** Room for the bar above the tabs too, while a task is going on. */
+  withBar?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   footer?: React.ReactNode;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const bottom = (withNav ? 112 : 24) + insets.bottom;
+  const bottom = (withNav ? 112 : 24) + (withBar ? 74 : 0) + insets.bottom;
   const body = <View style={[styles.column, contentStyle]}>{children}</View>;
   return (
     <View style={[styles.root, { backgroundColor: c.bg, paddingTop: insets.top }]}>

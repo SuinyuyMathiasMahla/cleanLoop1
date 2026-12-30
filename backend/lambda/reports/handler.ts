@@ -64,10 +64,6 @@ const routes: Record<string, Route> = {
     ok(await service.getReport(caller, reportId)),
   'DELETE /reports/{reportId}': async (caller, _request, reportId) =>
     ok(await service.deleteReport(caller, reportId)),
-  'POST /reports/{reportId}/like': async (caller, _request, reportId) =>
-    ok(await service.toggleLike(caller, reportId)),
-  'POST /reports/{reportId}/comments': async (caller, request, reportId) =>
-    created(await service.addComment(caller, reportId, bodyOf(request, schemas.commentBody).text)),
   'GET /reports/{reportId}/status': async (_caller, _request, reportId) =>
     ok(await service.getReportStatus(reportId)),
   'PATCH /reports/{reportId}/status': async (caller, request, reportId) =>

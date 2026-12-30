@@ -1,25 +1,23 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useReportStore } from '@/store/reportStore';
 import { Screen } from '@/ui/Screen';
-import { Button, IconButton } from '@/ui/Button';
+import { Button } from '@/ui/Button';
+import { LangButton, ThemeButton } from '@/ui/Switchers';
 import { Banner, Skeleton } from '@/ui/blocks';
 import { RingMark, Wordmark } from '@/ui/Logo';
 import { CleanedFeed, HeroCard, HowCard } from '@/components/home';
+import { GuestReports } from '@/components/GuestReports';
 import { OutboxCard } from '@/components/OutboxCard';
-import { useThemeStore } from '@/theme/theme';
 import { space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 import { isCleaned, newestFirst } from '@/utils/reports';
 
-const THEME_ICON = { system: 'system', light: 'sun', dark: 'moon' } as const;
-
 export default function GuestLanding() {
   const router = useRouter();
   const tr = useT();
-  const pref = useThemeStore((s) => s.pref);
-  const cycle = useThemeStore((s) => s.cycle);
+  const { width } = useWindowDimensions();
   const { publicReports, fetchPublicReports, isLoading, error } = useReportStore();
 
   useEffect(() => {
@@ -36,10 +34,12 @@ export default function GuestLanding() {
         <View style={styles.header}>
           <View style={styles.brand}>
             <RingMark size={30} />
-            <Wordmark size={23} />
+            {/* Two switches and sign in leave no room for the name on the smallest phones */}
+            {width >= 412 ? <Wordmark size={23} /> : null}
           </View>
           <View style={styles.brand}>
-            <IconButton icon={THEME_ICON[pref]} label={tr.theme[pref]} onPress={cycle} />
+            <LangButton />
+            <ThemeButton />
             <Button
               label={tr.common.signIn}
               small
@@ -59,18 +59,22 @@ export default function GuestLanding() {
           onAction={() => router.navigate('/(guest)/report')}
         />
         <OutboxCard kind="guest" />
+        <GuestReports
+          limit={2}
+          onOpen={(code) => router.navigate({ pathname: '/(guest)/status', params: { code } })}
+        />
         <View style={styles.row}>
           <Button
             label={tr.common.signUp}
             onPress={() => router.navigate('/auth/register')}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1 }}
           />
           <Button
             label={tr.guest.status}
             variant="tonal"
             icon="search"
             onPress={() => router.navigate('/(guest)/status')}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1 }}
           />
         </View>
         {error ? <Banner icon="offline" text={tr.common.slow} onPress={refresh} /> : null}

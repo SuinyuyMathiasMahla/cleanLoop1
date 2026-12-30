@@ -135,6 +135,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
   box: {
     flex: 1,
+    minWidth: 0,
     maxWidth: 56,
     height: 64,
     borderRadius: radius.md,

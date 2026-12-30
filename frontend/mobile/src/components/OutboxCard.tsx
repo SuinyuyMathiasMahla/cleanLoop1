@@ -6,7 +6,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { Card } from '@/ui/blocks';
 import { Icon, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
-import { space } from '@/theme/tokens';
+import { font, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
 
 /**
@@ -63,7 +63,7 @@ export function OutboxCard({ kind }: { kind: 'citizen' | 'guest' }) {
           {mine.map((i) => (
             <View key={i.id} style={styles.item}>
               <View style={{ flex: 1, gap: 2 }}>
-                <T v="small" style={{ fontFamily: 'Jost_600SemiBold' }} numberOfLines={1}>
+                <T v="small" style={{ fontFamily: font.semibold }} numberOfLines={1}>
                   {typeLabel(tr, i.payload.type === 'illegal_dumping' ? 'dumping' : 'overflow')}
                   {i.payload.address ? ` · ${i.payload.address}` : ''}
                 </T>

@@ -21,6 +21,9 @@ interface ReportStore {
   publicStatus: string | undefined;
   myReports: Report[];
   myNextKey: string | null;
+  /** False until the list has arrived once, so "no reports" is never shown by guess. */
+  myLoaded: boolean;
+  publicLoaded: boolean;
   allReports: Report[];
   isLoading: boolean;
   isSubmitting: boolean;
@@ -36,12 +39,24 @@ interface ReportStore {
   clearError: () => void;
 }
 
+/** Sends the photo on its own and gives back the key a report is submitted with. */
+export async function uploadReportPhoto(uri: string, guest?: boolean): Promise<string> {
+  const contentType = uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const { data } = guest
+    ? await reportsApi.getGuestPresignedUpload(contentType)
+    : await reportsApi.getPresignedUpload(contentType);
+  await uploadToS3(data.url, uri, contentType);
+  return data.key;
+}
+
 export const useReportStore = create<ReportStore>((set, get) => ({
   publicReports: [],
   publicNextKey: null,
   publicStatus: undefined,
   myReports: [],
   myNextKey: null,
+  myLoaded: false,
+  publicLoaded: false,
   allReports: [],
   isLoading: false,
   isSubmitting: false,
@@ -62,6 +77,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
           ? [...state.publicReports, ...(response.data.reports ?? [])]
           : (response.data.reports ?? []),
         publicNextKey: response.data.nextKey ?? null,
+        publicLoaded: true,
         publicStatus: selectedStatus,
       }));
     } catch (err: any) {
@@ -87,6 +103,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
           ? [...state.myReports, ...(response.data.reports ?? [])]
           : (response.data.reports ?? []),
         myNextKey: response.data.nextKey ?? null,
+        myLoaded: true,
       }));
     } catch (err: any) {
       set({ error: err.message ?? 'Failed to fetch reports' });
@@ -115,14 +132,9 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   submitReport: async (data: any) => {
     set({ isSubmitting: true, error: null });
     try {
-      let photoKey: string | undefined;
-      if (data.photo) {
-        const filename = data.photo.split('/').pop() || 'report.jpg';
-        const contentType = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-        const { data: upload } = await reportsApi.getPresignedUpload(contentType);
-        await uploadToS3(upload.url, data.photo, contentType);
-        photoKey = upload.key;
-      }
+      // The photo is usually there already, sent while the note was typed
+      const photoKey: string | undefined =
+        data.photoKey ?? (data.photo ? await uploadReportPhoto(data.photo) : undefined);
       const response = await reportsApi.submit({
         type: data.type,
         lat: data.latitude,
@@ -144,14 +156,9 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   submitGuestReport: async (data: any) => {
     set({ isSubmitting: true, error: null });
     try {
-      let photoKey: string | undefined;
-      if (data.photo) {
-        const filename = data.photo.split('/').pop() || 'report.jpg';
-        const contentType = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-        const { data: upload } = await reportsApi.getGuestPresignedUpload(contentType);
-        await uploadToS3(upload.url, data.photo, contentType);
-        photoKey = upload.key;
-      }
+      // The photo is usually there already, sent while the note was typed
+      const photoKey: string | undefined =
+        data.photoKey ?? (data.photo ? await uploadReportPhoto(data.photo, true) : undefined);
       const response = await reportsApi.submitGuest({
         type: data.type,
         lat: data.latitude,

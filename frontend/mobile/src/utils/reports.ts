@@ -1,4 +1,4 @@
-import type { Report, ReportSteps } from '@/services/api';
+import type { ReportSteps } from '@/services/api';
 import type { Dict } from '@/i18n/en';
 import { dayLabel, formatTime } from '@/i18n';
 
@@ -21,9 +21,6 @@ export interface AnyReport {
   completedAt?: string | null;
   photoUrl?: string;
   evidencePhotoUrls?: string[];
-  likeCount?: number;
-  likedByMe?: boolean;
-  comments?: Report['comments'];
   lat?: number | string | null;
   lng?: number | string | null;
 }
@@ -38,11 +35,6 @@ export function newestFirst<T extends AnyReport>(list: T[]): T[] {
   return [...list].sort(
     (a, b) => time(b.updatedAt ?? b.createdAt) - time(a.updatedAt ?? a.createdAt),
   );
-}
-
-/** The report a citizen most wants to see: the latest one still on its way. */
-export function activeReport<T extends AnyReport>(mine: T[]): T | undefined {
-  return newestFirst(mine.filter((r) => !isCleaned(r)))[0];
 }
 
 const COORDS = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
@@ -108,6 +100,33 @@ export function cleanedThisWeek(all: AnyReport[], ward?: string, now = Date.now(
   );
 }
 
+/** Home follows a report until it is cleaned, and for a week after, so good news is seen. */
+export function followedReports<T extends AnyReport>(mine: T[], now = Date.now()): T[] {
+  return [
+    ...newestFirst(mine.filter((r) => !isCleaned(r))),
+    ...newestFirst(cleanedThisWeek(mine, undefined, now) as T[]),
+  ];
+}
+
+export type FeedFilter = 'all' | 'near' | 'moving' | 'cleaned';
+
+/** The neighbourhood feed: newest first, without the reports Home already follows above. */
+export function feedReports<T extends AnyReport>(
+  all: T[],
+  filter: FeedFilter,
+  { ward, followed }: { ward?: string; followed: AnyReport[] },
+): T[] {
+  const above = new Set(followed.filter((r) => !isCleaned(r)).map(reportIdOf));
+  return newestFirst(
+    all.filter((r) => {
+      if (above.has(reportIdOf(r))) return false;
+      if (filter === 'near') return !!ward && wardOf(r) === ward;
+      if (filter === 'moving') return !isCleaned(r);
+      return filter === 'all' || isCleaned(r);
+    }),
+  );
+}
+
 /** The crew's photo of the clean site, when there is one. */
 export const afterPhoto = (r: AnyReport) => (r.evidencePhotoUrls ?? []).find(Boolean);
 
@@ -118,4 +137,37 @@ export function firstReportDate(mine: AnyReport[]): string | undefined {
     .filter((d): d is string => !!d)
     .sort();
   return dates[0];
+}
+
+// ---------- The Reports library ----------
+
+export type LibraryFilter = 'all' | 'moving' | 'cleaned';
+export type LibrarySort = 'updated' | 'newest' | 'oldest' | 'place';
+
+/** Lower case without accents, so "ecole" finds "École". */
+const plain = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** Reports matching the filter and every typed word (place, ward, note or code), in order. */
+export function libraryReports<T extends AnyReport>(
+  list: T[],
+  { filter, sort, query }: { filter: LibraryFilter; sort: LibrarySort; query: string },
+): T[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const found = list.filter((r) => {
+    if (filter === 'moving' && isCleaned(r)) return false;
+    if (filter === 'cleaned' && !isCleaned(r)) return false;
+    const text = plain(
+      [r.address, wardOf(r), r.description, r.trackingCode].filter(Boolean).join(' '),
+    );
+    return words.every((w) => text.includes(w));
+  });
+  if (sort === 'updated') return newestFirst(found);
+  if (sort === 'place')
+    return [...found].sort((a, b) => (a.address ?? '').localeCompare(b.address ?? ''));
+  const way = sort === 'newest' ? -1 : 1;
+  return [...found].sort((a, b) => way * (time(a.createdAt) - time(b.createdAt)));
 }

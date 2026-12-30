@@ -5,7 +5,6 @@ import { readSetting, readSettingSync, writeSetting } from '@/utils/storage';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 const KEY = 'cl-theme';
-const ORDER: ThemePref[] = ['system', 'light', 'dark'];
 
 const asPref = (v: string | null): ThemePref =>
   v === 'light' || v === 'dark' || v === 'system' ? v : 'system';
@@ -15,7 +14,6 @@ interface ThemeState {
   loaded: boolean;
   load: () => Promise<void>;
   setPref: (pref: ThemePref) => void;
-  cycle: () => void;
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
@@ -30,7 +28,6 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     set({ pref });
     writeSetting(KEY, pref);
   },
-  cycle: () => get().setPref(ORDER[(ORDER.indexOf(get().pref) + 1) % ORDER.length]),
 }));
 
 /** The palette for the current choice, following the phone when set to system. */

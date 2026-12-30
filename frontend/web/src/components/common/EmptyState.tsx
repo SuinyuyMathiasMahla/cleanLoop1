@@ -13,8 +13,8 @@ interface Props {
 /** Says what will appear here and offers the next step, never a blank panel. */
 export function EmptyState({ title, description, icon = 'box', action }: Props) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-surface text-ink">
+    <div className="flex flex-col items-center justify-center rounded-card bg-surface px-6 py-14 text-center">
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-bg text-ink">
         <Icon name={icon} size={30} />
       </div>
       <h3 className="h2">{title}</h3>

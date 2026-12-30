@@ -218,9 +218,6 @@ export interface Report {
   photoUrl?: string;
   evidencePhotoUrls?: string[];
   completedAt?: string | null;
-  likeCount?: number;
-  likedByMe?: boolean;
-  comments?: { commentId: string; userId: string; name: string; text: string; createdAt: string }[];
 }
 
 export const reportsApi = {
@@ -263,11 +260,6 @@ export const reportsApi = {
     api.get<{ url: string; key: string }>(
       `/reports/guest/presigned-upload?contentType=${encodeURIComponent(contentType)}`,
     ),
-
-  toggleLike: (id: string) =>
-    api.post<{ reportId: string; liked: boolean; likeCount: number }>(`/reports/${id}/like`),
-
-  addComment: (id: string, text: string) => api.post(`/reports/${id}/comments`, { text }),
 };
 
 // ---------- Tasks ----------

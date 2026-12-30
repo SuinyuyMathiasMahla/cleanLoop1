@@ -99,8 +99,6 @@ export class ApiStack extends cdk.Stack {
     route('GET', '/reports/{reportId}', reports);
     route('PATCH', '/reports/{reportId}', reports);
     route('DELETE', '/reports/{reportId}', reports);
-    route('POST', '/reports/{reportId}/like', reports);
-    route('POST', '/reports/{reportId}/comments', reports);
     route('GET', '/reports/{reportId}/status', reports, 'public');
     route('PATCH', '/reports/{reportId}/status', reports);
 

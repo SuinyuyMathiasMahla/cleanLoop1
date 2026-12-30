@@ -145,7 +145,7 @@ describe('edge validation', () => {
     rejects(taskSchemas.createTaskBody, { reportIds: 'r1' }, 'reportIds');
     rejects(taskSchemas.setStatusBody, { status: 5 }, 'status');
     rejects(reportSchemas.createReportBody, { lat: { x: 1 } }, 'lat');
-    rejects(reportSchemas.commentBody, { text: 'x'.repeat(5001) }, 'text');
+    rejects(reportSchemas.setStatusBody, { reason: 'x'.repeat(2001) }, 'reason');
     rejects(notificationSchemas.broadcastBody, { title: ['Hi'] }, 'title');
   });
 

@@ -6,7 +6,7 @@ import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
-import { Avatar, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId } from '../ui/core';
 import { fmtDateTime, typeLabel, useT } from '../i18n';
 import { fetchAll } from '../utils/paging';
@@ -136,9 +136,9 @@ export function TaskRecordsPage() {
         </div>
       )}
 
-      <Card flush className="overflow-hidden">
+      <section aria-label={tr.records.activity} className="space-y-4">
         {(loading || tasks.length > 0) && (
-          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-lg font-bold tracking-head">{tr.records.activity}</h2>
               <p className="text-sm text-muted">{tr.records.shown(rows.length)}</p>
@@ -174,9 +174,23 @@ export function TaskRecordsPage() {
             icon="document"
             title={filtered ? tr.records.noMatch : tr.records.emptyTitle}
             description={filtered ? tr.records.noMatchBody : tr.records.emptyBody}
+            action={
+              filtered ? (
+                <Button
+                  variant="tonal"
+                  onClick={() => {
+                    setSearch('');
+                    setStatus('');
+                  }}
+                >
+                  {tr.records.clear}
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
           <Table
+            wide
             head={[
               tr.records.colTask,
               tr.records.colReports,
@@ -185,7 +199,6 @@ export function TaskRecordsPage() {
               tr.records.colWhen,
               tr.records.colStatus,
             ]}
-            minWidth={1080}
           >
             {rows.map((t) => {
               const linked = (t.reportIds ?? [])
@@ -197,15 +210,15 @@ export function TaskRecordsPage() {
               const lead = t.crewLeadId ? crewById.get(t.crewLeadId) : undefined;
               const attendance = new Map((t.companionAttendance ?? []).map((a) => [a.userId, a]));
               return (
-                <tr key={t.taskId} className="align-top transition-colors hover:bg-bg/60">
-                  <Td className="max-w-[220px] !align-top">
+                <tr key={t.taskId}>
+                  <Td className="lg:max-w-[220px] !align-top">
                     <p className="font-semibold">{t.title || tr.records.untitled}</p>
                     {t.description && (
                       <p className="mt-1 truncate text-xs text-muted">{t.description}</p>
                     )}
                     <p className="mt-1 font-mono text-[11px] text-muted">#{shortId(t.taskId, 8)}</p>
                   </Td>
-                  <Td className="max-w-[340px] !align-top">
+                  <Td className="lg:max-w-[340px] !align-top">
                     {linked.length ? (
                       <div className="space-y-3">
                         {linked.map((r) => (
@@ -297,7 +310,7 @@ export function TaskRecordsPage() {
             })}
           </Table>
         )}
-      </Card>
+      </section>
     </Page>
   );
 }

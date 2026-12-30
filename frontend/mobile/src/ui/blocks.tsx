@@ -15,8 +15,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
 import { RingMark } from './Logo';
+import { Scene, SceneName } from './Scene';
+import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '@/theme/theme';
-import { brand, maxContentWidth, motion, radius, space } from '@/theme/tokens';
+import { brand, font, maxContentWidth, motion, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 
 // ---------- Card ----------
@@ -123,6 +125,46 @@ export function StepBar({
   );
 }
 
+/** The same four steps as a ring around a photo, for places too small for the bar. */
+export function StepRing({
+  status,
+  size = 72,
+  children,
+}: {
+  status?: string;
+  size?: number;
+  children: React.ReactNode;
+}) {
+  const c = useTheme();
+  const s = stepOf(status);
+  const stroke = 4;
+  const r = (size - stroke) / 2;
+  const gap = 0.16; // radians left open between two steps, round caps included
+  const point = (angle: number) =>
+    `${size / 2 + r * Math.sin(angle)} ${size / 2 - r * Math.cos(angle)}`;
+  return (
+    <View
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        {[0, 1, 2, 3].map((i) => (
+          <Path
+            key={i}
+            d={`M ${point((i * Math.PI) / 2 + gap)} A ${r} ${r} 0 0 1 ${point(((i + 1) * Math.PI) / 2 - gap)}`}
+            stroke={s === 3 || i === s ? c.barNow : i < s ? c.barDone : c.barOff}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            fill="none"
+          />
+        ))}
+      </Svg>
+      {children}
+    </View>
+  );
+}
+
 /** The full tracker: bar plus "Step 3 of 4" and the next step, like a payment plan. */
 export function Tracker({ status }: { status?: string }) {
   const tr = useT();
@@ -140,7 +182,7 @@ export function Tracker({ status }: { status?: string }) {
         {s < 3 ? (
           <T v="small" muted>
             {tr.status.next}{' '}
-            <T v="small" style={{ fontFamily: 'Jost_600SemiBold' }}>
+            <T v="small" style={{ fontFamily: font.semibold }}>
               {tr.status.steps[s + 1]}
             </T>
           </T>
@@ -150,52 +192,9 @@ export function Tracker({ status }: { status?: string }) {
   );
 }
 
-// ---------- Big number tile ----------
-
-export function NumberTile({
-  value,
-  suffix,
-  label,
-  tone = 'surface',
-  icon,
-  onPress,
-}: {
-  value: string | number;
-  suffix?: string;
-  label: string;
-  tone?: 'surface' | 'hero';
-  icon?: IconName;
-  onPress?: () => void;
-}) {
-  const c = useTheme();
-  const fg = tone === 'hero' ? c.onHero : c.ink;
-  return (
-    <Card
-      tone={tone}
-      onPress={onPress}
-      style={styles.tile}
-      accessibilityLabel={`${value}${suffix ?? ''} ${label}`}
-    >
-      {icon ? <Icon name={icon} size={26} color={fg} /> : <View />}
-      <View>
-        <T v="number" color={fg}>
-          {value}
-          {suffix ? (
-            <T v="h2" color={fg} style={{ opacity: 0.8 }}>
-              {suffix}
-            </T>
-          ) : null}
-        </T>
-        <T v="small" color={tone === 'hero' ? c.onHero : c.muted} style={{ marginTop: 6 }}>
-          {label}
-        </T>
-      </View>
-    </Card>
-  );
-}
-
 // ---------- Before and after pair ----------
 
+/** The two photos of a cleanup side by side; when one is missing the other takes the width. */
 export function BeforeAfter({
   before,
   after,
@@ -212,75 +211,109 @@ export function BeforeAfter({
   return (
     <View style={[styles.pair, { height, backgroundColor: c.surface2 }, style]}>
       {before ? (
-        <Image
-          source={{ uri: before }}
-          style={styles.pairImg}
-          accessibilityLabel={tr.home.before}
-        />
-      ) : (
-        <View style={styles.pairImg} />
-      )}
+        <View style={styles.pairImg}>
+          <Image source={{ uri: before }} style={{ flex: 1 }} accessibilityLabel={tr.home.before} />
+          <View style={[styles.tag, { left: 10, backgroundColor: brand.white }]}>
+            <T v="caption" color={brand.black}>
+              {tr.home.before}
+            </T>
+          </View>
+        </View>
+      ) : null}
       {after ? (
-        <Image source={{ uri: after }} style={styles.pairImg} accessibilityLabel={tr.home.after} />
-      ) : (
-        <View style={styles.pairImg} />
-      )}
-      <View style={[styles.tag, { left: 10, backgroundColor: brand.white }]}>
-        <T v="caption" color={brand.black}>
-          {tr.home.before}
-        </T>
-      </View>
-      <View style={[styles.tag, { right: 10, backgroundColor: brand.sage }]}>
-        <T v="caption" color={brand.black}>
-          {tr.home.after}
-        </T>
-      </View>
+        <View style={styles.pairImg}>
+          <Image source={{ uri: after }} style={{ flex: 1 }} accessibilityLabel={tr.home.after} />
+          <View style={[styles.tag, { right: 10, backgroundColor: brand.sage }]}>
+            <T v="caption" color={brand.black}>
+              {tr.home.after}
+            </T>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 // ---------- Empty and message states ----------
 
+/**
+ * What a list, search or screen says when it has nothing to show. A whole empty screen or
+ * section gets a `scene`; a filter with no match gets the short form with an icon.
+ */
 export function Empty({
   title,
   body,
   action,
   onAction,
+  actionIcon,
+  secondary,
   icon,
+  scene,
 }: {
   title: string;
   body?: string;
   action?: string;
   onAction?: () => void;
+  actionIcon?: IconName;
+  secondary?: { label: string; onPress: () => void };
   icon?: IconName;
+  scene?: SceneName;
 }) {
   const c = useTheme();
   return (
-    <Card style={styles.empty}>
-      <View style={styles.emptyRow}>
-        {icon ? (
-          <View style={[styles.emptyIcon, { backgroundColor: c.surface2 }]}>
-            <Icon name={icon} size={26} />
-          </View>
-        ) : (
-          <RingMark size={52} />
-        )}
-        <View style={{ flex: 1 }}>
-          <T v="title">{title}</T>
-          {body ? (
-            <T v="small" muted style={{ marginTop: 4 }}>
-              {body}
+    <Card style={scene ? styles.emptyScene : undefined}>
+      {scene ? (
+        <>
+          <Scene name={scene} />
+          <View style={styles.emptyWords}>
+            <T v="h2" center accessibilityRole="header">
+              {title}
             </T>
-          ) : null}
+            {body ? (
+              <T v="body" muted center style={{ maxWidth: 400 }}>
+                {body}
+              </T>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <View style={styles.emptyRow}>
+          {icon ? (
+            <View style={[styles.emptyIcon, { backgroundColor: c.surface2 }]}>
+              <Icon name={icon} size={26} />
+            </View>
+          ) : (
+            <RingMark size={52} />
+          )}
+          <View style={{ flex: 1 }}>
+            <T v="title" accessibilityRole="header">
+              {title}
+            </T>
+            {body ? (
+              <T v="small" muted style={{ marginTop: 4 }}>
+                {body}
+              </T>
+            ) : null}
+          </View>
         </View>
-      </View>
+      )}
       {action && onAction ? (
         <Button
           label={action}
+          icon={actionIcon}
           onPress={onAction}
           variant="primary"
           full
           style={{ marginTop: space.lg }}
+        />
+      ) : null}
+      {secondary ? (
+        <Button
+          label={secondary.label}
+          onPress={secondary.onPress}
+          variant="tonal"
+          full
+          style={{ marginTop: space.sm }}
         />
       ) : null}
     </Card>
@@ -354,6 +387,7 @@ export function Skeleton({
 
 // ---------- Lists ----------
 
+/** A short list of settings or facts: a small heading, then each row as its own card. */
 export function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   const c = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
@@ -364,9 +398,9 @@ export function Group({ title, children }: { title?: string; children: React.Rea
           {title}
         </T>
       ) : null}
-      <View style={[styles.group, { backgroundColor: c.surface }]}>
+      <View style={{ gap: space.sm }}>
         {items.map((child, i) => (
-          <View key={i} style={i > 0 && { borderTopWidth: 1, borderTopColor: c.line }}>
+          <View key={i} style={[styles.group, { backgroundColor: c.surface }]}>
             {child}
           </View>
         ))}
@@ -616,7 +650,6 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', gap: 4 },
   seg: { flex: 1, height: 8, borderRadius: 4 },
   trackMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, gap: 8 },
-  tile: { flex: 1, minHeight: 150, justifyContent: 'space-between' },
   pair: { flexDirection: 'row', gap: 3, borderRadius: radius.card, overflow: 'hidden' },
   pairImg: { flex: 1, height: '100%' },
   tag: {
@@ -626,7 +659,14 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
-  empty: { gap: 0 },
+  emptyScene: { padding: 12 },
+  emptyWords: {
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 18,
+    paddingBottom: 8,
+    paddingHorizontal: 8,
+  },
   emptyRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   emptyIcon: {
     width: 52,
@@ -642,7 +682,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: radius.md,
   },
-  group: { borderRadius: radius.card, overflow: 'hidden' },
+  group: { borderRadius: 20, overflow: 'hidden' },
   row: {
     minHeight: 56,
     flexDirection: 'row',

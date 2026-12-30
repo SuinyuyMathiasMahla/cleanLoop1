@@ -2,14 +2,12 @@ import { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import {
-  useFonts,
-  Jost_400Regular,
-  Jost_500Medium,
-  Jost_600SemiBold,
-  Jost_700Bold,
-  Jost_800ExtraBold,
-} from '@expo-google-fonts/jost';
+import { useFonts } from 'expo-font';
+import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
+import { Figtree_500Medium } from '@expo-google-fonts/figtree/500Medium';
+import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
+import { Figtree_700Bold } from '@expo-google-fonts/figtree/700Bold';
+import { Figtree_800ExtraBold } from '@expo-google-fonts/figtree/800ExtraBold';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
@@ -34,7 +32,7 @@ function AuthGate() {
   useEffect(() => {
     if (!user) {
       useNotificationStore.getState().reset();
-      useReportStore.setState({ myReports: [], allReports: [] });
+      useReportStore.setState({ myReports: [], myLoaded: false, allReports: [] });
     }
   }, [user]);
 
@@ -79,11 +77,11 @@ export default function RootLayout() {
   const loadTheme = useThemeStore((s) => s.load);
   const loadLang = useLangStore((s) => s.load);
   const [fontsLoaded] = useFonts({
-    Jost_400Regular,
-    Jost_500Medium,
-    Jost_600SemiBold,
-    Jost_700Bold,
-    Jost_800ExtraBold,
+    Figtree_400Regular,
+    Figtree_500Medium,
+    Figtree_600SemiBold,
+    Figtree_700Bold,
+    Figtree_800ExtraBold,
   });
 
   useEffect(() => {

@@ -245,24 +245,6 @@ export async function reopenReport(
   }
 }
 
-export async function setLike(reportId: string, userId: string, liked: boolean): Promise<void> {
-  await dbUpdate({
-    TableName: REPORTS_TABLE,
-    Key: { reportId },
-    UpdateExpression: liked ? 'ADD likedBy :users' : 'DELETE likedBy :users',
-    ExpressionAttributeValues: { ':users': new Set([userId]) },
-  });
-}
-
-export async function appendComment(reportId: string, comment: Item): Promise<void> {
-  await dbUpdate({
-    TableName: REPORTS_TABLE,
-    Key: { reportId },
-    UpdateExpression: 'SET comments = list_append(if_not_exists(comments, :empty), :comment)',
-    ExpressionAttributeValues: { ':empty': [], ':comment': [comment] },
-  });
-}
-
 /**
  * Records that admins were alerted about a report nobody could be assigned to. Returns
  * false when they were already alerted within the cooldown, so they are not alerted again.

@@ -322,8 +322,6 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
         photoUrl,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
-        ...rules.likeSummary(report.likedBy, viewer.userId),
-        comments: report.comments ?? [],
       };
     }),
   );
@@ -432,40 +430,6 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   }
   await repo.deleteReport(report.reportId);
   return { reportId: report.reportId, deleted: true, imageDeleted: !!report.photoKey };
-}
-
-export async function toggleLike(caller: Caller | null, reportId: string | undefined) {
-  if (!caller) throw forbidden('Authentication required');
-  const report = await loadReport(reportId);
-  const { likeCount, likedByMe } = rules.likeSummary(report.likedBy, caller.userId);
-  const liked = !likedByMe;
-  await repo.setLike(report.reportId, caller.userId, liked);
-  return { reportId: report.reportId, liked, likeCount: likeCount + (liked ? 1 : -1) };
-}
-
-export async function addComment(
-  caller: Caller | null,
-  reportId: string | undefined,
-  text: unknown,
-) {
-  if (!caller) throw forbidden('Authentication required');
-  const body = rules.normalizeComment(text);
-  if (!reportId || !body) {
-    throw badRequest(
-      `reportId and a comment of 1-${rules.MAX_COMMENT_LENGTH} characters are required`,
-    );
-  }
-  const report = await loadReport(reportId);
-  const user = await repo.getUser(caller.userId);
-  const comment = {
-    commentId: crypto.randomUUID(),
-    userId: caller.userId,
-    name: user?.name ?? 'Community member',
-    text: body,
-    createdAt: new Date().toISOString(),
-  };
-  await repo.appendComment(report.reportId, comment);
-  return { comment };
 }
 
 /** Admin override. Any status from any status until SCRUM-47 switches on the target rules. */

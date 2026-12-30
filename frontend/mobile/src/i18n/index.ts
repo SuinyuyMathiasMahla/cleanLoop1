@@ -4,6 +4,12 @@ import { fr } from './fr';
 import { readSetting, readSettingSync, writeSetting } from '@/utils/storage';
 
 export type Lang = 'en' | 'fr';
+
+/** Each language under its own name, as people look for it. */
+export const LANGS: { key: Lang; label: string }[] = [
+  { key: 'en', label: 'English' },
+  { key: 'fr', label: 'Français' },
+];
 const KEY = 'cl-lang';
 const DICTS: Record<Lang, Dict> = { en, fr };
 

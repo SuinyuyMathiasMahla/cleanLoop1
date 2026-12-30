@@ -37,10 +37,10 @@ export function PageLoader({ height = 'h-64' }: { height?: string }) {
 
 export function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) {
   return (
-    <div className="space-y-3 p-5">
+    <div className="space-y-2">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center gap-4">
-          <div className="skeleton h-10 w-10 shrink-0 rounded-full" />
+        <div key={i} className="flex items-center gap-4 rounded-[20px] bg-surface px-5 py-4">
+          <div className="skeleton h-10 w-10 shrink-0 !rounded-full" />
           {Array.from({ length: Math.max(1, cols - 1) }).map((_, j) => (
             <div key={j} className="skeleton h-4 flex-1" />
           ))}
