@@ -20,6 +20,8 @@ export interface QueuedPayload {
   type: string;
   latitude?: number | null;
   longitude?: number | null;
+  locationSource?: 'gps' | 'manual';
+  locationPrecision?: 'exact' | 'area';
   address?: string;
   description?: string;
   guestName?: string;

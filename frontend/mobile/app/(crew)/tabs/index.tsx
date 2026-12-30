@@ -11,6 +11,7 @@ import { NextTaskCard, WorkCard } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
 import { brand, radius, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
+import { tileUrl } from '@/config/map.json';
 import { isOpen, sortBySchedule, taskIdOf } from '@/utils/tasks';
 import { AnyReport, reportIdOf } from '@/utils/reports';
 
@@ -180,13 +181,7 @@ export default function CrewHome() {
                     longitudeDelta: sites.length > 1 ? 0.06 : 0.015,
                   }}
                 >
-                  {UrlTile ? (
-                    <UrlTile
-                      urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      maximumZ={19}
-                      tileSize={256}
-                    />
-                  ) : null}
+                  {UrlTile ? <UrlTile urlTemplate={tileUrl} maximumZ={19} tileSize={256} /> : null}
                   {sites.map((r) => (
                     <Marker
                       key={reportIdOf(r)}

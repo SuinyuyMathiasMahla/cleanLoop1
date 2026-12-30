@@ -1,9 +1,21 @@
 import * as Location from 'expo-location';
+import type { Area } from '@/utils/areas';
 
 export interface LocationResult {
   latitude: number;
   longitude: number;
   address: string;
+}
+
+/** The place a report is sent with. */
+export interface Place extends LocationResult {
+  /** Found by the phone, or set by hand on the map. */
+  source: 'gps' | 'manual';
+  /** With `area` the position is only the middle of the area picked. */
+  precision: 'exact' | 'area';
+  /** What a place set by hand was made from, to change it again. */
+  landmark?: string;
+  area?: Area;
 }
 
 export async function requestLocationPermission(): Promise<boolean> {
@@ -25,6 +37,16 @@ export async function getCurrentLocation(): Promise<LocationResult> {
   const address = await reverseGeocode(latitude, longitude);
 
   return { latitude, longitude, address };
+}
+
+/** The position when the phone can give one now, without asking the person for anything. */
+export async function getLocationIfAllowed(): Promise<LocationResult | null> {
+  try {
+    const { status } = await Location.getForegroundPermissionsAsync();
+    return status === 'granted' ? await getCurrentLocation() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function reverseGeocode(latitude: number, longitude: number): Promise<string> {

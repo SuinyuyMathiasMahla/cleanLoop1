@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Image,
   ScrollView,
   StatusBar,
@@ -12,7 +13,12 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getCurrentLocation } from '@/services/location';
+import {
+  getCurrentLocation,
+  getLocationIfAllowed,
+  LocationResult,
+  Place,
+} from '@/services/location';
 import { getApiErrorMessage, Report, reportsApi } from '@/services/api';
 import { ReportPhoto, uploadReportPhoto, useReportStore } from '@/store/reportStore';
 import { isRetryable, useOutboxStore } from '@/store/outboxStore';
@@ -22,25 +28,22 @@ import { Button, IconButton } from '@/ui/Button';
 import { Banner, Card, Chip } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, IconName, Press, T, haptic } from '@/ui/core';
+import { PlacePicker } from './PlacePicker';
 import { StepThread, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
 import { brand, radius, space } from '@/theme/tokens';
 import { timeAgo, useT } from '@/i18n';
 import { randomKey } from '@/utils/randomKey';
 import { maxPerReport } from '@/config/photos.json';
+import { gpsRetrySeconds } from '@/config/map.json';
 import { ownReportOf, reportIdOf, statusSentence } from '@/utils/reports';
 
 type Kind = 'overflow_bin' | 'illegal_dumping';
-type Step = 'camera' | 'compose' | 'done';
+type Step = 'camera' | 'place' | 'compose' | 'done';
 type PhotoState = 'sending' | 'sent' | 'waiting';
 interface Shot {
   id: string;
   uri: string;
-}
-interface Place {
-  latitude: number;
-  longitude: number;
-  address: string;
 }
 
 const NOTE_MAX = 500;
@@ -51,7 +54,8 @@ const SMALL_SCREEN = 740;
  * sending, up to the limit in config/photos.json. Once the type is chosen the
  * app asks whether the place is already reported. If it is, the person can say "me too"
  * and save their data; if not, the photos start uploading, so sending is quick by the time
- * a note is typed. Citizens and guests share it; guests may add a name and phone and get a
+ * a note is typed. When the phone cannot find the place, or finds it wrong, it is set by
+ * hand (PlacePicker). Citizens and guests share it; guests may add a name and phone and get a
  * report code at the end.
  */
 export function ReportFlow({
@@ -91,6 +95,10 @@ export function ReportFlow({
   const [phone, setPhone] = useState('');
   const [place, setPlace] = useState<Place | null>(null);
   const [locating, setLocating] = useState(false);
+  // What the phone itself found; offered once when the place was set by hand without it
+  const [gps, setGps] = useState<LocationResult | null>(null);
+  const [offerClosed, setOfferClosed] = useState(false);
+  const [placeFrom, setPlaceFrom] = useState<Step>('compose');
   const [error, setError] = useState('');
   const [sentId, setSentId] = useState<string | undefined>();
   const [sentAt, setSentAt] = useState('');
@@ -109,16 +117,43 @@ export function ReportFlow({
   const [asked, setAsked] = useState(false);
   const [joining, setJoining] = useState(false);
 
+  /** A place set by hand stays; what the phone found is then only offered. */
+  const foundPlace = useCallback((found: LocationResult | null) => {
+    setGps(found);
+    setPlace((now) =>
+      now?.source === 'manual' ? now : found && { ...found, source: 'gps', precision: 'exact' },
+    );
+  }, []);
+
   const locate = useCallback(async () => {
     setLocating(true);
     try {
-      setPlace(await getCurrentLocation());
+      foundPlace(await getCurrentLocation());
     } catch {
-      setPlace(null);
+      foundPlace(null);
     } finally {
       setLocating(false);
     }
-  }, []);
+  }, [foundPlace]);
+
+  const byHand = place?.source === 'manual';
+  const waitForGps = step === 'compose' && byHand && !gps && !offerClosed;
+  useEffect(() => {
+    if (!waitForGps) return;
+    let current = true;
+    const look = async () => {
+      const found = await getLocationIfAllowed();
+      if (current && found) foundPlace(found);
+    };
+    const timer = setInterval(look, gpsRetrySeconds * 1000);
+    // Back from the phone's settings, where location may have been turned on
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && look());
+    return () => {
+      current = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [waitForGps, foundPlace]);
 
   useFocusEffect(
     useCallback(() => {
@@ -137,15 +172,17 @@ export function ReportFlow({
   }, [guest]);
 
   useEffect(() => {
-    if (step !== 'compose' || !kind || locating) return;
+    if (step !== 'compose' || !kind || (locating && !place)) return;
     let current = true;
-    const known = place
-      ? reportsApi.getNearby(kind, place.latitude, place.longitude).then(
-          ({ data }) => data.report,
-          // No signal, or an API without it: report as usual, and the server groups it
-          () => null,
-        )
-      : Promise.resolve(null);
+    // The middle of an area says nothing about what is reported around it
+    const known =
+      place?.precision === 'exact'
+        ? reportsApi.getNearby(kind, place.latitude, place.longitude).then(
+            ({ data }) => data.report,
+            // No signal, or an API without it: report as usual, and the server groups it
+            () => null,
+          )
+        : Promise.resolve(null);
     known.then((report) => {
       if (!current) return;
       setNear(report);
@@ -168,6 +205,13 @@ export function ReportFlow({
     const timer = setTimeout(() => setStep('done'), 650);
     return () => clearTimeout(timer);
   }, [sendState]);
+
+  function openPlace() {
+    setPlaceFrom(step);
+    setReady(false);
+    setError('');
+    setStep('place');
+  }
 
   function openCamera(replace: number | null) {
     setRetaking(replace);
@@ -202,7 +246,10 @@ export function ReportFlow({
     setQueued(false);
     setSendState('idle');
     setReady(false);
+    setPlace(null);
+    setOfferClosed(false);
     setStep('camera');
+    locate();
   }
 
   async function capture() {
@@ -265,12 +312,7 @@ export function ReportFlow({
       shake();
       return setError(tr.report.kindNeeded);
     }
-    if (!place) {
-      shake();
-      setError(tr.report.placeNeeded);
-      locate();
-      return;
-    }
+    if (!place) return openPlace();
     setError('');
     setJoining(!!sameAs);
     setSendState('loading');
@@ -278,6 +320,8 @@ export function ReportFlow({
       type: kind,
       latitude: place.latitude,
       longitude: place.longitude,
+      locationSource: place.source,
+      locationPrecision: place.precision,
       address: place.address,
       description:
         [details.join(', '), note.trim()].filter(Boolean).join('. ').slice(0, NOTE_MAX) ||
@@ -327,14 +371,25 @@ export function ReportFlow({
 
   const placeChip = (
     <View style={styles.place} accessibilityLiveRegion="polite">
-      {locating ? (
-        <ActivityIndicator size="small" color={brand.forest} />
-      ) : (
-        <Icon name={place ? 'pinOn' : 'pin'} size={18} color={brand.black} />
-      )}
-      <T v="label" color={brand.black} numberOfLines={1} style={{ flexShrink: 1 }}>
-        {locating ? tr.report.locating : place ? place.address : tr.report.noPlace}
-      </T>
+      <Press
+        onPress={openPlace}
+        disabled={sendState !== 'idle'}
+        accessibilityRole="button"
+        accessibilityLabel={
+          place ? `${place.address}. ${tr.report.changePlace}` : tr.report.setPlace
+        }
+        style={styles.placeName}
+      >
+        {locating && !place ? (
+          <ActivityIndicator size="small" color={brand.forest} />
+        ) : (
+          <Icon name={place ? 'pinOn' : 'pin'} size={18} color={brand.black} />
+        )}
+        <T v="label" color={brand.black} numberOfLines={1} style={{ flexShrink: 1 }}>
+          {place ? place.address : locating ? tr.report.locating : tr.report.setPlace}
+        </T>
+        {place ? <Icon name="edit" size={16} color={brand.black} /> : null}
+      </Press>
       {!locating && !place ? (
         <Press
           onPress={locate}
@@ -347,6 +402,22 @@ export function ReportFlow({
       ) : null}
     </View>
   );
+
+  if (step === 'place') {
+    const back = () => setStep(placeFrom);
+    return (
+      <PlacePicker
+        start={place}
+        onBack={back}
+        onDone={(next) => {
+          setPlace(next);
+          // They saw where the phone put them and chose another spot
+          setOfferClosed(!!gps);
+          back();
+        }}
+      />
+    );
+  }
 
   // ---------- 1. Full-screen live camera ----------
   if (step === 'camera') {
@@ -666,6 +737,33 @@ export function ReportFlow({
           </View>
         ) : null}
 
+        {byHand && gps && !offerClosed ? (
+          <Card style={{ gap: space.md }}>
+            <View style={styles.near} accessibilityLiveRegion="polite">
+              <Icon name="pinOn" size={24} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <T v="title">{tr.report.gpsFound}</T>
+                <T v="small" muted>
+                  {gps.address}
+                </T>
+              </View>
+            </View>
+            <View style={styles.offer}>
+              <Button
+                label={tr.report.gpsUse}
+                small
+                onPress={() => setPlace({ ...gps, source: 'gps', precision: 'exact' })}
+              />
+              <Button
+                label={tr.report.gpsKeep}
+                variant="tonal"
+                small
+                onPress={() => setOfferClosed(true)}
+              />
+            </View>
+          </Card>
+        ) : null}
+
         <T v="h1" accessibilityRole="header">
           {tr.report.whatQ}
         </T>
@@ -825,6 +923,8 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: brand.white,
   },
+  placeName: { flexShrink: 1, height: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  offer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   camBottom: {
     position: 'absolute',
     left: 0,
