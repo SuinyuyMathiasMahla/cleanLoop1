@@ -295,6 +295,7 @@ export interface Task {
   addresses: string[];
   notes?: string;
   evidencePhotoKeys?: string[];
+  priority?: 'urgent' | 'high' | 'medium' | 'low';
   crewRoster?: { userId: string; name: string; isLead: boolean }[];
   companionAttendance?: { userId: string; name: string; present: boolean; markedAt: string }[];
 }

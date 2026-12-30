@@ -445,6 +445,7 @@ export const fr: Dict = {
       cancelled: 'Annulée',
       overdue: 'En retard',
     },
+    priority: { urgent: 'Urgent', high: 'Prioritaire' },
     due: (d: string) => `Pour le ${d}`,
     attendance: 'Présences',
     attendanceLead: 'Marquez chaque équipier présent ou absent avant de finir.',

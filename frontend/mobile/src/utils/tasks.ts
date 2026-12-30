@@ -10,6 +10,7 @@ export interface TaskLike {
   crewMemberIds?: string[];
   crewLeadId?: string;
   reportIds?: string[];
+  priority?: string;
 }
 
 /** Backend already scopes tasks to the caller; this is a client-side safety net. */
@@ -49,10 +50,19 @@ export function onTimeRate(tasks: TaskLike[]): number | null {
   return Math.round((onTime.length / done.length) * 100);
 }
 
+const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const rank = (task: TaskLike) => {
+  const at = PRIORITIES.indexOf(task.priority ?? 'medium');
+  return at < 0 ? PRIORITIES.indexOf('medium') : at;
+};
+
+/** The task under way first, then open work by urgency and plan, then finished work. */
 export function sortBySchedule<T extends TaskLike>(tasks: T[]): T[] {
   return [...tasks].sort((a, b) => {
     if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
     if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+    if (isOpen(a) !== isOpen(b)) return isOpen(a) ? -1 : 1;
+    if (isOpen(a) && rank(a) !== rank(b)) return rank(a) - rank(b);
     return new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime();
   });
 }

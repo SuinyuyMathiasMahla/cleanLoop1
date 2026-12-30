@@ -423,6 +423,7 @@ export const en = {
       cancelled: 'Cancelled',
       overdue: 'Overdue',
     } as Record<string, string>,
+    priority: { urgent: 'Urgent', high: 'High priority' },
     due: (d: string) => `Due ${d}`,
     attendance: 'Who came',
     attendanceLead: 'Mark each companion present or absent before you finish.',

@@ -9,7 +9,7 @@ import { useCurrentTask } from '@/store/taskStore';
 import { useTheme } from '@/theme/theme';
 import { brand, font, radius } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
-import { isOverdue, taskIdOf } from '@/utils/tasks';
+import { isOpen, isOverdue, taskIdOf } from '@/utils/tasks';
 
 export function TaskStatusTag({ task }: { task: Task }) {
   const tr = useT();
@@ -41,6 +41,29 @@ export function TaskStatusTag({ task }: { task: Task }) {
   );
 }
 
+/** Work that should go first. Medium and low say nothing, so the marked ones stand out. */
+export function PriorityTag({ task }: { task: Task }) {
+  const tr = useT();
+  const c = useTheme();
+  if (!isOpen(task) || (task.priority !== 'urgent' && task.priority !== 'high')) return null;
+  const urgent = task.priority === 'urgent';
+  const color = urgent ? c.onPrimary : c.ink;
+  return (
+    <View
+      style={[
+        styles.tag,
+        styles.meta,
+        urgent ? { backgroundColor: c.primary } : { borderWidth: 1, borderColor: c.line },
+      ]}
+    >
+      <Icon name="flag" size={14} color={color} />
+      <T v="caption" color={color} style={{ fontFamily: font.semibold }}>
+        {tr.crew.priority[task.priority]}
+      </T>
+    </View>
+  );
+}
+
 /** A task as one card: status, title, place, when and how many reports. */
 export function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
   const tr = useT();
@@ -48,11 +71,22 @@ export function TaskCard({ task, onPress }: { task: Task; onPress: () => void })
   return (
     <Card
       onPress={onPress}
-      accessibilityLabel={`${task.title}, ${tr.crew.taskStatus[task.status] ?? ''}`}
+      accessibilityLabel={[
+        task.title,
+        tr.crew.taskStatus[task.status],
+        isOpen(task) && (task.priority === 'urgent' || task.priority === 'high')
+          ? tr.crew.priority[task.priority]
+          : '',
+      ]
+        .filter(Boolean)
+        .join(', ')}
       style={{ gap: 8 }}
     >
       <View style={styles.top}>
-        <TaskStatusTag task={task} />
+        <View style={[styles.meta, { flexWrap: 'wrap', flexShrink: 1 }]}>
+          <TaskStatusTag task={task} />
+          <PriorityTag task={task} />
+        </View>
         <Icon name="chevronRight" size={20} color={c.muted} />
       </View>
       <T v="title" numberOfLines={2}>
@@ -103,6 +137,9 @@ export function NextTaskCard({
         <T v="small" color={brand.sage}>
           {isOverdue(task) ? tr.crew.overdue : formatDate(tr, task.scheduledAt)} ·{' '}
           {formatTime(tr, task.scheduledAt)}
+          {task.priority === 'urgent' || task.priority === 'high'
+            ? ` · ${tr.crew.priority[task.priority]}`
+            : ''}
         </T>
         <T v="h2" color={c.onHero}>
           {task.title}
