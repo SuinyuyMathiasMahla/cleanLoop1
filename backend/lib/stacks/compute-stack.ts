@@ -83,6 +83,11 @@ export class ComputeStack extends cdk.Stack {
       fs.readFileSync(path.join(__dirname, '../../config/grouping.json'), 'utf8'),
     ) as { radiusMetres: number; windowHours: number; mergeRadiusMetres: number };
 
+    // The app keeps the same number in frontend/mobile/src/config/photos.json
+    const photos = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../config/photos.json'), 'utf8'),
+    ) as { maxPerReport: number };
+
     // -- Reports Handler -------------------------------------------------------
     this.reportsHandler = new lambdaNodejs.NodejsFunction(this, 'ReportsHandler', {
       functionName: `cleanloop-reports-${stage}`,
@@ -94,6 +99,7 @@ export class ComputeStack extends cdk.Stack {
         GROUP_RADIUS_METRES: String(grouping.radiusMetres),
         GROUP_WINDOW_HOURS: String(grouping.windowHours),
         MERGE_RADIUS_METRES: String(grouping.mergeRadiusMetres),
+        MAX_REPORT_PHOTOS: String(photos.maxPerReport),
       },
       timeout: cdk.Duration.seconds(29),
       memorySize: 256,

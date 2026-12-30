@@ -4,7 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { reportsApi, getApiErrorMessage } from '@/services/api';
 import { useReportStore } from '@/store/reportStore';
 import { BackHeader, Screen } from '@/ui/Screen';
-import { Banner, BeforeAfter, Skeleton, Tracker } from '@/ui/blocks';
+import { Banner, BeforeAfter, PhotoRow, Skeleton, Tracker } from '@/ui/blocks';
 import { Button } from '@/ui/Button';
 import { Icon, T } from '@/ui/core';
 import { Said, StepThread } from '@/components/reports';
@@ -15,6 +15,7 @@ import {
   AnyReport,
   afterPhoto,
   isCleaned,
+  reportPhotos,
   reportIdOf,
   statusSentence,
   wardOf,
@@ -82,6 +83,8 @@ export default function ReportDetail() {
     onSite: null,
     cleaned: report.completedAt ?? null,
   };
+  const photos = reportPhotos(report);
+  const beforeAfter = done && !!afterPhoto(report);
   const after = (report.evidencePhotoUrls ?? []).filter(Boolean);
 
   async function share() {
@@ -95,15 +98,11 @@ export default function ReportDetail() {
   return (
     <Screen header={<BackHeader title={place} />} refreshing={loading} onRefresh={load}>
       <View style={{ gap: space.xl }}>
-        {done && afterPhoto(report) ? (
-          <BeforeAfter before={report.photoUrl} after={afterPhoto(report)} height={220} />
-        ) : report.photoUrl ? (
-          <Image
-            source={{ uri: report.photoUrl }}
-            style={[styles.photo, { backgroundColor: c.surface2 }]}
-            accessibilityLabel={typeLabel(tr, report.type)}
-          />
-        ) : null}
+        {beforeAfter ? (
+          <BeforeAfter before={photos[0]} after={afterPhoto(report)} height={220} />
+        ) : (
+          <PhotoRow uris={photos} label={typeLabel(tr, report.type)} />
+        )}
 
         <View style={{ gap: 8 }}>
           <T v="h1" style={{ fontSize: 34, lineHeight: 37 }} accessibilityRole="header">
@@ -159,24 +158,19 @@ export default function ReportDetail() {
             status={status}
             steps={steps}
             extra={{
-              reported: report.description ? <Said>{report.description}</Said> : undefined,
-              // The first photo is already the "after" at the top
+              // Beside the before and after at the top, which show the first photo of each
+              reported:
+                report.description || (beforeAfter && photos.length > 1) ? (
+                  <View style={{ gap: 8 }}>
+                    {report.description ? <Said>{report.description}</Said> : null}
+                    {beforeAfter ? (
+                      <MorePhotos uris={photos.slice(1)} label={typeLabel(tr, report.type)} />
+                    ) : null}
+                  </View>
+                ) : undefined,
               cleaned:
                 after.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 8 }}
-                  >
-                    {after.slice(1).map((uri) => (
-                      <Image
-                        key={uri}
-                        source={{ uri }}
-                        style={styles.after}
-                        accessibilityLabel={tr.reports.proofTitle}
-                      />
-                    ))}
-                  </ScrollView>
+                  <MorePhotos uris={after.slice(1)} label={tr.reports.proofTitle} />
                 ) : undefined,
             }}
           />
@@ -192,9 +186,23 @@ export default function ReportDetail() {
   );
 }
 
+/** The other photos of a step, small, under its line in the thread. */
+function MorePhotos({ uris, label }: { uris: string[]; label: string }) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: 8 }}
+    >
+      {uris.map((uri) => (
+        <Image key={uri} source={{ uri }} style={styles.small} accessibilityLabel={label} />
+      ))}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  photo: { width: '100%', height: 220, borderRadius: radius.card },
   meta: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  after: { width: 96, height: 96, borderRadius: radius.md },
+  small: { width: 96, height: 96, borderRadius: radius.md },
 });

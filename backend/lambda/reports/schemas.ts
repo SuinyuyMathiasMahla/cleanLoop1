@@ -14,6 +14,8 @@ export const createReportBody = body({
   description: text(2000).optional(),
   guestName: text(120).nullable().optional(),
   guestPhone: text(40).nullable().optional(),
+  photoKeys: z.array(text(500)).max(20).optional(),
+  // From app versions that send one photo
   photoKey: text(500).nullable().optional(),
   clientKey: z
     .string()

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  ScrollView,
   StatusBar,
   StyleSheet,
   useWindowDimensions,
@@ -13,7 +14,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getCurrentLocation } from '@/services/location';
 import { getApiErrorMessage, Report, reportsApi } from '@/services/api';
-import { uploadReportPhoto, useReportStore } from '@/store/reportStore';
+import { ReportPhoto, uploadReportPhoto, useReportStore } from '@/store/reportStore';
 import { isRetryable, useOutboxStore } from '@/store/outboxStore';
 import { useGuestReportStore } from '@/store/guestReportStore';
 import { BackHeader, Screen } from '@/ui/Screen';
@@ -26,11 +27,16 @@ import { useTheme } from '@/theme/theme';
 import { brand, radius, space } from '@/theme/tokens';
 import { timeAgo, useT } from '@/i18n';
 import { randomKey } from '@/utils/randomKey';
+import { maxPerReport } from '@/config/photos.json';
 import { ownReportOf, reportIdOf, statusSentence } from '@/utils/reports';
 
 type Kind = 'overflow_bin' | 'illegal_dumping';
 type Step = 'camera' | 'compose' | 'done';
-type PhotoState = 'idle' | 'sending' | 'sent' | 'waiting';
+type PhotoState = 'sending' | 'sent' | 'waiting';
+interface Shot {
+  id: string;
+  uri: string;
+}
 interface Place {
   latitude: number;
   longitude: number;
@@ -41,9 +47,10 @@ const NOTE_MAX = 500;
 const SMALL_SCREEN = 740;
 
 /**
- * Reporting in two taps: take the photo, say what it is, send. Once the type is chosen the
+ * Reporting in two taps: take a photo, say what it is, send. More photos can be added before
+ * sending, up to the limit in config/photos.json. Once the type is chosen the
  * app asks whether the place is already reported. If it is, the person can say "me too"
- * and save their data; if not, the photo starts uploading, so sending is quick by the time
+ * and save their data; if not, the photos start uploading, so sending is quick by the time
  * a note is typed. Citizens and guests share it; guests may add a name and phone and get a
  * report code at the end.
  */
@@ -69,7 +76,13 @@ export function ReportFlow({
   const [ready, setReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [step, setStep] = useState<Step>('camera');
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Shot[]>([]);
+  // The photo shown large, which "Retake" and "Remove" are about
+  const [shown, setShown] = useState(0);
+  // The photo the next shot replaces; null adds one
+  const [retaking, setRetaking] = useState<number | null>(null);
+  // Whether the camera was opened from the photos, so its back button returns to them
+  const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<Kind | null>(null);
   const [details, setDetails] = useState<string[]>([]);
   const [note, setNote] = useState('');
@@ -87,10 +100,13 @@ export function ReportFlow({
   const { style: shakeStyle, shake } = useShake();
   // One key per report: every try, and the outbox after it, sends the same one
   const [clientKey, setClientKey] = useState(randomKey);
-  const upload = useRef<Promise<string | undefined> | null>(null);
-  const [photoState, setPhotoState] = useState<PhotoState>('idle');
+  // Uploads by photo, in the order they started
+  const uploads = useRef(new Map<string, Promise<string | undefined>>());
+  const [photoStates, setPhotoStates] = useState<Record<string, PhotoState>>({});
   // The open report this one would be grouped with, and whether the person joined it
   const [near, setNear] = useState<Report | null>(null);
+  // The answer about the place is in, so a report that joins none may upload its photos
+  const [asked, setAsked] = useState(false);
   const [joining, setJoining] = useState(false);
 
   const locate = useCallback(async () => {
@@ -121,7 +137,7 @@ export function ReportFlow({
   }, [guest]);
 
   useEffect(() => {
-    if (step !== 'compose' || !photo || !kind || locating) return;
+    if (step !== 'compose' || !kind || locating) return;
     let current = true;
     const known = place
       ? reportsApi.getNearby(kind, place.latitude, place.longitude).then(
@@ -133,14 +149,19 @@ export function ReportFlow({
     known.then((report) => {
       if (!current) return;
       setNear(report);
-      if (!report && !upload.current) startUpload(photo);
+      setAsked(true);
     });
     return () => {
       current = false;
     };
+  }, [step, kind, place, locating]);
+
+  useEffect(() => {
+    if (step !== 'compose' || !asked || near) return;
+    for (const shot of photos) if (!uploads.current.has(shot.id)) startUpload(shot);
     // startUpload only reads the photo it is given.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, photo, kind, place, locating]);
+  }, [step, asked, near, photos]);
 
   useEffect(() => {
     if (sendState !== 'done') return;
@@ -148,15 +169,29 @@ export function ReportFlow({
     return () => clearTimeout(timer);
   }, [sendState]);
 
-  function dropUpload() {
-    upload.current = null;
-    setPhotoState('idle');
+  function openCamera(replace: number | null) {
+    setRetaking(replace);
+    setAdding(true);
+    setReady(false);
+    setStep('camera');
+  }
+
+  function removeShown() {
+    uploads.current.delete(photos[shown].id);
+    setPhotos(photos.filter((_, i) => i !== shown));
+    setShown(Math.max(0, shown - 1));
+    haptic();
   }
 
   function reset() {
     setClientKey(randomKey());
-    dropUpload();
-    setPhoto(null);
+    uploads.current.clear();
+    setPhotoStates({});
+    setPhotos([]);
+    setShown(0);
+    setRetaking(null);
+    setAdding(false);
+    setAsked(false);
     setKind(null);
     setDetails([]);
     setNote('');
@@ -171,16 +206,21 @@ export function ReportFlow({
   }
 
   async function capture() {
-    if (!cam.current || !ready || capturing) return;
+    if (!cam.current || !ready || capturing || full) return;
     setCapturing(true);
     try {
       const shot = await cam.current.takePictureAsync({ quality: 0.7 });
       if (shot?.uri) {
-        dropUpload();
-        setPhoto(shot.uri);
+        const at = retaking ?? photos.length;
+        const next = [...photos];
+        if (retaking !== null) uploads.current.delete(photos[retaking].id);
+        next[at] = { id: randomKey(), uri: shot.uri };
+        setPhotos(next);
+        setShown(at);
         haptic('medium');
         setError('');
-        setStep('compose');
+        // The first photo goes straight on; after it the camera stays for as many as they want
+        if (!photos.length || retaking !== null || next.length >= maxPerReport) setStep('compose');
       }
     } catch {
       setError(tr.common.error);
@@ -189,31 +229,38 @@ export function ReportFlow({
     }
   }
 
-  function startUpload(uri: string) {
-    setPhotoState('sending');
-    const sending = uploadReportPhoto(uri, guest).then(
-      (key) => {
-        if (upload.current === sending) setPhotoState('sent');
+  function startUpload({ id, uri }: Shot) {
+    const mark = (state: PhotoState) => setPhotoStates((all) => ({ ...all, [id]: state }));
+    mark('sending');
+    // One at a time: on a weak connection the first photos arrive instead of none
+    const before = [...uploads.current.values()].at(-1);
+    const sending = Promise.resolve(before).then(async () => {
+      if (!uploads.current.has(id)) return undefined;
+      try {
+        const key = await uploadReportPhoto(uri, guest);
+        mark('sent');
         return key;
-      },
-      () => {
+      } catch {
         // No signal: sending the report tries again, and the outbox after that
-        if (upload.current === sending) setPhotoState('waiting');
+        mark('waiting');
         return undefined;
-      },
-    );
-    upload.current = sending;
+      }
+    });
+    uploads.current.set(id, sending);
   }
 
   function choose(k: Kind) {
-    if (k !== kind) setNear(null);
+    if (k !== kind) {
+      setNear(null);
+      setAsked(false);
+    }
     setKind(k);
     setError('');
   }
 
   /** Sends the report, or joins the open one at the same place when `sameAs` names it. */
   async function send(sameAs?: string) {
-    if (!photo) return setError(tr.report.photoNeeded);
+    if (!photos.length) return setError(tr.report.photoNeeded);
     if (!kind) {
       shake();
       return setError(tr.report.kindNeeded);
@@ -235,15 +282,20 @@ export function ReportFlow({
       description:
         [details.join(', '), note.trim()].filter(Boolean).join('. ').slice(0, NOTE_MAX) ||
         undefined,
-      photo: sameAs ? undefined : photo,
       sameAs,
       guestName: name.trim() || undefined,
       guestPhone: phone.trim() || undefined,
       clientKey,
     };
+    let toSend: ReportPhoto[] = [];
     try {
-      const withPhoto = sameAs ? payload : { ...payload, photoKey: await upload.current };
-      const id = guest ? await submitGuestReport(withPhoto) : await submitReport(withPhoto);
+      if (!sameAs) {
+        toSend = await Promise.all(
+          photos.map(async ({ id, uri }) => ({ uri, key: await uploads.current.get(id) })),
+        );
+      }
+      const data = { ...payload, photos: toSend };
+      const id = guest ? await submitGuestReport(data) : await submitReport(data);
       if (guest && id)
         useGuestReportStore.getState().remember({ code: id, address: place.address, type: kind });
       setSentId(id);
@@ -252,8 +304,7 @@ export function ReportFlow({
     } catch (err) {
       if (isRetryable(err)) {
         try {
-          const { photo: shot, ...rest } = payload;
-          await useOutboxStore.getState().add(guest ? 'guest' : 'citizen', rest, shot);
+          await useOutboxStore.getState().add(guest ? 'guest' : 'citizen', payload, toSend);
           setQueued(true);
           setSendState('done');
           return;
@@ -264,14 +315,15 @@ export function ReportFlow({
       setSendState('idle');
       shake();
       if (sameAs && (err as { response?: { status?: number } }).response?.status === 409) {
-        // Cleaned while they were looking: their own photo is what counts now
+        // Cleaned while they were looking: their own photos are what count now
         setNear(null);
-        startUpload(photo);
         return setError(tr.report.sameClosed);
       }
       setError(`${tr.report.failed}. ${getApiErrorMessage(err)}`);
     }
   }
+
+  const full = retaking === null && photos.length >= maxPerReport;
 
   const placeChip = (
     <View style={styles.place} accessibilityLiveRegion="polite">
@@ -333,31 +385,68 @@ export function ReportFlow({
           />
         ) : null}
         <View style={[styles.camTop, { paddingTop: insets.top + 10 }]}>
-          <IconButton icon="chevronLeft" label={tr.common.back} variant="glass" onPress={onExit} />
+          <IconButton
+            icon="chevronLeft"
+            label={tr.common.back}
+            variant="glass"
+            onPress={adding ? () => setStep('compose') : onExit}
+          />
           {placeChip}
         </View>
         <View style={[styles.camBottom, { paddingBottom: insets.bottom + 28 }]}>
           {error ? <Banner text={error} /> : null}
           <View style={styles.aim}>
             <T v="label" color={brand.white} center>
-              {tr.report.aim}
+              {full
+                ? tr.report.aimFull(maxPerReport)
+                : photos.length && retaking === null
+                  ? tr.report.aimMore
+                  : tr.report.aim}
             </T>
           </View>
-          <Press
-            onPress={capture}
-            disabled={!ready || capturing}
-            strength="medium"
-            scaleTo={0.9}
-            accessibilityRole="button"
-            accessibilityLabel={tr.report.shutter}
-            style={styles.shutter}
-          >
-            {capturing ? (
-              <ActivityIndicator color={brand.white} />
-            ) : (
-              <View style={styles.shutterInner} />
-            )}
-          </Press>
+          <View style={styles.shutterRow}>
+            <View style={styles.side}>
+              {photos.length && retaking === null ? (
+                <View
+                  accessible
+                  accessibilityLiveRegion="polite"
+                  accessibilityLabel={tr.report.photoN(photos.length, maxPerReport)}
+                >
+                  <Image source={{ uri: photos[photos.length - 1].uri }} style={styles.lastShot} />
+                  <View style={styles.shotCount}>
+                    <T v="caption" color={brand.black}>
+                      {photos.length}/{maxPerReport}
+                    </T>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+            <Press
+              onPress={capture}
+              disabled={!ready || capturing || full}
+              strength="medium"
+              scaleTo={0.9}
+              accessibilityRole="button"
+              accessibilityLabel={tr.report.shutter}
+              style={[styles.shutter, full && { opacity: 0.4 }]}
+            >
+              {capturing ? (
+                <ActivityIndicator color={brand.white} />
+              ) : (
+                <View style={styles.shutterInner} />
+              )}
+            </Press>
+            <View style={styles.side}>
+              {photos.length ? (
+                <Button
+                  label={tr.report.donePhotos}
+                  variant="light"
+                  small
+                  onPress={() => setStep('compose')}
+                />
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
     );
@@ -365,7 +454,7 @@ export function ReportFlow({
 
   // On a small phone the photo makes room, so "me too" is seen without scrolling
   const photoHeight =
-    near && height < SMALL_SCREEN ? 120 : Math.max(150, Math.min(300, Math.round(height * 0.27)));
+    near && height < SMALL_SCREEN ? 120 : Math.max(130, Math.min(300, Math.round(height * 0.24)));
 
   // ---------- 3. Sent ----------
   if (step === 'done') {
@@ -413,7 +502,18 @@ export function ReportFlow({
                     : tr.report.sentBody}
               </T>
             </View>
-            {photo && !joining ? <Image source={{ uri: photo }} style={styles.sentPhoto} /> : null}
+            {photos.length && !joining ? (
+              <View>
+                <Image source={{ uri: photos[0].uri }} style={styles.sentPhoto} />
+                {photos.length > 1 ? (
+                  <View style={[styles.shotCount, styles.sentCount]}>
+                    <T v="caption" color={brand.black}>
+                      +{photos.length - 1}
+                    </T>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
           {guest && sentId ? (
             <Card tone="hero">
@@ -456,18 +556,27 @@ export function ReportFlow({
     { key: 'overflow_bin', label: tr.types.overflow, hint: tr.types.overflowHint, icon: 'bin' },
     { key: 'illegal_dumping', label: tr.types.dumping, hint: tr.types.dumpingHint, icon: 'dump' },
   ];
-  const photoSays: { icon: IconName; text: string } | null = {
-    idle: null,
-    sending: { icon: 'upload' as const, text: tr.report.photoSending },
-    sent: { icon: 'check' as const, text: tr.report.photoSent },
-    waiting: { icon: 'offline' as const, text: tr.report.photoWaiting },
-  }[photoState];
+  // All the photos in one line: still sending, or kept for later, before all sent
+  const states = photos.map(({ id }) => photoStates[id]);
+  const n = photos.length;
+  const photoSays: { icon: IconName; text: string } | null = states.includes('sending')
+    ? { icon: 'upload', text: tr.report.photoSending(n) }
+    : states.includes('waiting')
+      ? { icon: 'offline', text: tr.report.photoWaiting(n) }
+      : n > 0 && states.every((s) => s === 'sent')
+        ? { icon: 'check', text: tr.report.photoSent(n) }
+        : null;
   const own = near && !guest ? ownReportOf(myReports, near) : undefined;
   const busy = sendState !== 'idle';
+  // Back from here is back to the first step, with the photos kept
+  const onBack = () => {
+    openCamera(null);
+    setAdding(false);
+  };
 
   return (
     <Screen
-      header={<BackHeader title={tr.report.title} onBack={() => setStep('camera')} />}
+      header={<BackHeader title={tr.report.title} onBack={onBack} />}
       footer={
         <Animated.View style={[{ gap: space.sm, paddingTop: space.md }, shakeStyle]}>
           {error ? <Banner icon="danger" text={error} /> : null}
@@ -483,33 +592,77 @@ export function ReportFlow({
       }
     >
       <View style={{ gap: space.lg }}>
-        {photo ? (
-          <View>
-            <Image
-              source={{ uri: photo }}
-              style={[styles.photo, { height: photoHeight }]}
-              accessibilityLabel={tr.report.title}
-            />
-            <View style={styles.photoTop}>
-              {photoSays ? (
-                <View style={styles.photoState} accessibilityLiveRegion="polite">
-                  <Icon name={photoSays.icon} size={16} color={brand.white} />
-                  <T v="caption" color={brand.white}>
-                    {photoSays.text}
-                  </T>
-                </View>
-              ) : (
-                <View />
-              )}
-              <Button
-                label={tr.report.retake}
-                icon="refresh"
-                variant="light"
-                small
-                onPress={() => setStep('camera')}
+        {n ? (
+          <View style={{ gap: space.sm }}>
+            <View>
+              <Image
+                source={{ uri: photos[shown].uri }}
+                style={[styles.photo, { height: photoHeight }]}
+                accessibilityLabel={tr.report.photoN(shown + 1, n)}
               />
+              <View style={styles.photoTop}>
+                {photoSays ? (
+                  <View style={styles.photoState} accessibilityLiveRegion="polite">
+                    <Icon name={photoSays.icon} size={16} color={brand.white} />
+                    <T v="caption" color={brand.white}>
+                      {photoSays.text}
+                    </T>
+                  </View>
+                ) : (
+                  <View />
+                )}
+                <Button
+                  label={tr.report.retake}
+                  icon="refresh"
+                  variant="light"
+                  small
+                  disabled={busy}
+                  onPress={() => openCamera(shown)}
+                />
+              </View>
+              <View style={styles.photoPlace}>{placeChip}</View>
             </View>
-            <View style={styles.photoPlace}>{placeChip}</View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.strip}
+            >
+              {photos.map(({ id, uri }, i) => (
+                <Press
+                  key={id}
+                  onPress={() => setShown(i)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: i === shown }}
+                  accessibilityLabel={tr.report.photoN(i + 1, n)}
+                  style={[styles.pick, { borderColor: i === shown ? c.primary : c.bg }]}
+                >
+                  <Image source={{ uri }} style={styles.pickPhoto} />
+                </Press>
+              ))}
+              {n < maxPerReport ? (
+                <Press
+                  onPress={() => openCamera(null)}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr.report.addPhoto}
+                  style={[styles.add, { backgroundColor: c.surface }]}
+                >
+                  <Icon name="plus" size={20} />
+                  {n === 1 ? <T v="label">{tr.report.addPhoto}</T> : null}
+                </Press>
+              ) : null}
+              {n > 1 ? (
+                <Press
+                  onPress={removeShown}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr.report.removePhoto}
+                  style={[styles.add, { backgroundColor: c.surface }]}
+                >
+                  <Icon name="trash" size={20} />
+                </Press>
+              ) : null}
+            </ScrollView>
           </View>
         ) : null}
 
@@ -695,6 +848,38 @@ const styles = StyleSheet.create({
     borderColor: brand.white,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  shutterRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+  side: { flex: 1, alignItems: 'center' },
+  lastShot: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: brand.white,
+  },
+  shotCount: {
+    position: 'absolute',
+    right: -8,
+    top: -8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: brand.sage,
+  },
+  sentCount: { top: 6, right: 6 },
+  strip: { gap: 8, alignItems: 'center' },
+  pick: { borderWidth: 2, borderRadius: 16, padding: 2 },
+  pickPhoto: { width: 48, height: 48, borderRadius: 12, backgroundColor: brand.forest },
+  add: {
+    height: 52,
+    minWidth: 52,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   shutterInner: { width: 64, height: 64, borderRadius: 32, backgroundColor: brand.white },
   photo: { width: '100%', borderRadius: radius.card, backgroundColor: brand.forest },

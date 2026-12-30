@@ -16,7 +16,9 @@ export interface Report {
   status: ReportStatus;
   lat: number;
   lng: number;
+  /** The first of `photoUrls`, for lists. */
   photoUrl?: string;
+  photoUrls?: string[];
   // Display name from the reports API; the submitter's ID and contact details are never returned
   submitterName?: string;
   assignedTo?: string; // legacy field, kept for backwards compatibility

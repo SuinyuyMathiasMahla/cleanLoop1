@@ -130,6 +130,7 @@ describe('edge validation', () => {
       longitude: '9.24',
       address: 'Molyko',
       photoKey: null,
+      photoKeys: ['reports/u1/a.jpg'],
     });
     accepts(crewSchemas.createCrewBody, {
       name: 'Ada',
@@ -145,6 +146,7 @@ describe('edge validation', () => {
     rejects(taskSchemas.createTaskBody, { reportIds: 'r1' }, 'reportIds');
     rejects(taskSchemas.setStatusBody, { status: 5 }, 'status');
     rejects(reportSchemas.createReportBody, { lat: { x: 1 } }, 'lat');
+    rejects(reportSchemas.createReportBody, { photoKeys: 'a.jpg' }, 'photoKeys');
     rejects(reportSchemas.setStatusBody, { reason: 'x'.repeat(2001) }, 'reason');
     rejects(notificationSchemas.broadcastBody, { title: ['Hi'] }, 'title');
   });

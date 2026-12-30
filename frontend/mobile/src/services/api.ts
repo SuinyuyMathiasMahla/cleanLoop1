@@ -171,7 +171,7 @@ export interface ReportPayload {
   lng: number;
   address?: string;
   description?: string;
-  photoKey?: string;
+  photoKeys?: string[];
   guestName?: string;
   guestPhone?: string;
   /** Made once per report and sent on every try, so a retry never stores it twice. */
@@ -219,7 +219,9 @@ export interface Report {
   submittedBy?: string;
   assignedTaskId?: string;
   submitterName?: string;
+  /** The first of `photoUrls`, for lists. */
   photoUrl?: string;
+  photoUrls?: string[];
   evidencePhotoUrls?: string[];
   completedAt?: string | null;
   /** The report this one was grouped with, whose progress it shows. */

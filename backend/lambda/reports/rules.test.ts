@@ -158,6 +158,30 @@ describe('photos', () => {
     );
     assert.equal(rules.checkPhotoKeyOwner(42, 'u1'), 'photoKey must be a string');
   });
+
+  it('takes several photos in order, each once, up to the limit', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => `reports/u1/${name}.jpg`);
+    const parse = (body: Record<string, unknown>) => rules.parsePhotoKeys(body, 'u1', 2);
+    assert.deepEqual(parse({ photoKeys: [b, a, b] }), { keys: [b, a] });
+    assert.deepEqual(parse({ photoKeys: [a, b, c] }), {
+      error: 'A report can have 2 photos at most',
+    });
+    assert.deepEqual(parse({ photoKeys: [a, 'reports/u2/b.jpg'] }), {
+      error: 'photoKey was not issued to this uploader',
+    });
+    assert.deepEqual(parse({}), { keys: [] });
+    assert.equal(rules.maxReportPhotos(undefined), 4);
+    assert.equal(rules.maxReportPhotos('6'), 6);
+  });
+
+  it('still reads the one photo older apps send and older reports have', () => {
+    const photoKey = 'reports/u1/a.jpg';
+    assert.deepEqual(rules.parsePhotoKeys({ photoKey }, 'u1', 4), { keys: [photoKey] });
+    assert.deepEqual(rules.parsePhotoKeys({ photoKey: null }, 'u1', 4), { keys: [] });
+    assert.deepEqual(rules.photoKeysOf({ photoKey }), [photoKey]);
+    assert.deepEqual(rules.photoKeysOf({ photoKey, photoKeys: [] }), [photoKey]);
+    assert.deepEqual(rules.createdView({ photoKey }).photoKeys, [photoKey]);
+  });
 });
 
 describe('automatic assignment', () => {

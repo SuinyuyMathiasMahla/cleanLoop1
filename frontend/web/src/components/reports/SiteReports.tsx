@@ -8,6 +8,7 @@ import { Button } from '../common/Button';
 import { Confirm } from '../common/Modal';
 import { LoadError } from '../common/EmptyState';
 import { ReportTypeIcon } from '../common/ReportTypeIcon';
+import { photosOf, sameFirstPhoto } from './ReportPhotos';
 
 /** How many people reported the place; nothing for a report on its own. */
 export function SiteCount({ report, size = 'sm' }: { report: Report; size?: 'sm' | 'md' }) {
@@ -29,20 +30,21 @@ export function SiteCount({ report, size = 'sm' }: { report: Report; size?: 'sm'
 
 function OtherReport({
   report,
-  photo,
+  photos,
   title,
   text,
   meta,
   action,
 }: {
   report: Report;
-  photo?: string;
+  photos: string[];
   title: string;
   text: string;
   meta: string;
   action: React.ReactNode;
 }) {
   const tr = useT();
+  const [photo, ...more] = photos;
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-card bg-surface p-3">
       {photo ? (
@@ -61,6 +63,19 @@ function OtherReport({
         <p className="break-words font-semibold">{title}</p>
         <p className="break-words text-sm">{text}</p>
         <p className="text-xs text-muted">{meta}</p>
+        {more.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {more.map((url) => (
+              <img
+                key={url}
+                src={url}
+                alt={tr.reports.photoAlt(report.address)}
+                loading="lazy"
+                className="h-12 w-12 rounded-[12px] object-cover"
+              />
+            ))}
+          </div>
+        )}
       </div>
       {action}
     </li>
@@ -147,7 +162,7 @@ export function SiteReports({
                     <OtherReport
                       key={r.reportId}
                       report={r}
-                      photo={r.photoUrl === site.photoUrl ? undefined : r.photoUrl}
+                      photos={sameFirstPhoto(r, site) ? [] : photosOf(r)}
                       title={r.submitterName || tr.common.community}
                       text={r.description || tr.reports.meToo}
                       meta={[ago(tr, r.createdAt), r.trackingCode].filter(Boolean).join(' · ')}
@@ -185,7 +200,7 @@ export function SiteReports({
               <OtherReport
                 key={r.reportId}
                 report={r}
-                photo={r.photoUrl}
+                photos={photosOf(r)}
                 title={r.address || typeLabel(tr, r.type)}
                 text={`${typeLabel(tr, r.type)} · ${tr.status[r.status]}`}
                 meta={`${tr.reports.metresAway(r.metres)} · ${ago(tr, r.createdAt)}`}

@@ -6,8 +6,10 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleProp,
   StyleSheet,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -233,6 +235,57 @@ export function BeforeAfter({
     </View>
   );
 }
+
+// ---------- Photos of a report ----------
+
+/** One photo at full width, or several to swipe through, the next one always in sight. */
+export function PhotoRow({
+  uris,
+  label,
+  height = 220,
+}: {
+  uris: string[];
+  label: string;
+  height?: number;
+}) {
+  const c = useTheme();
+  const { width } = useWindowDimensions();
+  const look = { height, borderRadius: radius.card, backgroundColor: c.surface2 };
+  if (!uris.length) return null;
+  if (uris.length === 1) {
+    return (
+      <Image source={{ uri: uris[0] }} style={[look, styles.wide]} accessibilityLabel={label} />
+    );
+  }
+  const item = Math.min(420, Math.round((Math.min(width, maxContentWidth) - space.xl * 2) * 0.84));
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={item + PHOTO_GAP}
+      decelerationRate="fast"
+      style={{ marginHorizontal: -space.xl }}
+      contentContainerStyle={{ gap: PHOTO_GAP, paddingHorizontal: space.xl }}
+    >
+      {uris.map((uri, i) => (
+        <View key={uri}>
+          <Image
+            source={{ uri }}
+            style={[look, { width: item }]}
+            accessibilityLabel={`${label}, ${i + 1}/${uris.length}`}
+          />
+          <View style={[styles.tag, styles.count]}>
+            <T v="caption" color={brand.black}>
+              {i + 1}/{uris.length}
+            </T>
+          </View>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const PHOTO_GAP = 8;
 
 // ---------- Empty and message states ----------
 
@@ -659,6 +712,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  wide: { width: '100%' },
+  count: { right: 10, backgroundColor: brand.white },
   emptyScene: { padding: 12 },
   emptyWords: {
     alignItems: 'center',

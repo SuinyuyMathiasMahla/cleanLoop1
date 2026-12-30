@@ -23,6 +23,9 @@ const SLA_SWEEP_MS = 60 * 1000;
 const GROUPING = JSON.parse(
   readFileSync(new URL('../../backend/config/grouping.json', import.meta.url), 'utf8'),
 );
+const MAX_REPORT_PHOTOS = JSON.parse(
+  readFileSync(new URL('../../backend/config/photos.json', import.meta.url), 'utf8'),
+).maxPerReport;
 
 let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
 let db = SCENARIOS[dataMode].build();
@@ -336,6 +339,8 @@ function mergeReports(a, b, caller) {
 }
 const siteClosed = () => fail(409, 'That report is no longer open near you');
 
+const photoKeysOf = (r) => (r.photoKeys?.length ? r.photoKeys : r.photoKey ? [r.photoKey] : []);
+
 function presentReport(stored, caller) {
   const site = siteOf(stored);
   const r = withProgress(stored, site);
@@ -343,6 +348,8 @@ function presentReport(stored, caller) {
   const showReporter =
     isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
+  const own = photoKeysOf(r);
+  const photoUrls = (own.length || !site ? own : photoKeysOf(site)).map(fileUrl);
   const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
     reportId,
@@ -372,7 +379,8 @@ function presentReport(stored, caller) {
             userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
         }
       : {}),
-    photoUrl: fileUrl(r.photoKey ?? site?.photoKey),
+    photoUrl: photoUrls[0] ?? null,
+    photoUrls,
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
   };
@@ -538,7 +546,7 @@ function createdView(report) {
     parentReportId,
     ...stored
   } = withProgress(report, siteOf(report));
-  return { ...stored, siteId: parentReportId ?? null };
+  return { ...stored, photoKeys: photoKeysOf(stored), siteId: parentReportId ?? null };
 }
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
@@ -547,8 +555,13 @@ async function saveReport({ caller, body }) {
   const sentKey = body.clientKey && `${caller?.userId ?? 'guest'}:${body.clientKey}`;
   const already = sentKey && db.reports.find((r) => r.sentKey === sentKey);
   if (already) return [201, { report: createdView(already) }];
-  if (body.photoKey)
-    await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
+  if (body.photoKeys !== undefined && !Array.isArray(body.photoKeys))
+    fail(400, 'Invalid body field "photoKeys"');
+  const photoKeys = [...new Set(photoKeysOf(body))];
+  if (photoKeys.length > MAX_REPORT_PHOTOS)
+    fail(400, `A report can have ${MAX_REPORT_PHOTOS} photos at most`);
+  for (const key of photoKeys)
+    await checkUpload(key, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
   let site;
   if (body.sameAs) {
     const named = db.reports.find((r) => r.reportId === body.sameAs);
@@ -568,7 +581,8 @@ async function saveReport({ caller, body }) {
     address: body.address ?? `${lat},${lng}`,
     lat,
     lng,
-    photoKey: body.photoKey ?? null,
+    photoKey: photoKeys[0] ?? null,
+    photoKeys,
     description: body.description ?? '',
     ...(caller ? { submittedBy: caller.userId } : {}),
     submittedByName: caller ? userName(caller.userId) : null,
@@ -686,7 +700,7 @@ route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   return {
     reportId: r.reportId,
     deleted: true,
-    imageDeleted: !!r.photoKey,
+    imageDeleted: photoKeysOf(r).length > 0,
     repeatsDeleted: repeats.length,
   };
 });
