@@ -1,34 +1,36 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { reportsApi, getApiErrorMessage } from '@/services/api';
+import { getApiErrorMessage, reportsApi, ReportStatusView } from '@/services/api';
+import { useGuestReportStore } from '@/store/guestReportStore';
+import { GuestReports } from '@/components/GuestReports';
+import { StepThread } from '@/components/reports';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
-import { Banner, Card, Tracker } from '@/ui/blocks';
+import { Banner, Skeleton, Tracker } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { T } from '@/ui/core';
-import { space } from '@/theme/tokens';
+import { radius, space } from '@/theme/tokens';
 import { timeAgo, useT } from '@/i18n';
-import type { ReportStatusView } from '@/services/api';
-import { statusSentence, stepRows } from '@/utils/reports';
+import { statusSentence } from '@/utils/reports';
 
-type StatusResult = ReportStatusView;
-
+/** Following a report without an account: type its code, or pick one sent from this phone. */
 export default function StatusScreen() {
   const tr = useT();
   const params = useLocalSearchParams<{ code?: string }>();
   const [code, setCode] = useState(params.code ?? '');
-  const [result, setResult] = useState<StatusResult | null>(null);
+  const [result, setResult] = useState<ReportStatusView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [tried, setTried] = useState(false);
   const { style, shake } = useShake();
+  const { reports, forget } = useGuestReportStore();
+  const saved = reports.find((r) => r.code === code.trim());
   const codeErr = code.trim() ? undefined : tr.guest.codeNeeded;
 
   async function check(value = code) {
     setTried(true);
     setError('');
-    setResult(null);
     if (!value.trim()) return shake();
     setLoading(true);
     try {
@@ -36,6 +38,7 @@ export default function StatusScreen() {
       setResult(data);
     } catch (err) {
       const msg = getApiErrorMessage(err);
+      setResult(null);
       setError(/not found|404/i.test(msg) ? tr.guest.notFound : msg);
       shake();
     } finally {
@@ -43,11 +46,69 @@ export default function StatusScreen() {
     }
   }
 
+  function another() {
+    setResult(null);
+    setCode('');
+    setError('');
+    setTried(false);
+  }
+
+  function open(value: string) {
+    setCode(value);
+    check(value);
+  }
+
   useEffect(() => {
     if (params.code) check(params.code);
-    // Only on arrival with a code from the report flow.
+    // Only on arrival with a code from the report flow or the first screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.code]);
+
+  if (result) {
+    return (
+      <Screen
+        header={<BackHeader title={saved?.address ?? tr.guest.statusTitle} />}
+        refreshing={loading}
+        onRefresh={() => check()}
+      >
+        <View style={{ gap: space.xl }}>
+          <View style={{ gap: 8 }}>
+            <T
+              v="h1"
+              style={{ fontSize: 34, lineHeight: 37 }}
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+            >
+              {statusSentence(tr, result.status, result.crewName)}
+            </T>
+            <T v="body" muted>
+              {tr.guest.message[result.status] ?? ''}
+            </T>
+            <T v="small" muted selectable>
+              {tr.guest.updated(timeAgo(tr, result.updatedAt))} · {code.trim().toUpperCase()}
+            </T>
+          </View>
+          <Tracker status={result.status} />
+          {result.steps ? <StepThread guest status={result.status} steps={result.steps} /> : null}
+          <View style={{ gap: space.sm }}>
+            <Button label={tr.guest.another} variant="tonal" onPress={another} full />
+            {saved ? (
+              <Button
+                label={tr.guest.forget}
+                icon="trash"
+                variant="outline"
+                onPress={() => {
+                  forget(saved.code);
+                  another();
+                }}
+                full
+              />
+            ) : null}
+          </View>
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen header={<BackHeader />}>
@@ -73,6 +134,7 @@ export default function StatusScreen() {
             onSubmitEditing={() => check()}
             icon="search"
           />
+          {error ? <Banner icon="danger" text={error} /> : null}
           <Button
             label={tr.guest.check}
             onPress={() => check()}
@@ -80,46 +142,7 @@ export default function StatusScreen() {
             full
           />
         </Animated.View>
-        {error ? <Banner icon="danger" text={error} /> : null}
-        {result ? (
-          <Card style={{ gap: space.lg }}>
-            <T v="h2" accessibilityLiveRegion="polite">
-              {statusSentence(tr, result.status, result.crewName)}
-            </T>
-            <Tracker status={result.status} />
-            <T v="body">{tr.guest.message[result.status] ?? ''}</T>
-            {result.steps ? (
-              <View style={{ gap: 8 }}>
-                {stepRows(tr, result.steps, result.status).map((row) => (
-                  <View
-                    key={row.key}
-                    style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
-                  >
-                    <T v="small" muted={!row.reached}>
-                      {row.label}
-                    </T>
-                    <T v="small" muted>
-                      {row.value}
-                    </T>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            <T v="small" muted>
-              {tr.guest.updated(timeAgo(tr, result.updatedAt))}
-            </T>
-            <Button
-              label={tr.guest.another}
-              variant="tonal"
-              onPress={() => {
-                setResult(null);
-                setCode('');
-                setTried(false);
-              }}
-              full
-            />
-          </Card>
-        ) : null}
+        {loading ? <Skeleton height={160} r={radius.card} /> : <GuestReports onOpen={open} />}
       </View>
     </Screen>
   );

@@ -380,6 +380,7 @@ export function ReportFlow({
                 {tr.report.next}
               </T>
               <StepThread
+                guest={guest}
                 status="pending"
                 steps={{ reported: sentAt, assigned: null, onSite: null, cleaned: null }}
               />

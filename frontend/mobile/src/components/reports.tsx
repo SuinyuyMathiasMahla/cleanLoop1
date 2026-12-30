@@ -34,7 +34,7 @@ export function Thumb({
 }
 
 /** A report in a list: its photo in the four-step ring, the place and what is happening. */
-export function ReportCard({ report, onPress }: { report: AnyReport; onPress: () => void }) {
+export function ReportCard({ report, onPress }: { report: AnyReport; onPress?: () => void }) {
   const tr = useT();
   const c = useTheme();
   const status = report.status ?? 'pending';
@@ -56,7 +56,7 @@ export function ReportCard({ report, onPress }: { report: AnyReport; onPress: ()
           {timeAgo(tr, report.completedAt ?? report.updatedAt ?? report.createdAt)}
         </T>
       </View>
-      <Icon name="chevronRight" size={20} color={c.muted} />
+      {onPress ? <Icon name="chevronRight" size={20} color={c.muted} /> : null}
     </Card>
   );
 }
@@ -71,16 +71,20 @@ export function StepThread({
   status,
   steps,
   extra = {},
+  guest,
 }: {
   status: string;
   steps: ReportSteps;
   /** Something to show under a step: the note with the first, the photos with the last. */
   extra?: { [step in keyof ReportSteps]?: React.ReactNode };
+  /** Without an account there are no alerts, so the last step says to come back. */
+  guest?: boolean;
 }) {
   const tr = useT();
   const c = useTheme();
   const at = stepOf(status);
   const rows = stepRows(tr, steps, status);
+  const ahead = (i: number) => (guest && i === 3 ? tr.guest.cleanedNext : tr.home.howSteps[i]);
   return (
     <View accessibilityRole="list">
       {rows.map((row, i) => {
@@ -117,7 +121,7 @@ export function StepThread({
                 {row.label}
               </T>
               <T v="small" muted>
-                {i === at + 1 ? tr.home.howSteps[i] : row.value}
+                {i === at + 1 ? ahead(i) : row.value}
               </T>
               {row.reached && extra[row.key as keyof ReportSteps] ? (
                 <View style={{ marginTop: 8 }}>{extra[row.key as keyof ReportSteps]}</View>

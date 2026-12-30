@@ -1,15 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { api, tasksApi, Task } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
+import { useCurrentTask } from '@/store/taskStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
-import { Card, Empty, NumberTile, Skeleton } from '@/ui/blocks';
-import { Icon, T } from '@/ui/core';
+import { WorkCard } from '@/components/TaskCard';
+import { IconButton } from '@/ui/Button';
+import { Card, Empty, Skeleton } from '@/ui/blocks';
+import { T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
-import { radius, space } from '@/theme/tokens';
+import { brand, radius, space } from '@/theme/tokens';
 import { formatDate, useT } from '@/i18n';
-import { isMine, onTimeRate, taskIdOf } from '@/utils/tasks';
+import { isMine, isOpen, onTimeRate, taskIdOf } from '@/utils/tasks';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface Participant {
@@ -80,6 +83,9 @@ function participantsOf(
 
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/** Photos on a card before the rest become a count. */
+const SHOWN = 2;
+
 export default function CrewRecord() {
   const router = useRouter();
   const tr = useT();
@@ -90,8 +96,11 @@ export default function CrewRecord() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const current = useCurrentTask();
+  const [back, setBack] = useState(0);
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthStart = new Date(now.getFullYear(), now.getMonth() - back, 1);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() - back + 1, 1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,34 +136,54 @@ export default function CrewRecord() {
 
   const mine = tasks.filter((t) => isMine(t, me?.userId ?? ''));
   const finishedAt = (t: RecordTask) => new Date(t.completedAt ?? t.updatedAt ?? 0);
+  const inMonth = (d: Date) => d >= monthStart && d < monthEnd;
   const completed = mine
-    .filter((t) => t.status === 'completed' && finishedAt(t) >= monthStart)
+    .filter((t) => t.status === 'completed' && inMonth(finishedAt(t)))
     .sort((a, b) => finishedAt(b).getTime() - finishedAt(a).getTime());
-  const assigned = mine.filter((t) => new Date(t.scheduledAt) >= monthStart);
-  const rate = onTimeRate(completed);
+  // A task given this month and still open counts too; one finished late counts where it ended
+  const open = mine.filter((t) => isOpen(t) && inMonth(new Date(t.scheduledAt)));
+  const all = completed.length + open.length;
+  const older = mine.some((t) => new Date(t.scheduledAt) < monthStart);
+  const month = monthStart.toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' });
 
   return (
     <Screen
       withNav
+      withBar={!!current}
       header={<BrandHeader onAvatar={() => router.navigate('/(crew)/tabs/profile')} />}
       refreshing={loading}
       onRefresh={load}
     >
       <View style={{ gap: space.xl }}>
-        <View>
-          <T v="h1" accessibilityRole="header">
+        <View style={styles.head}>
+          <T v="h1" accessibilityRole="header" style={{ flex: 1 }}>
             {tr.crew.recordTitle}
           </T>
-          <T v="small" muted>
-            {now.toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' })}
-          </T>
+          {older || back > 0 ? (
+            <>
+              <IconButton
+                icon="chevronLeft"
+                label={tr.crew.prevMonth}
+                disabled={!older}
+                onPress={() => setBack((n) => n + 1)}
+              />
+              <IconButton
+                icon="chevronRight"
+                label={tr.crew.nextMonth}
+                disabled={back === 0}
+                onPress={() => setBack((n) => n - 1)}
+              />
+            </>
+          ) : null}
         </View>
-        {completed.length > 0 || assigned.length > 0 ? (
-          <View style={{ flexDirection: 'row', gap: space.md }}>
-            <NumberTile tone="hero" value={completed.length} label={tr.crew.completed} />
-            <NumberTile value={assigned.length} label={tr.crew.assigned} />
-            <NumberTile value={rate === null ? '–' : `${rate}%`} label={tr.crew.onTime} />
-          </View>
+        {all > 0 ? (
+          <WorkCard
+            strong
+            label={month}
+            done={completed.length}
+            all={all}
+            rate={onTimeRate(completed)}
+          />
         ) : null}
         {!loaded && loading ? (
           <Skeleton height={160} r={24} />
@@ -169,56 +198,60 @@ export default function CrewRecord() {
         ) : completed.length === 0 ? (
           <Empty
             icon="medal"
-            title={assigned.length ? tr.crew.recordEmpty : tr.crew.recordFresh}
-            body={assigned.length ? undefined : tr.crew.recordFreshBody}
+            title={
+              back ? tr.crew.monthNone : open.length ? tr.crew.recordEmpty : tr.crew.recordFresh
+            }
+            body={back ? month : open.length ? undefined : tr.crew.recordFreshBody}
           />
         ) : (
-          completed.map((task) => {
-            const crew = participantsOf(task, directory, me);
-            return (
-              <Card
-                key={taskIdOf(task)}
-                onPress={() => router.navigate(`/(crew)/task/${taskIdOf(task)}`)}
-                style={{ gap: 10 }}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                  <T v="title" style={{ flex: 1 }} numberOfLines={2}>
-                    {task.title}
-                  </T>
-                  <T v="caption" muted>
-                    {formatDate(
-                      tr,
-                      (task.completedAt ?? task.updatedAt ?? task.scheduledAt) as string,
-                    )}
-                  </T>
-                </View>
-                {crew.length ? (
-                  <View style={styles.crew}>
-                    {crew.map((m) => (
-                      <View key={m.id} style={[styles.member, { backgroundColor: c.surface2 }]}>
-                        <Icon name={m.isLead ? 'star' : 'user'} size={14} />
-                        <T v="caption" numberOfLines={1}>
-                          {m.name || tr.crew.member}
-                          {m.isMe ? ` ${tr.crew.you}` : ''}
-                        </T>
-                      </View>
-                    ))}
+          <View style={{ gap: space.md }}>
+            <T v="h2" accessibilityRole="header">
+              {tr.crew.finishedWork}
+            </T>
+            {completed.map((task) => {
+              const crew = participantsOf(task, directory, me)
+                .map((m) => `${m.name || tr.crew.member}${m.isMe ? ` ${tr.crew.you}` : ''}`)
+                .join(', ');
+              const photos = task.evidencePhotos ?? [];
+              return (
+                <Card
+                  key={taskIdOf(task)}
+                  onPress={() => router.navigate(`/(crew)/task/${taskIdOf(task)}`)}
+                  style={styles.work}
+                >
+                  {photos.length ? (
+                    <View style={styles.photos}>
+                      {photos.slice(0, SHOWN).map((uri, i) => (
+                        <View key={uri} style={{ flex: 1 }}>
+                          <Image
+                            source={{ uri }}
+                            style={[styles.photo, { backgroundColor: c.surface2 }]}
+                          />
+                          {i === SHOWN - 1 && photos.length > SHOWN ? (
+                            <View style={styles.more}>
+                              <T v="label" color={brand.white}>
+                                +{photos.length - SHOWN}
+                              </T>
+                            </View>
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                  <View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 2 }}>
+                    <T v="title" numberOfLines={2}>
+                      {task.title}
+                    </T>
+                    <T v="small" muted numberOfLines={2}>
+                      {[formatDate(tr, finishedAt(task).toISOString()), crew]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </T>
                   </View>
-                ) : null}
-                {task.evidencePhotos?.length ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 8 }}
-                  >
-                    {task.evidencePhotos.map((uri, i) => (
-                      <Image key={`${taskIdOf(task)}-${i}`} source={{ uri }} style={styles.photo} />
-                    ))}
-                  </ScrollView>
-                ) : null}
-              </Card>
-            );
-          })
+                </Card>
+              );
+            })}
+          </View>
         )}
       </View>
     </Screen>
@@ -226,15 +259,18 @@ export default function CrewRecord() {
 }
 
 const styles = StyleSheet.create({
-  crew: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  member: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  work: { padding: 0, overflow: 'hidden' },
+  photos: { flexDirection: 'row', gap: 2 },
+  photo: { width: '100%', height: 170 },
+  more: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
     paddingHorizontal: 10,
     height: 28,
+    justifyContent: 'center',
     borderRadius: radius.pill,
-    maxWidth: '100%',
+    backgroundColor: 'rgba(12,24,16,0.78)',
   },
-  photo: { width: 96, height: 96, borderRadius: radius.md },
 });

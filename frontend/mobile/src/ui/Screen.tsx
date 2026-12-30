@@ -100,6 +100,7 @@ export function Screen({
   refreshing,
   onRefresh,
   withNav,
+  withBar,
   contentStyle,
   footer,
 }: {
@@ -109,12 +110,14 @@ export function Screen({
   refreshing?: boolean;
   onRefresh?: () => void;
   withNav?: boolean;
+  /** Room for the bar above the tabs too, while a task is going on. */
+  withBar?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   footer?: React.ReactNode;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const bottom = (withNav ? 112 : 24) + insets.bottom;
+  const bottom = (withNav ? 112 : 24) + (withBar ? 74 : 0) + insets.bottom;
   const body = <View style={[styles.column, contentStyle]}>{children}</View>;
   return (
     <View style={[styles.root, { backgroundColor: c.bg, paddingTop: insets.top }]}>

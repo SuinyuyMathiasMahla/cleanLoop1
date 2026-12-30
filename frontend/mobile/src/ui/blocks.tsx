@@ -192,50 +192,6 @@ export function Tracker({ status }: { status?: string }) {
   );
 }
 
-// ---------- Big number tile ----------
-
-export function NumberTile({
-  value,
-  suffix,
-  label,
-  tone = 'surface',
-  icon,
-  onPress,
-}: {
-  value: string | number;
-  suffix?: string;
-  label: string;
-  tone?: 'surface' | 'hero';
-  icon?: IconName;
-  onPress?: () => void;
-}) {
-  const c = useTheme();
-  const fg = tone === 'hero' ? c.onHero : c.ink;
-  return (
-    <Card
-      tone={tone}
-      onPress={onPress}
-      style={styles.tile}
-      accessibilityLabel={`${value}${suffix ?? ''} ${label}`}
-    >
-      {icon ? <Icon name={icon} size={26} color={fg} /> : <View />}
-      <View>
-        <T v="number" color={fg}>
-          {value}
-          {suffix ? (
-            <T v="h2" color={fg} style={{ opacity: 0.8 }}>
-              {suffix}
-            </T>
-          ) : null}
-        </T>
-        <T v="small" color={tone === 'hero' ? c.onHero : c.muted} style={{ marginTop: 6 }}>
-          {label}
-        </T>
-      </View>
-    </Card>
-  );
-}
-
 // ---------- Before and after pair ----------
 
 export function BeforeAfter({
@@ -695,7 +651,6 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', gap: 4 },
   seg: { flex: 1, height: 8, borderRadius: 4 },
   trackMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, gap: 8 },
-  tile: { flex: 1, minHeight: 150, justifyContent: 'space-between' },
   pair: { flexDirection: 'row', gap: 3, borderRadius: radius.card, overflow: 'hidden' },
   pairImg: { flex: 1, height: '100%' },
   tag: {

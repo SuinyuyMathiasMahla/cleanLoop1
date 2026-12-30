@@ -1,9 +1,10 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Notification, Task, tasksApi } from '@/services/api';
+import { Notification, Task } from '@/services/api';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
+import { useCurrentTask, useTaskStore } from '@/store/taskStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
 import { BeforeAfter, Card, Chip, Empty, Sheet, Skeleton } from '@/ui/blocks';
@@ -48,7 +49,8 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
     remove,
   } = useNotificationStore();
   const { myReports, publicReports, fetchMyReports } = useReportStore();
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const { tasks, fetchTasks } = useTaskStore();
+  const current = useCurrentTask();
   const [filter, setFilter] = useState<Filter>('all');
   const [sheet, setSheet] = useState<'city' | 'clear' | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -58,12 +60,8 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
     fetchNotifications();
     // The names and photos of the threads; without them the alert's own title is used
     if (about === 'report') fetchMyReports();
-    else
-      tasksApi
-        .getAll()
-        .then(({ data }) => setTasks(data.tasks ?? []))
-        .catch(() => {});
-  }, [about, fetchNotifications, fetchMyReports]);
+    else fetchTasks();
+  }, [about, fetchNotifications, fetchMyReports, fetchTasks]);
 
   useFocusEffect(
     useCallback(() => {
@@ -103,6 +101,7 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
   return (
     <Screen
       withNav
+      withBar={role === 'crew' && !!current}
       header={<BrandHeader onAvatar={() => router.navigate(profile)} />}
       refreshing={isLoading}
       onRefresh={load}

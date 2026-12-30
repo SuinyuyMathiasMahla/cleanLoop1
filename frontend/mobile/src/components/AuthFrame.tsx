@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BackHeader, Screen } from '@/ui/Screen';
 import { LangButton, ThemeButton } from '@/ui/Switchers';
-import { RingMark } from '@/ui/Logo';
+import { RingMark, Wordmark } from '@/ui/Logo';
 import { T } from '@/ui/core';
 import { space } from '@/theme/tokens';
 
@@ -37,7 +37,10 @@ export function AuthFrame({
       }
     >
       <View style={styles.body}>
-        <RingMark size={48} />
+        <View style={styles.brand}>
+          <RingMark size={36} />
+          <Wordmark size={27} />
+        </View>
         <View style={{ gap: 8 }}>
           <T v="h1" style={{ fontSize: 36, lineHeight: 38 }} accessibilityRole="header">
             {title}
@@ -55,5 +58,6 @@ export function AuthFrame({
 }
 
 const styles = StyleSheet.create({
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   body: { gap: space.xl, paddingTop: space.sm, maxWidth: 480, width: '100%', alignSelf: 'center' },
 });

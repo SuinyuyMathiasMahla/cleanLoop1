@@ -8,6 +8,7 @@ import { LangButton, ThemeButton } from '@/ui/Switchers';
 import { Banner, Skeleton } from '@/ui/blocks';
 import { RingMark, Wordmark } from '@/ui/Logo';
 import { CleanedFeed, HeroCard, HowCard } from '@/components/home';
+import { GuestReports } from '@/components/GuestReports';
 import { OutboxCard } from '@/components/OutboxCard';
 import { space } from '@/theme/tokens';
 import { useT } from '@/i18n';
@@ -58,6 +59,10 @@ export default function GuestLanding() {
           onAction={() => router.navigate('/(guest)/report')}
         />
         <OutboxCard kind="guest" />
+        <GuestReports
+          limit={2}
+          onOpen={(code) => router.navigate({ pathname: '/(guest)/status', params: { code } })}
+        />
         <View style={styles.row}>
           <Button
             label={tr.common.signUp}
