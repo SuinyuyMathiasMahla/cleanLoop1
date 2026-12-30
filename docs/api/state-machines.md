@@ -20,18 +20,16 @@ stateDiagram-v2
     assigned --> pending: task cancelled / skip its crew lead next time
     in_progress --> pending: task cancelled or deleted / skip its crew lead next time
     pending --> pending: SLA sweep every minute [no crew in range] / alert admins, once a day
+    resolved --> pending: admin reopens [reason given] / free it from the finished task
     resolved --> [*]
-    note right of assigned
-        Admin PATCH /reports/{id}/status can set any status from any status.
-    end note
 ```
 
 Problems this shows:
 
 - Fixed in SCRUM-45: `in_progress` was never set when the crew started the task, so citizens see `assigned`
   until the report is resolved.
-- The admin override skips every rule, including moving a resolved report back to
-  pending without touching its task.
+- Fixed in #59: the admin override skipped every rule. `PATCH /reports/{id}/status` now only
+  reopens a resolved report, with a reason, and answers 409 to anything else.
 - Fixed in SCRUM-46: cancelling a task (`status = cancelled`) left its reports `assigned`. Only
   deleting the task returns them to `pending`.
 
@@ -55,6 +53,9 @@ stateDiagram-v2
     resolved --> pending: admin reopens [reason given] / new task needed
 
     rejected --> [*]
+    duplicate --> pending: admin separates it / own task needed
+    pending --> duplicate: joins an older report / link to parent
+    assigned --> duplicate: admin merges two places / its task is cancelled
     duplicate --> [*]
     expired --> [*]
     resolved --> [*]
@@ -63,13 +64,21 @@ stateDiagram-v2
 Rules:
 
 - `submitted` lasts while the processing pipeline runs (moderation, geocoding, duplicate
-  check, image analysis). The parent report's priority rises once it has 3 duplicates.
+  check, image analysis). The parent report's priority rises one level at 3 duplicates
+  (`sitePriority`), worked out when it is read.
 - Only the rows above are allowed. The status endpoint rejects anything else with 409,
   so the admin override becomes "reopen" and "reject" with a reason, not a free choice.
 - Report status follows its task: the task service changes the report in the same
   transaction as the task.
 - A duplicate keeps its own record and points at the parent with `parentReportId`; its
-  reporter is notified when the parent is resolved.
+  reporter is notified when the parent is resolved. Built ahead of the pipeline: a report
+  is linked when it is sent (`findSite` in `backend/lambda/reports/rules.ts`), or when the
+  person says "me too". The apps never see `duplicate`: a repeat shows its parent's status.
+- An admin may separate a duplicate grouped by mistake, which makes it `pending`.
+- Two people reporting a place in the same instant can miss each other, so a new report is
+  checked once more before a crew is sent (`findOlderSite`) and joins the older one.
+- An admin may merge two open reports (`planMerge`). The one whose crew is further along
+  stays, else the older; it cannot be done with a crew at work on both.
 - Every change appends `{status, at, by}` to the report's history, which feeds the public
   tracking page.
 
@@ -83,10 +92,12 @@ stateDiagram-v2
     assigned --> in_progress: crew on the task
     in_progress --> completed: crew lead [1+ evidence photo, attendance for every companion] / resolve reports, notify their reporters
     assigned --> completed: crew lead [same guards]
+    assigned --> cancelled: admin [reason] / reports to pending
+    in_progress --> cancelled: admin [reason] / reports to pending
     completed --> [*]
+    cancelled --> [*]
     note right of assigned
-        Admin PATCH /tasks/{id}/status can set scheduled, assigned, in_progress,
-        completed or cancelled from any status, with no evidence.
+        PATCH /tasks/{id}/status allows only these steps, for admins too.
         DELETE /tasks/{id} removes the task and returns its unfinished reports to pending.
     end note
 ```
@@ -96,7 +107,8 @@ Problems this shows:
 - Fixed in SCRUM-44: nothing creates a `scheduled` task, but the daily reminder looked only for `scheduled`
   and `in_progress` tasks, so tasks in `assigned` (all of them, at first) never get a
   reminder.
-- An admin can complete a task without evidence, which resolves its reports.
+- Fixed in #59: an admin could complete a task without evidence, which resolved its reports,
+  and could move a finished task back.
 - Fixed in SCRUM-46: `cancelled` did not release the reports.
 
 ### Target
@@ -123,7 +135,6 @@ Rules:
   assignment SLA in `backend/config/sla.json` (60 minutes until S14 makes it editable)
   and alerts admins once.
 - Admins complete a task only through the same evidence rules, or cancel it.
-- Cancelling needs a reason (enforced since SCRUM-60). The other target rules are in
-  `backend/lambda/tasks/rules.ts` with tests; the status endpoint switches them on in
-  SCRUM-47 once the team agrees.
+- Cancelling needs a reason. `backend/lambda/tasks/rules.ts` holds these rules with their
+  tests. The code also lets the lead complete an `assigned` task that nobody marked started.
 - Deleting a task is kept for mistakes made within a few minutes; afterwards, cancel.

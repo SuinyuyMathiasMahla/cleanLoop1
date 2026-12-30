@@ -4,13 +4,15 @@ import clsx from 'clsx';
 import { useTaskStore, Task, TaskStatus, CreateTaskInput } from '../store/taskStore';
 import { useReportStore } from '../store/reportStore';
 import { useCrewStore } from '../store/crewStore';
+import { PriorityTag } from '../components/common/PriorityTag';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select, Textarea } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
+import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import { Avatar, Banner, Card, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId, useShake } from '../ui/core';
 import { fmtDateTime, useT, validDate } from '../i18n';
 
@@ -37,14 +39,24 @@ const EMPTY: TaskForm = {
 };
 const MAX_COMPANIONS = 3;
 
-// Every task starts `assigned` (docs/api/state-machines.md); nothing creates `scheduled`.
-const STATUSES: TaskStatus[] = ['assigned', 'in_progress', 'completed', 'cancelled'];
+// The steps an admin can take from each status (docs/api/state-machines.md). Completing is
+// not here: it needs evidence photos and attendance, which the crew lead sends from the app.
+const NEXT: Record<TaskStatus, TaskStatus[]> = {
+  scheduled: ['in_progress', 'cancelled'],
+  assigned: ['in_progress', 'cancelled'],
+  in_progress: ['cancelled'],
+  completed: [],
+  cancelled: [],
+};
 
 const isOverdue = (t: { status: string; dueAt?: string }) => {
   if (t.status === 'completed' || t.status === 'cancelled') return false;
   const due = validDate(t.dueAt);
   return !!due && due.getTime() < Date.now();
 };
+
+type Filter = 'all' | 'assigned' | 'in_progress' | 'overdue' | 'completed' | 'cancelled';
+const FILTERS: Filter[] = ['all', 'assigned', 'in_progress', 'overdue', 'completed', 'cancelled'];
 
 export function TasksPage() {
   const tr = useT();
@@ -63,6 +75,7 @@ export function TasksPage() {
   const { reports, fetchReports } = useReportStore();
   const { crew, fetchCrew } = useCrewStore();
 
+  const [filter, setFilter] = useState<Filter>('all');
   const [creating, setCreating] = useState(params.get('new') === '1');
   const [form, setForm] = useState<TaskForm>(EMPTY);
   const [tried, setTried] = useState(false);
@@ -80,10 +93,6 @@ export function TasksPage() {
 
   // Cancelling needs a reason (PATCH /tasks/{id}/status requires it), so it opens a dialog.
   const [toCancel, setToCancel] = useState<Task | null>(null);
-  const [reason, setReason] = useState('');
-  const [cancelTried, setCancelTried] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [cancelState, setCancelState] = useState<ButtonState>('idle');
 
   useEffect(() => {
     void fetchTasks();
@@ -200,34 +209,9 @@ export function TasksPage() {
   const changeStatus = (t: Task, status: TaskStatus) => {
     if (status === 'cancelled') {
       setToCancel(t);
-      setReason('');
-      setCancelTried(false);
-      setCancelError(null);
-      setCancelState('idle');
       return;
     }
     void setTaskStatus(t.taskId, status).catch(() => undefined);
-  };
-
-  const closeCancel = () => {
-    if (cancelState === 'loading') return;
-    setToCancel(null);
-  };
-
-  const confirmCancel = async () => {
-    if (!toCancel) return;
-    setCancelTried(true);
-    if (!reason.trim()) return shake();
-    setCancelState('loading');
-    setCancelError(null);
-    try {
-      await setTaskStatus(toCancel.taskId, 'cancelled', reason.trim());
-      setCancelState('done');
-      setTimeout(() => setToCancel(null), 700);
-    } catch (err) {
-      setCancelState('idle');
-      setCancelError(err instanceof Error ? err.message : tr.tasks.errCancel);
-    }
   };
 
   const confirmDelete = async () => {
@@ -241,29 +225,19 @@ export function TasksPage() {
     }
   };
 
-  const summary = [
-    // Older tasks may still carry the legacy `scheduled` status: count them as not started.
-    {
-      label: tr.status.assigned,
-      value: tasks.filter((t) => t.status === 'assigned' || t.status === 'scheduled').length,
-    },
-    { label: tr.status.in_progress, value: tasks.filter((t) => t.status === 'in_progress').length },
-    { label: tr.status.completed, value: tasks.filter((t) => t.status === 'completed').length },
-    { label: tr.status.overdue, value: tasks.filter(isOverdue).length, strong: true },
-  ];
+  // Older tasks may still carry the legacy `scheduled` status: they are not started either.
+  const groups: Record<Filter, Task[]> = {
+    all: tasks,
+    assigned: tasks.filter((t) => t.status === 'assigned' || t.status === 'scheduled'),
+    in_progress: tasks.filter((t) => t.status === 'in_progress'),
+    overdue: tasks.filter(isOverdue),
+    completed: tasks.filter((t) => t.status === 'completed'),
+    cancelled: tasks.filter((t) => t.status === 'cancelled'),
+  };
+  const shown = groups[filter];
 
-  const statusOptions = (t: Task) => [
-    ...(STATUSES.includes(t.status)
-      ? []
-      : [
-          {
-            value: t.status,
-            label: (tr.status as Record<string, string>)[t.status] ?? t.status,
-            disabled: true,
-          },
-        ]),
-    ...STATUSES.map((s) => ({ value: s, label: tr.status[s] })),
-  ];
+  const statusOptions = (t: Task) =>
+    [t.status, ...NEXT[t.status]].map((s) => ({ value: s, label: tr.status[s] }));
 
   const others = active.filter((c) => c.crewId !== form.crewLeadId);
   const crewOthers = active.filter((c) => c.crewId !== crewTask?.crewLeadId);
@@ -282,22 +256,25 @@ export function TasksPage() {
 
       {error && tasks.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
 
-      {/* No tiles of zeros on a fresh council: the empty state below says what to do. */}
       {(isLoading || tasks.length > 0) && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {summary.map((s) => (
-            <NumberTile
-              key={s.label}
-              label={s.label}
-              value={s.value}
-              loading={isLoading}
-              strong={s.strong && s.value > 0}
+        <div
+          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+          role="group"
+          aria-label={tr.tasks.filterLabel}
+        >
+          {FILTERS.map((f) => (
+            <Chip
+              key={f}
+              label={f === 'all' ? tr.common.all : tr.status[f]}
+              count={isLoading ? undefined : groups[f].length}
+              on={filter === f}
+              onClick={() => setFilter(f)}
             />
           ))}
         </div>
       )}
 
-      <Card flush className="overflow-hidden">
+      <section aria-label={tr.tasks.title}>
         {isLoading ? (
           <TableSkeleton rows={6} cols={6} />
         ) : error && tasks.length === 0 ? (
@@ -315,24 +292,33 @@ export function TasksPage() {
               </Button>
             }
           />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            icon="filter"
+            title={tr.tasks.noMatch}
+            description={tr.tasks.noMatchBody}
+            action={
+              <Button variant="tonal" onClick={() => setFilter('all')}>
+                {tr.tasks.showAll}
+              </Button>
+            }
+          />
         ) : (
           <Table
             head={[
               tr.tasks.colTask,
               tr.tasks.colLead,
-              tr.tasks.colStart,
               tr.tasks.colDue,
               tr.tasks.colStatus,
               tr.common.actions,
             ]}
-            minWidth={900}
           >
-            {tasks.map((t) => {
+            {shown.map((t) => {
               const late = isOverdue(t);
               const withIds = companionsOf(t);
               return (
-                <tr key={t.taskId} className="transition-colors hover:bg-bg/60">
-                  <Td className="max-w-[240px]">
+                <tr key={t.taskId}>
+                  <Td className="lg:max-w-[240px]">
                     <p className="font-semibold">{t.title}</p>
                     {t.description && (
                       <p className="mt-0.5 truncate text-xs text-muted">{t.description}</p>
@@ -341,7 +327,7 @@ export function TasksPage() {
                       {tr.tasks.reportsCount((t.reportIds ?? []).length)}
                     </p>
                   </Td>
-                  <Td>
+                  <Td className="cell-full">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={leadOf(t)} size={32} />
                       <div className="min-w-0">
@@ -365,10 +351,12 @@ export function TasksPage() {
                       )}
                     </div>
                   </Td>
-                  <Td className="whitespace-nowrap text-muted">{fmtDateTime(tr, t.scheduledAt)}</Td>
                   <Td className="whitespace-nowrap">
                     <span className={clsx(late ? 'font-semibold' : 'text-muted')}>
                       {fmtDateTime(tr, t.dueAt)}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {tr.tasks.starts(fmtDateTime(tr, t.scheduledAt))}
                     </span>
                     {late && (
                       <span className="mt-1 block">
@@ -377,7 +365,12 @@ export function TasksPage() {
                     )}
                   </Td>
                   <Td>
-                    <StatusBadge status={t.status} />
+                    <span className="flex flex-wrap gap-1.5">
+                      <StatusBadge status={t.status} />
+                      {t.status !== 'completed' && t.status !== 'cancelled' && (
+                        <PriorityTag priority={t.priority} />
+                      )}
+                    </span>
                     {t.status === 'cancelled' && t.cancelReason && (
                       <p className="mt-1 max-w-[180px] truncate text-xs text-muted">
                         {t.cancelReason}
@@ -386,12 +379,14 @@ export function TasksPage() {
                   </Td>
                   <Td>
                     <div className="flex items-center gap-1">
-                      <PillSelect
-                        label={tr.tasks.move}
-                        value={t.status}
-                        onChange={(e) => changeStatus(t, e.target.value as TaskStatus)}
-                        options={statusOptions(t)}
-                      />
+                      {NEXT[t.status].length > 0 && (
+                        <PillSelect
+                          label={tr.tasks.move}
+                          value={t.status}
+                          onChange={(e) => changeStatus(t, e.target.value as TaskStatus)}
+                          options={statusOptions(t)}
+                        />
+                      )}
                       <IconButton
                         icon="trash"
                         label={tr.tasks.delete}
@@ -405,7 +400,7 @@ export function TasksPage() {
             })}
           </Table>
         )}
-      </Card>
+      </section>
 
       <Modal
         isOpen={creating}
@@ -551,41 +546,19 @@ export function TasksPage() {
         </div>
       </Modal>
 
-      <Modal
-        isOpen={!!toCancel}
-        onClose={closeCancel}
-        title={tr.tasks.cancelTitle}
-        size="md"
-        footer={
-          <>
-            <Button variant="tonal" onClick={closeCancel}>
-              {tr.tasks.keepTask}
-            </Button>
-            <Button variant="danger" state={cancelState} onClick={() => void confirmCancel()}>
-              {tr.tasks.cancelTask}
-            </Button>
-          </>
-        }
-      >
-        <div className={clsx('space-y-5', shakeClass)} onAnimationEnd={onAnimationEnd}>
-          <p className="text-base leading-relaxed text-muted">
-            {tr.tasks.cancelBody(toCancel?.title ?? '')}
-          </p>
-          {cancelError && <Banner tone="error">{cancelError}</Banner>}
-          <Textarea
-            label={tr.tasks.reason}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            error={reason.trim() ? undefined : tr.tasks.errReason}
-            showError={cancelTried}
-            hint={tr.tasks.reasonHint}
-            maxLength={500}
-            counter={`${reason.length}/500`}
-            rows={3}
-            required
-          />
-        </div>
-      </Modal>
+      {toCancel && (
+        <ReasonModal
+          title={tr.tasks.cancelTitle}
+          body={tr.tasks.cancelBody(toCancel.title)}
+          hint={tr.tasks.reasonHint}
+          errors={{ missing: tr.tasks.errReason, failed: tr.tasks.errCancel }}
+          keep={tr.tasks.keepTask}
+          action={tr.tasks.cancelTask}
+          danger
+          onConfirm={(reason) => setTaskStatus(toCancel.taskId, 'cancelled', reason)}
+          onClose={() => setToCancel(null)}
+        />
+      )}
 
       <Confirm
         isOpen={!!toDelete}

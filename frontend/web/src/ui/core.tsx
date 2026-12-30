@@ -4,7 +4,7 @@ import { ICONS, IconName } from './icons';
 
 export type { IconName };
 
-/** A Solar icon. It takes the text colour of its parent. */
+/** A MingCute icon. It takes the text colour of its parent. */
 export function Icon({
   name,
   size = 20,
@@ -60,11 +60,14 @@ const SIDES: Record<Side, string> = {
 export function Tip({
   label,
   side = 'top',
+  show = true,
   children,
   className,
 }: {
   label: string;
   side?: Side;
+  /** Off while the control has something open in the same spot. */
+  show?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -77,6 +80,7 @@ export function Tip({
           'pointer-events-none absolute z-[60] whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-bg opacity-0 shadow-float',
           'transition-[opacity,transform] duration-200 ease-effects group-hover/tip:opacity-100 group-focus-within/tip:opacity-100',
           SIDES[side],
+          !show && 'hidden',
         )}
       >
         {label}

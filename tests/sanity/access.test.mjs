@@ -47,6 +47,7 @@ describe('guest reports', () => {
     assert.deepEqual(Object.keys(res.body).sort(), [
       'crewName',
       'reportId',
+      'siteReports',
       'status',
       'steps',
       'trackingCode',
@@ -117,7 +118,7 @@ describe('role checks', () => {
       { name: 'X', email: 'x@preview.test', temporaryPassword: 'x', location: 'Molyko' },
     ],
     ['post', '/tasks', { title: 'X', scheduledAt: '2026-12-09T08:00:00Z' }],
-    ['patch', '/reports/r-any/status', { status: 'resolved' }],
+    ['patch', '/reports/r-any/status', { status: 'pending', reason: 'X' }],
     ['del', '/reports/r-any'],
     ['post', '/notifications/send', { title: 'X', message: 'Y' }],
     ['post', '/notifications', { userId: 'u-citizen-1', title: 'X', message: 'Y' }],
@@ -144,6 +145,31 @@ describe('role checks', () => {
     assert.ok(all.body.reports.length > res.body.reports.length);
   });
 
+  test('staff can narrow the reports by type, place, code and date', async () => {
+    const find = async (query) => {
+      const res = await as.admin.get(`/reports?limit=500&${query}`);
+      assert.equal(res.status, 200);
+      return res.body.reports;
+    };
+    const all = await find('');
+    const dumping = await find('type=dumping');
+    assert.ok(dumping.length > 0 && dumping.length < all.length);
+    assert.ok(dumping.every((r) => r.type === 'dumping'));
+    assert.equal((await find('type=illegal_dumping')).length, dumping.length);
+
+    const soppo = await find('search=SOPPO');
+    assert.equal(soppo.length, 1);
+    assert.equal((await find(`search=%23${soppo[0].reportId}`)).length, 1);
+    assert.deepEqual(await find('search=nowhere-at-all'), []);
+    assert.deepEqual(await find('search=soppo&type=dumping'), []);
+
+    const { createdAt } = soppo[0];
+    const older = await find(`dateTo=${createdAt}`);
+    const newer = await find(`dateFrom=${createdAt}`);
+    assert.equal(older.length + newer.length, all.length + 1);
+    assert.equal((await as.admin.get('/reports?dateFrom=yesterday')).status, 400);
+  });
+
   test('a citizen cannot change a task status', async () => {
     const tasks = await as.admin.get('/tasks');
     const res = await as.citizen.patch(`/tasks/${tasks.body.tasks[0].taskId}/status`, {
@@ -163,6 +189,13 @@ describe('role checks', () => {
     const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const forged = `${b64({ alg: 'none' })}.${b64({ sub: 'u-nobody', 'custom:role': 'ADMIN' })}.x`;
     assert.equal((await client(standIn.base, forged).get('/crew')).status, 403);
+  });
+
+  test('an admin cannot complete a task without evidence', async () => {
+    const { tasks } = (await as.admin.get('/tasks?limit=500')).body;
+    const open = tasks.find((t) => t.status === 'in_progress');
+    const res = await as.admin.patch(`/tasks/${open.taskId}/status`, { status: 'completed' });
+    assert.equal(res.status, 400);
   });
 
   test('an admin can use the admin routes', async () => {

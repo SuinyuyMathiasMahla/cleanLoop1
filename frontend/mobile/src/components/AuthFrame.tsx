@@ -2,14 +2,10 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { BackHeader, Screen } from '@/ui/Screen';
-import { IconButton } from '@/ui/Button';
-import { RingMark } from '@/ui/Logo';
+import { LangButton, ThemeButton } from '@/ui/Switchers';
+import { RingMark, Wordmark } from '@/ui/Logo';
 import { T } from '@/ui/core';
-import { useThemeStore } from '@/theme/theme';
 import { space } from '@/theme/tokens';
-import { useT } from '@/i18n';
-
-const THEME_ICON = { system: 'system', light: 'sun', dark: 'moon' } as const;
 
 /** Shared frame for sign in, sign up and verification: slim header, big heavy title. */
 export function AuthFrame({
@@ -23,10 +19,7 @@ export function AuthFrame({
   children: React.ReactNode;
   onBack?: () => void;
 }) {
-  const tr = useT();
   const router = useRouter();
-  const pref = useThemeStore((s) => s.pref);
-  const cycle = useThemeStore((s) => s.cycle);
   return (
     <Screen
       header={
@@ -34,12 +27,20 @@ export function AuthFrame({
           onBack={
             onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/(guest)')))
           }
-          right={<IconButton icon={THEME_ICON[pref]} label={tr.theme[pref]} onPress={cycle} />}
+          right={
+            <>
+              <LangButton />
+              <ThemeButton />
+            </>
+          }
         />
       }
     >
       <View style={styles.body}>
-        <RingMark size={48} />
+        <View style={styles.brand}>
+          <RingMark size={36} />
+          <Wordmark size={27} />
+        </View>
         <View style={{ gap: 8 }}>
           <T v="h1" style={{ fontSize: 36, lineHeight: 38 }} accessibilityRole="header">
             {title}
@@ -57,5 +58,6 @@ export function AuthFrame({
 }
 
 const styles = StyleSheet.create({
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   body: { gap: space.xl, paddingTop: space.sm, maxWidth: 480, width: '100%', alignSelf: 'center' },
 });

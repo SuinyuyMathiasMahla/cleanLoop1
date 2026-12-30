@@ -19,13 +19,26 @@ export const createReportBody = body({
     .string()
     .regex(/^[\w-]{16,100}$/, 'must be 16-100 letters, digits, - or _')
     .optional(),
+  sameAs: text(100).optional(),
 });
+
+const instant = z.string().datetime({ offset: true });
 
 export const listReportsQuery = query({
   status: text(40).optional(),
   ward: text(120).optional(),
+  type: text(40).optional(),
+  search: text(120).optional(),
+  dateFrom: instant.optional(),
+  dateTo: instant.optional(),
   limit: limitParam.optional(),
   lastKey: cursorParam.optional(),
+});
+
+export const nearbyQuery = query({
+  type: text(40).optional(),
+  lat: text(30).optional(),
+  lng: text(30).optional(),
 });
 
 export const uploadQuery = query({
@@ -33,8 +46,11 @@ export const uploadQuery = query({
   filename: text(300).optional(),
 });
 
-export const commentBody = body({ text: text(5000).optional() });
-export const setStatusBody = body({ status: text(40).optional() });
+export const setStatusBody = body({
+  status: text(40).optional(),
+  reason: text(2000).optional(),
+  siteId: text(100).optional(),
+});
 export const profileBody = body({
   name: text(200).optional(),
   phone: text(40).optional(),

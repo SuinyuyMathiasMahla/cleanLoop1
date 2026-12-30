@@ -92,11 +92,11 @@ export const radius = { sm: 12, md: 16, card: 24, hero: 32, pill: 999 } as const
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
 
 export const font = {
-  regular: 'Jost_400Regular',
-  medium: 'Jost_500Medium',
-  semibold: 'Jost_600SemiBold',
-  bold: 'Jost_700Bold',
-  heavy: 'Jost_800ExtraBold',
+  regular: 'Figtree_400Regular',
+  medium: 'Figtree_500Medium',
+  semibold: 'Figtree_600SemiBold',
+  bold: 'Figtree_700Bold',
+  heavy: 'Figtree_800ExtraBold',
 } as const;
 
 // Type scale. Display sizes use the heavy weight with tight tracking, like PayPal Pro.

@@ -71,7 +71,7 @@
   .h2 {
     @apply text-[22px] font-extrabold leading-tight tracking-head;
   }
-  .overline {
+  .eyebrow {
     @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted;
   }
   /* Floating label: rests inside the field, floats into the outline on focus or value. */
@@ -88,6 +88,111 @@
   }
   .peer:focus ~ .field-label {
     @apply text-primary;
+  }
+  /* A table whose rows are separate cards: stacked first, in columns when they fit. */
+  .row-table {
+    container-type: inline-size;
+  }
+  .row-table table {
+    @apply block w-full text-sm;
+  }
+  .row-table thead {
+    @apply sr-only;
+  }
+  .row-table tbody {
+    @apply grid gap-3;
+  }
+  .row-table tbody tr {
+    @apply grid gap-x-4 gap-y-3 rounded-card bg-surface p-4 sm:p-5;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  }
+  .row-table tbody td {
+    @apply block min-w-0 max-w-none;
+  }
+  .row-table tbody td:first-child,
+  .row-table tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+  .row-table .cell-label {
+    @apply mb-1 block text-xs font-semibold text-muted;
+  }
+  /* A cell that needs the whole width of a stacked card on phones. */
+  .row-table tbody td.cell-full {
+    grid-column: 1 / -1;
+  }
+  @container (min-width: 600px) {
+    .row-table tbody tr {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .row-table tbody td.cell-full {
+      grid-column: span 2;
+    }
+  }
+  @container (min-width: 940px) {
+    .row-table:not(.row-table-wide) table {
+      display: table;
+      border-collapse: separate;
+      border-spacing: 0 8px;
+    }
+    .row-table:not(.row-table-wide) thead {
+      display: table-header-group;
+      position: static;
+    }
+    .row-table:not(.row-table-wide) thead tr {
+      display: table-row;
+    }
+    .row-table:not(.row-table-wide) thead th {
+      @apply px-4 text-left first:pl-5;
+    }
+    .row-table:not(.row-table-wide) tbody {
+      display: table-row-group;
+    }
+    .row-table:not(.row-table-wide) tbody tr {
+      display: table-row;
+      background: none;
+    }
+    .row-table:not(.row-table-wide) tbody td {
+      @apply table-cell bg-surface px-4 py-3.5 align-middle transition-colors duration-200 first:rounded-l-[20px] first:pl-5 last:rounded-r-[20px] last:pr-5;
+    }
+    .row-table:not(.row-table-wide) tbody tr:hover td {
+      @apply bg-surface2;
+    }
+    .row-table:not(.row-table-wide) .cell-label {
+      display: none;
+    }
+  }
+  @container (min-width: 1120px) {
+    .row-table-wide table {
+      display: table;
+      border-collapse: separate;
+      border-spacing: 0 8px;
+    }
+    .row-table-wide thead {
+      display: table-header-group;
+      position: static;
+    }
+    .row-table-wide thead tr {
+      display: table-row;
+    }
+    .row-table-wide thead th {
+      @apply px-4 text-left first:pl-5;
+    }
+    .row-table-wide tbody {
+      display: table-row-group;
+    }
+    .row-table-wide tbody tr {
+      display: table-row;
+      background: none;
+    }
+    .row-table-wide tbody td {
+      @apply table-cell bg-surface px-4 py-3.5 align-middle transition-colors duration-200 first:rounded-l-[20px] first:pl-5 last:rounded-r-[20px] last:pr-5;
+    }
+    .row-table-wide tbody tr:hover td {
+      @apply bg-surface2;
+    }
+    .row-table-wide .cell-label {
+      display: none;
+    }
   }
   .skeleton {
     @apply animate-shimmer rounded-field;

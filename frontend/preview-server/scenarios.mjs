@@ -6,7 +6,7 @@
 // `scenario` parameter of the preview sign-in link. Add new scenarios here; the server,
 // the phone helper and the screen capture all read this list.
 
-import { createSeed } from './seed.mjs';
+import { createSeed, REPORT_PHOTOS } from './seed.mjs';
 
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -43,9 +43,7 @@ function addReports(db, count) {
         i % 4 === 0
           ? 'Les sacs débordent sur la chaussée depuis plusieurs jours et les taxis doivent contourner le tas. Bags spill onto the road and taxis drive around the pile.'
           : '',
-      photoKey: `__seed/photo-${(i % 4) + 1}.png`,
-      likedBy: i % 6 === 0 ? ['u-citizen-2', 'u-crew-2'] : [],
-      comments: [],
+      photoKey: REPORT_PHOTOS[i % REPORT_PHOTOS.length],
       assignedTaskId: null,
       trackingCode: `PB${String(n).padStart(4, '0').replace(/0/g, 'C').replace(/1/g, 'D')}`,
       submittedBy: own ? 'u-citizen-1' : 'u-citizen-2',
@@ -83,6 +81,20 @@ export const SCENARIOS = {
     description: 'Accounts only, no reports, tasks or alerts: the first-day empty states.',
     build: () => createSeed({ empty: true }),
   },
+  'first-login': {
+    description:
+      'A city in use, seen by a citizen who has just joined: no reports or alerts of theirs.',
+    build: () => {
+      const db = createSeed();
+      for (const r of db.reports) {
+        if (r.submittedBy !== 'u-citizen-1') continue;
+        r.submittedBy = 'u-citizen-2';
+        r.submittedByName = 'Ben Sample';
+      }
+      db.notifications = db.notifications.filter((n) => n.userId !== 'u-citizen-1');
+      return db;
+    },
+  },
   busy: {
     description:
       'Long lists for paging and overflow: 47 reports, 30 alerts each, long French text.',
@@ -91,16 +103,6 @@ export const SCENARIOS = {
       addReports(db, 40);
       for (const id of ['u-citizen-1', 'u-crew-lead', 'u-crew-2', 'u-admin']) {
         addNotifications(db, id, 30);
-      }
-      const r4 = db.reports.find((r) => r.reportId === 'r-004');
-      for (let i = 0; i < 8; i += 1) {
-        r4.comments.push({
-          commentId: `c-bulk-${i}`,
-          userId: i % 2 ? 'u-citizen-2' : 'u-crew-lead',
-          name: i % 2 ? 'Ben Sample' : 'Chi Fieldlead',
-          text: `Commentaire ${i + 1}: toujours visible ce matin près du pont.`,
-          createdAt: hoursAgo(24 - i * 2),
-        });
       }
       return db;
     },
@@ -128,6 +130,7 @@ export const SCENARIOS = {
         t.completedAt ??= hoursAgo(3);
       }
       for (const r of db.reports) {
+        if (r.status === 'duplicate') continue;
         r.status = 'resolved';
         r.completedAt ??= hoursAgo(3);
       }

@@ -42,6 +42,8 @@ const routes: Record<string, Route> = {
     ok(await service.listPublicReports(caller, queryOf(request, schemas.listReportsQuery))),
   'GET /reports/public/authenticated': async (caller, request) =>
     ok(await service.listPublicReports(caller, queryOf(request, schemas.listReportsQuery))),
+  'GET /reports/nearby': async (_caller, request) =>
+    ok(await service.findNearby(queryOf(request, schemas.nearbyQuery))),
   'GET /reports/mine': async (caller, request) =>
     ok(await service.listMyReports(caller, queryOf(request, schemas.listReportsQuery))),
   'GET /reports/presigned-upload': async (caller, request) =>
@@ -64,20 +66,10 @@ const routes: Record<string, Route> = {
     ok(await service.getReport(caller, reportId)),
   'DELETE /reports/{reportId}': async (caller, _request, reportId) =>
     ok(await service.deleteReport(caller, reportId)),
-  'POST /reports/{reportId}/like': async (caller, _request, reportId) =>
-    ok(await service.toggleLike(caller, reportId)),
-  'POST /reports/{reportId}/comments': async (caller, request, reportId) =>
-    created(await service.addComment(caller, reportId, bodyOf(request, schemas.commentBody).text)),
   'GET /reports/{reportId}/status': async (_caller, _request, reportId) =>
     ok(await service.getReportStatus(reportId)),
   'PATCH /reports/{reportId}/status': async (caller, request, reportId) =>
-    ok(
-      await service.setReportStatus(
-        caller,
-        reportId,
-        bodyOf(request, schemas.setStatusBody).status,
-      ),
-    ),
+    ok(await service.setReportStatus(caller, reportId, bodyOf(request, schemas.setStatusBody))),
 };
 
 export async function handler(event: ApiEvent): Promise<APIGatewayProxyResult> {

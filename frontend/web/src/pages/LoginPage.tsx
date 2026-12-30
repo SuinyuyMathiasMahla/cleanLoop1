@@ -6,7 +6,7 @@ import { Input } from '../components/common/Input';
 import { Banner } from '../ui/blocks';
 import { Icon, IconName, useShake } from '../ui/core';
 import { RingMark, Wordmark } from '../ui/Logo';
-import { LangSwitch, ThemeSwitch } from '../components/layout/AdminLayout';
+import { LangSwitch, ThemeSwitch } from '../ui/Switchers';
 import { useT } from '../i18n';
 import fako from '../assets/fako.jpg';
 
@@ -56,7 +56,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-screen bg-bg lg:grid-cols-[1.05fr_1fr]">
+    <div className="grid min-h-screen overflow-x-clip bg-bg lg:grid-cols-[1.05fr_1fr]">
       <aside
         className="relative flex min-h-[260px] flex-col justify-between overflow-hidden bg-forest bg-cover bg-center p-6 text-white sm:p-10 lg:min-h-screen lg:p-12"
         style={{
@@ -68,7 +68,7 @@ export function LoginPage() {
           <Wordmark size={24} />
         </div>
         <div className="max-w-lg">
-          <p className="overline mb-3 !text-sage">{tr.login.place}</p>
+          <p className="eyebrow mb-3 !text-sage">{tr.login.place}</p>
           <h2 className="text-[36px] font-extrabold leading-[1.02] tracking-display sm:text-[48px]">
             {tr.login.hero}
           </h2>

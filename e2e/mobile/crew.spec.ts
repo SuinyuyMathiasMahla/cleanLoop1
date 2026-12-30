@@ -20,14 +20,13 @@ test.describe('crew', () => {
     await page.getByRole('tab', { name: 'Tasks' }).click();
     await page.getByRole('button', { name: 'Clean overflowing bin, To do' }).click();
     await expect(page.getByRole('heading', { name: 'Clean overflowing bin' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Finish task' })).toBeDisabled();
-
     const started = page.waitForRequest(
       (r) => r.method() === 'PATCH' && /\/tasks\/t-001\/status$/.test(r.url()),
     );
     await page.getByRole('button', { name: 'Start task' }).click();
     expect((await started).postDataJSON()).toMatchObject({ status: 'in_progress' });
     await expect(page.getByRole('button', { name: 'Start task' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Finish task' })).toBeDisabled();
 
     await page.getByRole('button', { name: 'Add a photo' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();

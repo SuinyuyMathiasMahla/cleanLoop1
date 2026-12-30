@@ -92,6 +92,8 @@ export class ApiStack extends cdk.Stack {
     route('GET', '/reports/public', reports, 'public');
     route('GET', '/reports/public/authenticated', reports);
     route('GET', '/reports/mine', reports);
+    // Asked once per report, before it is sent, by citizens and guests alike
+    route('GET', '/reports/nearby', reports, 'public');
     // Signed-in uploads need a token. Guests get their own route, throttled below and
     // checked again when the report is created.
     route('GET', '/reports/presigned-upload', reports);
@@ -99,8 +101,6 @@ export class ApiStack extends cdk.Stack {
     route('GET', '/reports/{reportId}', reports);
     route('PATCH', '/reports/{reportId}', reports);
     route('DELETE', '/reports/{reportId}', reports);
-    route('POST', '/reports/{reportId}/like', reports);
-    route('POST', '/reports/{reportId}/comments', reports);
     route('GET', '/reports/{reportId}/status', reports, 'public');
     route('PATCH', '/reports/{reportId}/status', reports);
 
@@ -150,6 +150,7 @@ export class ApiStack extends cdk.Stack {
     (apiStage.node.defaultChild as apigwv2.CfnStage).routeSettings = {
       'GET /reports/guest/presigned-upload': guestThrottle,
       'POST /reports/guest': guestThrottle,
+      'GET /reports/nearby': { throttlingRateLimit: 5, throttlingBurstLimit: 20 },
     };
     // Route settings name routes, so the stage must come after them
     apiStage.node.addDependency(...routes);

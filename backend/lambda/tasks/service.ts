@@ -11,6 +11,8 @@ import { notifyReportResolved, notifyUsers } from '../shared/notifications';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
+import { sitePriority } from '../reports/rules';
+import { byPriorityThenAge, highestPriority, isPriority } from '../shared/priority';
 import { sendDueReminderEmail, sendTaskAssignmentEmail } from '../shared/emails';
 
 const s3 = new S3Client({});
@@ -158,6 +160,16 @@ export async function createTask(caller: Caller, body: Record<string, any>) {
 
 // ── GET /tasks ─────────────────────────────────────────────────────────────
 
+/** Each task with its own priority, else the most urgent of its reports (BR-004). */
+async function withPriority(tasks: Item[]): Promise<Item[]> {
+  const reports = await repo.getReportsById(tasks.flatMap((task) => task.reportIds ?? []));
+  return tasks.map((task) => {
+    if (isPriority(task.priority)) return task;
+    const linked = ((task.reportIds ?? []) as string[]).flatMap((id) => reports.get(id) ?? []);
+    return { ...task, priority: highestPriority(linked.map((r) => sitePriority(r).priority)) };
+  });
+}
+
 export async function listTasks(
   caller: Caller,
   query: { status?: string; limit?: string; lastKey?: string },
@@ -169,7 +181,7 @@ export async function listTasks(
       if (query.lastKey && !startKey) throw badRequest('lastKey is not valid');
       const page = await repo.listTasksByStatus(query.status, limit, startKey);
       return {
-        tasks: page.items,
+        tasks: await withPriority(page.items),
         total: page.items.length,
         nextKey: rules.encodeCursor(page.lastKey),
       };
@@ -179,11 +191,16 @@ export async function listTasks(
       throw badRequest('lastKey is not valid');
     }
     const page = await repo.listAllTasks(limit, cursor);
-    return { tasks: page.items, total: page.items.length, nextKey: rules.encodeCursor(page.next) };
+    return {
+      tasks: await withPriority(page.items),
+      total: page.items.length,
+      nextKey: rules.encodeCursor(page.next),
+    };
   }
 
   if (caller.actor === 'crew') {
-    const tasks = await repo.listTasksForMember(caller.userId);
+    const tasks = await withPriority(await repo.listTasksForMember(caller.userId));
+    tasks.sort(byPriorityThenAge);
     return { tasks, total: tasks.length };
   }
 
@@ -203,7 +220,8 @@ export async function getTask(caller: Caller, taskId: string | undefined) {
     name: (users.get(userId)?.name as string | undefined) ?? 'Crew member',
     isLead: userId === task.crewLeadId,
   }));
-  return { task: { ...task, crewRoster } };
+  const [prioritised] = await withPriority([task]);
+  return { task: { ...prioritised, crewRoster } };
 }
 
 // ── PATCH /tasks/{taskId} ──────────────────────────────────────────────────
@@ -291,9 +309,39 @@ async function moveReports(task: Item, status: rules.TaskStatus, now: string) {
   });
 }
 
+/**
+ * Tells everyone who reported a cleaned site, each person once and about their own report.
+ */
+async function notifySiteReporters(site: Item, taskId: string) {
+  const reports = [site, ...(site.repeatIds ? await repo.getRepeats(site.reportId) : [])];
+  const seen = new Set<string>();
+  const toTell = reports.filter(({ submittedBy }) => {
+    if (!submittedBy || seen.has(submittedBy)) return false;
+    seen.add(submittedBy);
+    return true;
+  });
+  logFailures(
+    'Report-resolved notification error',
+    await Promise.allSettled(
+      toTell.map((report) => notifyReportResolved(NOTIFICATIONS_TABLE, report, taskId)),
+    ),
+  );
+}
+
 async function resolveReports(task: Item, now: string) {
-  const reportIds: string[] = task.reportIds ?? [];
-  const before = await repo.getReports(reportIds);
+  const ids: string[] = task.reportIds ?? [];
+  const found = await repo.getReports(ids);
+  // A repeated request only finishes what the first one missed: a report that was reopened
+  // since no longer belongs to this task.
+  const repeat = task.status === 'completed';
+  const due = ids
+    .map((reportId, index) => ({ reportId, report: found[index] }))
+    .filter(
+      ({ report }) =>
+        !repeat || (report?.assignedTaskId === task.taskId && report?.status !== 'resolved'),
+    );
+  const reportIds = due.map(({ reportId }) => reportId);
+  const before = due.map(({ report }) => report);
   const results = await Promise.allSettled(
     reportIds.map((reportId) => repo.resolveReport(reportId, now)),
   );
@@ -303,9 +351,7 @@ async function resolveReports(task: Item, now: string) {
   );
   logFailures(
     'Report-resolved notification error',
-    await Promise.allSettled(
-      resolvedNow.map((report) => notifyReportResolved(NOTIFICATIONS_TABLE, report, task.taskId)),
-    ),
+    await Promise.allSettled(resolvedNow.map((report) => notifySiteReporters(report, task.taskId))),
   );
 }
 
@@ -326,8 +372,15 @@ export async function setTaskStatus(
   if (problem) throw new ServiceError(problem.status, problem.message);
 
   const now = new Date().toISOString();
+  if (status === task.status) {
+    // The same request again: the first one may have stopped before its reports followed.
+    await moveReports(task, status, now);
+    if (status === 'completed') await resolveReports(task, now);
+    return { taskId: task.taskId, status };
+  }
+
   let extra: Record<string, unknown> = {};
-  if (status === 'completed' && caller.actor === 'crew') {
+  if (status === 'completed') {
     extra = await checkEvidence(task, body);
   }
   let reason = '';
@@ -335,7 +388,9 @@ export async function setTaskStatus(
     reason = rules.normalizeReason(body.reason);
     extra = { cancelReason: reason, cancelledAt: now, cancelledBy: caller.userId };
   }
-  await repo.setTaskStatus(task.taskId, status, now, extra);
+  if (!(await repo.setTaskStatus(task, status, now, extra))) {
+    throw new ServiceError(409, 'The task changed in the meantime. Refresh and try again');
+  }
 
   await moveReports(task, status, now);
   if (status === 'completed') await resolveReports(task, now);

@@ -88,7 +88,7 @@ describe('crew shape', () => {
   });
 });
 
-describe('task state machine (docs/api/state-machines.md, target)', () => {
+describe('task state machine (docs/api/state-machines.md)', () => {
   const allowed: [string, rules.TaskStatus][] = [
     ['assigned', 'in_progress'],
     ['assigned', 'cancelled'],
@@ -105,21 +105,21 @@ describe('task state machine (docs/api/state-machines.md, target)', () => {
   ];
 
   for (const [from, to] of allowed) {
-    it(`allows ${from} to ${to}`, () => assert.equal(rules.isTargetTransition(from, to), true));
+    it(`allows ${from} to ${to}`, () => assert.equal(rules.isAllowedTransition(from, to), true));
   }
   for (const [from, to] of refused) {
-    it(`refuses ${from} to ${to}`, () => assert.equal(rules.isTargetTransition(from, to), false));
+    it(`refuses ${from} to ${to}`, () => assert.equal(rules.isAllowedTransition(from, to), false));
   }
 
   it('treats completed and cancelled as final', () => {
     for (const to of rules.TASK_STATUSES) {
-      assert.equal(rules.isTargetTransition('completed', to), false);
-      assert.equal(rules.isTargetTransition('cancelled', to), false);
+      assert.equal(rules.isAllowedTransition('completed', to), false);
+      assert.equal(rules.isAllowedTransition('cancelled', to), false);
     }
   });
 
   it('refuses an unknown starting status', () => {
-    assert.equal(rules.isTargetTransition('archived', 'assigned'), false);
+    assert.equal(rules.isAllowedTransition('archived', 'assigned'), false);
   });
 });
 
@@ -155,10 +155,30 @@ describe('who may set a status', () => {
     assert.equal(change({ to: 'assigned' })?.status, 400);
   });
 
-  it('lets an admin set any known status, and nothing else', () => {
-    for (const to of ['assigned', 'in_progress', 'completed']) {
+  it('lets an admin start or complete an assigned task', () => {
+    for (const to of ['in_progress', 'completed']) {
       assert.equal(change({ actor: 'admin', to }), null);
     }
+  });
+
+  it('refuses a step the lifecycle does not have, for admins and crew', () => {
+    const done = { ...task, status: 'completed' };
+    const cancelled = { ...task, status: 'cancelled' };
+    assert.deepEqual(change({ actor: 'admin', task: done, to: 'assigned' }), {
+      status: 409,
+      message: 'A task that is Completed cannot become Assigned',
+    });
+    const cancel = { actor: 'admin', to: 'cancelled', reason: 'Too late' } as const;
+    assert.equal(change({ ...cancel, task: done })?.status, 409);
+    assert.equal(change({ task: cancelled })?.status, 409);
+    assert.equal(change({ task: cancelled, to: 'completed', callerId: 'lead' })?.status, 409);
+  });
+
+  it('accepts the same request twice', () => {
+    assert.equal(change({ task: { ...task, status: 'in_progress' } }), null);
+  });
+
+  it('refuses a status that does not exist', () => {
     assert.equal(change({ actor: 'admin', to: 'archived' })?.status, 400);
   });
 

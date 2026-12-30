@@ -26,11 +26,6 @@ export function firstName(name?: string, fallback = 'there'): string {
   return first || fallback;
 }
 
-export function greeting(date = new Date()): string {
-  const h = date.getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-}
-
 export const REPORT_TYPE_LABEL: Record<string, string> = {
   overflow_bin: 'Overflowing bin',
   overflow: 'Overflowing bin',

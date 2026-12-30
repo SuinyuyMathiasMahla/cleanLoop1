@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { tasksApi } from '../services/api';
+import type { Priority } from './reportStore';
 
 // `scheduled` is legacy: nothing creates it any more, but older tasks may still carry it
 export type TaskStatus = 'assigned' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
@@ -18,6 +19,7 @@ export interface Task {
   notes?: string;
   status: TaskStatus;
   cancelReason?: string;
+  priority?: Priority;
   cancelledAt?: string;
   createdAt: string;
   updatedAt: string;

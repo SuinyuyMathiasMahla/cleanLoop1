@@ -77,13 +77,24 @@ export class ComputeStack extends cdk.Stack {
       fs.readFileSync(path.join(__dirname, '../../config/sla.json'), 'utf8'),
     ) as { reportAssignmentMinutes: number };
 
+    // How close in place and time a repeat report must be to join an open one, and how far
+    // away an admin is offered other open reports to merge
+    const grouping = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../config/grouping.json'), 'utf8'),
+    ) as { radiusMetres: number; windowHours: number; mergeRadiusMetres: number };
+
     // -- Reports Handler -------------------------------------------------------
     this.reportsHandler = new lambdaNodejs.NodejsFunction(this, 'ReportsHandler', {
       functionName: `cleanloop-reports-${stage}`,
       ...functionDefaults,
       entry: path.join(lambdaDir, 'reports/handler.ts'),
       handler: 'handler',
-      environment: commonEnv,
+      environment: {
+        ...commonEnv,
+        GROUP_RADIUS_METRES: String(grouping.radiusMetres),
+        GROUP_WINDOW_HOURS: String(grouping.windowHours),
+        MERGE_RADIUS_METRES: String(grouping.mergeRadiusMetres),
+      },
       timeout: cdk.Duration.seconds(29),
       memorySize: 256,
     });

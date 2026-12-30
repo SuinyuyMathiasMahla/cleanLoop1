@@ -107,6 +107,7 @@ export function IconButton({
   size = 44,
   color,
   badge,
+  disabled,
 }: {
   icon: IconName;
   label: string;
@@ -115,6 +116,7 @@ export function IconButton({
   size?: number;
   color?: string;
   badge?: boolean;
+  disabled?: boolean;
 }) {
   const c = useTheme();
   const [tip, setTip] = useState(false);
@@ -130,6 +132,7 @@ export function IconButton({
     <View>
       <Press
         onPress={onPress}
+        disabled={disabled}
         onHoverIn={() => setTip(true)}
         onHoverOut={() => setTip(false)}
         onLongPress={() => {

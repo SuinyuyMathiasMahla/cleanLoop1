@@ -2,6 +2,12 @@
 // or a table, so every rule is unit tested in rules.test.ts.
 
 import { createHash } from 'node:crypto';
+import {
+  defaultPriorityFor,
+  isPriority,
+  Priority,
+  priorityWithDuplicates,
+} from '../shared/priority';
 
 /** The statuses reports have today. */
 export const REPORT_STATUSES = ['pending', 'assigned', 'in_progress', 'resolved'] as const;
@@ -28,8 +34,16 @@ const CREATED_FIELDS = [
   'updatedAt',
 ] as const;
 
-export function createdView(report: Record<string, unknown>) {
-  return Object.fromEntries(CREATED_FIELDS.map((field) => [field, report[field]]));
+/** `site` is the report a repeat was linked to; its progress is the repeat's progress. */
+export function createdView(
+  report: Record<string, unknown>,
+  site?: Record<string, unknown>,
+): Record<string, unknown> {
+  const shown = site ? withSiteProgress(report, site) : report;
+  return {
+    ...Object.fromEntries(CREATED_FIELDS.map((field) => [field, shown[field]])),
+    siteId: report.parentReportId ?? null,
+  };
 }
 
 /**
@@ -55,7 +69,6 @@ export function reportIdForKey(clientKey: string, userId: string | null): string
 /** Every report stores this in `feed`, so FeedIndex lists all reports newest first. */
 export const FEED_PARTITION = 'REPORT';
 
-export const MAX_COMMENT_LENGTH = 1000;
 export const MAX_NAME_LENGTH = 80;
 export const DEFAULT_MAX_ASSIGN_DISTANCE_KM = 25;
 export const MANUAL_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -68,18 +81,18 @@ export function isReportStatus(value: unknown): value is ReportStatus {
 
 /**
  * The target report lifecycle from docs/api/state-machines.md, including the new-flow
- * states. `PATCH /reports/{id}/status` does not enforce it yet: that needs the team's
- * agreement (SCRUM-47).
+ * states. Nearly every step follows from the report's task; see checkReopen for the one
+ * an admin takes directly.
  */
 const TARGET_TRANSITIONS: Record<string, readonly string[]> = {
   awaiting_media: ['submitted', 'expired'],
   submitted: ['rejected', 'duplicate', 'pending'],
-  pending: ['assigned'],
-  assigned: ['in_progress', 'pending'],
+  pending: ['assigned', 'duplicate'],
+  assigned: ['in_progress', 'pending', 'duplicate'],
   in_progress: ['resolved', 'pending'],
   resolved: ['pending'],
   rejected: [],
-  duplicate: [],
+  duplicate: ['pending'],
   expired: [],
 };
 
@@ -91,9 +104,222 @@ export function isTargetTransition(from: unknown, to: unknown): boolean {
   );
 }
 
-/** Reopening a resolved report will need a reason, as cancelling a task does. */
-export function needsReason(from: unknown, to: unknown): boolean {
-  return from === 'resolved' && to === 'pending';
+export const MAX_REOPEN_REASON_LENGTH = 500;
+
+/**
+ * An admin may only reopen a cleaned report, and must say why. Every other status follows
+ * the report's task, so setting one here would leave the two telling different stories.
+ */
+export function checkReopen(
+  from: unknown,
+  to: ReportStatus,
+  rawReason: unknown,
+): { reason: string } | { status: 400 | 409; message: string } {
+  if (from !== 'resolved' || to !== 'pending') {
+    return {
+      status: 409,
+      message: 'Only a cleaned report can be reopened. Every other step follows its task',
+    };
+  }
+  const reason = typeof rawReason === 'string' ? rawReason.trim().replace(/\s+/g, ' ') : '';
+  if (!reason) return { status: 400, message: 'A reason is required to reopen a report' };
+  if (reason.length > MAX_REOPEN_REASON_LENGTH) {
+    return {
+      status: 400,
+      message: `The reason must be ${MAX_REOPEN_REASON_LENGTH} characters or fewer`,
+    };
+  }
+  return { reason };
+}
+
+// ── Repeat reports of one site ─────────────────────────────────────────────
+//
+// A report of the same type as an open one, within `radiusMetres` of it and sent within
+// `windowHours` of it, is a repeat: it keeps its own record with status `duplicate` and
+// `parentReportId`, gets no task, and shows the progress of the report it repeats. The
+// limits live in backend/config/grouping.json.
+
+export const OPEN_STATUSES = ['pending', 'assigned', 'in_progress'] as const;
+export const REPEAT_STATUS = 'duplicate';
+
+export interface GroupingLimits {
+  radiusMetres: number;
+  windowHours: number;
+}
+
+const positive = (setting: string | undefined, fallback: number) => {
+  const value = Number(setting);
+  return setting && Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
+export function groupingLimits(radius: string | undefined, hours: string | undefined) {
+  return { radiusMetres: positive(radius, 50), windowHours: positive(hours, 72) };
+}
+
+export const mergeRadiusMetres = (setting: string | undefined) => positive(setting, 250);
+
+/** The earliest time an open report may have been sent and still take repeats. */
+export function groupingSince(now: Date, { windowHours }: GroupingLimits): string {
+  return new Date(now.getTime() - windowHours * 60 * 60 * 1000).toISOString();
+}
+
+type SiteReport = Record<string, any>;
+
+const isOpen = (report: SiteReport): boolean =>
+  (OPEN_STATUSES as readonly unknown[]).includes(report.status);
+
+const metresBetween = (a: SiteReport, b: SiteReport): number =>
+  haversineKm(Number(a.lat), Number(a.lng), Number(b.lat), Number(b.lng)) * 1000;
+
+const isOlder = (a: SiteReport, b: SiteReport): boolean =>
+  a.createdAt === b.createdAt ? a.reportId < b.reportId : a.createdAt < b.createdAt;
+
+/** The nearest open report this one repeats, the oldest on a tie, or undefined for a new site. */
+export function findSite(
+  report: { type: unknown; lat?: unknown; lng?: unknown },
+  candidates: SiteReport[],
+  now: Date,
+  limits: GroupingLimits,
+): SiteReport | undefined {
+  if (!hasCoordinates(report)) return undefined;
+  const since = groupingSince(now, limits);
+  return candidates
+    .filter(
+      (site) =>
+        site.type === report.type &&
+        isOpen(site) &&
+        typeof site.createdAt === 'string' &&
+        site.createdAt >= since &&
+        hasCoordinates(site),
+    )
+    .map((site) => ({ site, metres: metresBetween(report, site) }))
+    .filter(({ metres }) => metres <= limits.radiusMetres)
+    .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
+}
+
+/**
+ * The older report a new one should have joined. Two people reporting a place in the same
+ * instant can each miss the other, because the index they are looked up in is a moment
+ * behind; this is asked again before a crew is sent. The oldest wins, so every late report
+ * picks the same one. One an admin separated or reopened stays on its own.
+ */
+export function findOlderSite(
+  report: SiteReport,
+  candidates: SiteReport[],
+  now: Date,
+  limits: GroupingLimits,
+): SiteReport | undefined {
+  if (report.separatedAt || report.reopenedAt) return undefined;
+  return candidates
+    .filter((site) => isOlder(site, report))
+    .sort((a, b) => (isOlder(a, b) ? -1 : 1))
+    .find((site) => findSite(report as { type: unknown }, [site], now, limits));
+}
+
+/** Other open reports an admin may merge with this one, nearest first, of any type or age. */
+export function mergeCandidates(
+  report: SiteReport,
+  open: SiteReport[],
+  radiusMetres: number,
+  limit = 5,
+): { report: SiteReport; metres: number }[] {
+  if (!isOpen(report) || !hasCoordinates(report)) return [];
+  return open
+    .filter((other) => other.reportId !== report.reportId && hasCoordinates(other))
+    .map((other) => ({ report: other, metres: Math.round(metresBetween(report, other)) }))
+    .filter(({ metres }) => metres <= radiusMetres)
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, limit);
+}
+
+/**
+ * Which of two reports stays when an admin merges them: the one whose crew is further
+ * along, else the older. Undefined when it cannot be done: one is closed or already
+ * grouped, or a crew is at work on both.
+ */
+export function planMerge(
+  a: SiteReport,
+  b: SiteReport,
+): { site: SiteReport; joining: SiteReport } | undefined {
+  if (a.reportId === b.reportId || !isOpen(a) || !isOpen(b)) return undefined;
+  const step = (report: SiteReport) => (OPEN_STATUSES as readonly unknown[]).indexOf(report.status);
+  const aStays = step(a) === step(b) ? isOlder(a, b) : step(a) > step(b);
+  const [site, joining] = aStays ? [a, b] : [b, a];
+  return joining.status === 'in_progress' ? undefined : { site, joining };
+}
+
+/**
+ * BR-004: the category default, or the priority set on the report, one level higher once
+ * three more people reported the site. Worked out when read, so it falls back when a
+ * report is separated.
+ */
+export function sitePriority(site: SiteReport): { priority: Priority; priorityRaised: boolean } {
+  const base = isPriority(site.priority) ? site.priority : defaultPriorityFor(site.type);
+  const priority = priorityWithDuplicates(base, repeatIdsOf(site).length);
+  return { priority, priorityRaised: priority !== base };
+}
+
+export const isRepeat = (report: { status?: unknown }): boolean => report.status === REPEAT_STATUS;
+
+/** The IDs of the reports that repeat this one; stored as a DynamoDB string set. */
+export function repeatIdsOf(report: { repeatIds?: unknown }): string[] {
+  return report.repeatIds ? [...(report.repeatIds as Iterable<string>)] : [];
+}
+
+const PROGRESS_FIELDS = [
+  'status',
+  'assignedTaskId',
+  'assignedCrewName',
+  'assignedAt',
+  'startedAt',
+  'completedAt',
+  'updatedAt',
+  'repeatIds',
+] as const;
+
+/** A repeat as people see it: its own words and photo, and the progress of its site. */
+export function withSiteProgress(report: SiteReport, site: SiteReport): SiteReport {
+  return {
+    ...report,
+    ...Object.fromEntries(PROGRESS_FIELDS.map((field) => [field, site[field]])),
+  };
+}
+
+// ── Finding reports ────────────────────────────────────────────────────────
+
+export interface ReportFilter {
+  type?: string;
+  ward?: string;
+  search?: string;
+}
+
+/** Lower case without accents, so "Depot" finds "Dépôt". */
+const searchable = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+    : '';
+
+/**
+ * Whether a report fits every filter given. `search` looks in the place, the ward and
+ * both codes staff see: the tracking code and the end of the report ID, with or without #.
+ * Repeats never match: the report they repeat stands for them, and is found by their codes.
+ */
+export function matchesFilter(report: Record<string, any>, filter: ReportFilter): boolean {
+  if (isRepeat(report)) return false;
+  if (filter.type && report.type !== normalizeType(filter.type)) return false;
+  if (filter.ward && report.ward !== filter.ward) return false;
+  const wanted = searchable(filter.search).trim().replace(/^#/, '');
+  if (!wanted) return true;
+  return [
+    report.address,
+    report.ward,
+    report.trackingCode,
+    report.reportId,
+    ...(report.repeatCodes ?? []),
+  ].some((value) => searchable(value).includes(wanted));
 }
 
 // ── New reports ────────────────────────────────────────────────────────────
@@ -350,6 +576,8 @@ export function publicFields(report: Record<string, unknown>, exactPosition = fa
     lng,
     description,
     createdAt,
+    siteId: report.parentReportId ?? null,
+    siteReports: 1 + repeatIdsOf(report).length,
   };
 }
 
@@ -446,12 +674,6 @@ export function crewFirstName(name: unknown): string | null {
   return first || null;
 }
 
-/** `likedBy` is a DynamoDB string set, read back as a Set (or a list in old items). */
-export function likeSummary(likedBy: unknown, viewerId?: string) {
-  const ids = likedBy instanceof Set ? [...likedBy] : Array.isArray(likedBy) ? likedBy : [];
-  return { likeCount: ids.length, likedByMe: !!viewerId && ids.includes(viewerId) };
-}
-
 export function displayName(
   author: { name?: unknown } | undefined | null,
   report: { submittedByName?: unknown; guestName?: unknown },
@@ -459,12 +681,7 @@ export function displayName(
   return String(author?.name ?? report.submittedByName ?? report.guestName ?? 'Community member');
 }
 
-// ── Comments and profiles ──────────────────────────────────────────────────
-
-export function normalizeComment(text: unknown): string | null {
-  const body = typeof text === 'string' ? text.trim() : '';
-  return body && body.length <= MAX_COMMENT_LENGTH ? body : null;
-}
+// ── Profiles ───────────────────────────────────────────────────────────────────
 
 export const LANGUAGES = ['en', 'fr'] as const;
 export type Language = (typeof LANGUAGES)[number];

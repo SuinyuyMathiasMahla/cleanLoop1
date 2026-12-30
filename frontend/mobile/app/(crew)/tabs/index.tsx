@@ -1,18 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { tasksApi, Task, getApiErrorMessage } from '@/services/api';
-import { useAuthStore } from '@/store/authStore';
 import { useReportStore } from '@/store/reportStore';
+import { useTaskStore } from '@/store/taskStore';
 import { BrandHeader, Screen } from '@/ui/Screen';
-import { Button } from '@/ui/Button';
-import { Banner, Card, Chip, SectionHead, Skeleton, StepBar } from '@/ui/blocks';
+import { Banner, Chip, SectionHead, Skeleton } from '@/ui/blocks';
 import { Icon, T } from '@/ui/core';
-import { TaskCard } from '@/components/TaskCard';
+import { ReportCard } from '@/components/reports';
+import { NextTaskCard, WorkCard } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
 import { brand, radius, space } from '@/theme/tokens';
-import { timeAgo, typeLabel, useT } from '@/i18n';
-import { isMine, isOpen, onTimeRate, sortBySchedule, taskIdOf } from '@/utils/tasks';
+import { useT } from '@/i18n';
+import { isOpen, sortBySchedule, taskIdOf } from '@/utils/tasks';
 import { AnyReport, reportIdOf } from '@/utils/reports';
 
 // react-native-maps has no web build, so it is only loaded on phones.
@@ -35,33 +34,18 @@ export default function CrewHome() {
   const router = useRouter();
   const tr = useT();
   const c = useTheme();
-  const user = useAuthStore((s) => s.user);
   const { allReports, fetchAllReports } = useReportStore();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState('');
+  const { tasks: mine, isLoading: loading, loaded, error, fetchTasks } = useTaskStore();
   const [tab, setTab] = useState<St>('pending');
   const mapRef = useRef<{
     fitToCoordinates: (c: unknown[], o: unknown) => void;
     animateToRegion: (r: unknown, ms: number) => void;
   } | null>(null);
-  const userId = user?.userId ?? '';
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const { data } = await tasksApi.getAll();
-      setTasks(data.tasks ?? []);
-      await fetchAllReports();
-    } catch (err) {
-      setError(getApiErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setLoaded(true);
-    }
-  }, [fetchAllReports]);
+  const load = useCallback(() => {
+    fetchTasks();
+    fetchAllReports();
+  }, [fetchTasks, fetchAllReports]);
 
   useFocusEffect(
     useCallback(() => {
@@ -69,16 +53,11 @@ export default function CrewHome() {
     }, [load]),
   );
 
-  const mine = useMemo(() => tasks.filter((t) => isMine(t, userId)), [tasks, userId]);
   const open = useMemo(() => sortBySchedule(mine.filter(isOpen)), [mine]);
   const next = open[0];
   const now = new Date();
-  const today = mine.filter(
-    (t) => new Date(t.scheduledAt).toDateString() === now.toDateString(),
-  ).length;
   const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
-  const week = mine.filter((t) => new Date(t.scheduledAt) >= weekStart).length;
-  const rate = onTimeRate(mine);
+  const week = mine.filter((t) => new Date(t.scheduledAt) >= weekStart && t.status !== 'cancelled');
 
   const assigned = useMemo(() => new Set(open.flatMap((t) => t.reportIds ?? [])), [open]);
   const sites = useMemo(
@@ -157,29 +136,6 @@ export default function CrewHome() {
 
           {error ? <Banner icon="offline" text={error} onPress={load} /> : null}
 
-          {/* No row of zeros before the first task. */}
-          {mine.length > 0 ? (
-            <Card style={styles.stats}>
-              {[
-                [today, tr.crew.today],
-                [week, tr.crew.week],
-                [rate === null ? '–' : `${rate}%`, tr.crew.onTime],
-              ].map(([v, l], i) => (
-                <View
-                  key={i}
-                  style={[styles.stat, i > 0 && { borderLeftWidth: 1, borderLeftColor: c.line }]}
-                  accessible
-                  accessibilityLabel={`${v} ${l}`}
-                >
-                  <T v="h1">{v}</T>
-                  <T v="caption" muted>
-                    {l}
-                  </T>
-                </View>
-              ))}
-            </Card>
-          ) : null}
-
           {next ? (
             <View style={{ gap: space.md }}>
               <SectionHead
@@ -187,17 +143,24 @@ export default function CrewHome() {
                 action={open.length > 1 ? tr.crew.more(open.length - 1) : undefined}
                 onAction={() => router.navigate('/(crew)/tabs/tasks')}
               />
-              <TaskCard
+              <NextTaskCard
                 task={next}
+                photo={
+                  (allReports as AnyReport[]).find((r) => next.reportIds?.includes(reportIdOf(r)))
+                    ?.photoUrl
+                }
                 onPress={() => router.navigate(`/(crew)/task/${taskIdOf(next)}`)}
-              />
-              <Button
-                label={next.status === 'in_progress' ? tr.crew.continue : tr.crew.open}
-                icon="arrowRight"
-                onPress={() => router.navigate(`/(crew)/task/${taskIdOf(next)}`)}
-                full
               />
             </View>
+          ) : null}
+
+          {week.length > 0 ? (
+            <WorkCard
+              label={tr.crew.week}
+              done={week.filter((t) => !isOpen(t)).length}
+              all={week.length}
+              onPress={() => router.navigate('/(crew)/tabs/report')}
+            />
           ) : null}
 
           <View style={{ gap: space.md }}>
@@ -257,7 +220,8 @@ export default function CrewHome() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
+                style={{ marginHorizontal: -space.xl }}
+                contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl }}
               >
                 {STATUSES.map((s) => (
                   <Chip
@@ -275,26 +239,7 @@ export default function CrewHome() {
                 {allReports.length ? tr.crew.noReports : tr.crew.noReportsCity}
               </T>
             ) : (
-              list.map((r) => (
-                <Card key={reportIdOf(r)} style={styles.rep}>
-                  {r.photoUrl ? (
-                    <Image source={{ uri: r.photoUrl }} style={styles.repImg} />
-                  ) : (
-                    <View style={[styles.repImg, { backgroundColor: c.surface2 }]} />
-                  )}
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <T v="label" numberOfLines={1}>
-                      {r.address || typeLabel(tr, r.type)}
-                    </T>
-                    <T v="caption" muted numberOfLines={1}>
-                      {typeLabel(tr, r.type)} · {timeAgo(tr, r.createdAt)}
-                    </T>
-                    <View style={{ marginTop: 6 }}>
-                      <StepBar status={r.status} thin />
-                    </View>
-                  </View>
-                </Card>
-              ))
+              list.map((r) => <ReportCard key={reportIdOf(r)} report={r} />)
             )}
           </View>
         </View>
@@ -304,8 +249,6 @@ export default function CrewHome() {
 }
 
 const styles = StyleSheet.create({
-  stats: { flexDirection: 'row', paddingVertical: 14, paddingHorizontal: 0 },
-  stat: { flex: 1, alignItems: 'center', gap: 2 },
   map: { height: 220, borderRadius: radius.card, overflow: 'hidden' },
   mapWeb: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   mapTag: {
@@ -319,6 +262,4 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: radius.pill,
   },
-  rep: { flexDirection: 'row', gap: 12, alignItems: 'center', padding: 12 },
-  repImg: { width: 56, height: 56, borderRadius: radius.md },
 });

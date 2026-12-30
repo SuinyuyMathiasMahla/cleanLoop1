@@ -10,6 +10,7 @@ export interface TaskLike {
   crewMemberIds?: string[];
   crewLeadId?: string;
   reportIds?: string[];
+  priority?: string;
 }
 
 /** Backend already scopes tasks to the caller; this is a client-side safety net. */
@@ -36,31 +37,32 @@ export function isNotStarted(task: TaskLike): boolean {
   return task.status === 'assigned' || task.status === 'pending' || task.status === 'scheduled';
 }
 
+/** Below this many finished tasks a share says nothing, so none is shown. */
+export const RATE_FROM = 3;
+
 /** Share of completed tasks that were finished on or before their due date. */
 export function onTimeRate(tasks: TaskLike[]): number | null {
   const done = tasks.filter((t) => t.status === 'completed' && t.dueAt);
-  if (done.length === 0) return null;
+  if (done.length < RATE_FROM) return null;
   const onTime = done.filter(
     (t) => new Date(t.completedAt ?? t.updatedAt ?? 0) <= new Date(t.dueAt!),
   );
   return Math.round((onTime.length / done.length) * 100);
 }
 
+const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const rank = (task: TaskLike) => {
+  const at = PRIORITIES.indexOf(task.priority ?? 'medium');
+  return at < 0 ? PRIORITIES.indexOf('medium') : at;
+};
+
+/** The task under way first, then open work by urgency and plan, then finished work. */
 export function sortBySchedule<T extends TaskLike>(tasks: T[]): T[] {
   return [...tasks].sort((a, b) => {
     if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
     if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+    if (isOpen(a) !== isOpen(b)) return isOpen(a) ? -1 : 1;
+    if (isOpen(a) && rank(a) !== rank(b)) return rank(a) - rank(b);
     return new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime();
   });
 }
-
-export const TASK_STATUS: Record<string, { label: string; bg: string; color: string; icon: any }> =
-  {
-    scheduled: { label: 'Scheduled', bg: '#fef3c7', color: '#92400e', icon: 'time' },
-    pending: { label: 'Pending', bg: '#fef3c7', color: '#92400e', icon: 'time' },
-    assigned: { label: 'Assigned', bg: '#dbeafe', color: '#1e40af', icon: 'person-circle' },
-    in_progress: { label: 'In progress', bg: '#d9f2e3', color: '#0f3d2e', icon: 'play-circle' },
-    completed: { label: 'Done', bg: '#d1fae5', color: '#065f46', icon: 'checkmark-circle' },
-    cancelled: { label: 'Cancelled', bg: '#f1f5f3', color: '#6b7c76', icon: 'close-circle' },
-    overdue: { label: 'Overdue', bg: '#fee2e2', color: '#b91c1c', icon: 'alert-circle' },
-  };

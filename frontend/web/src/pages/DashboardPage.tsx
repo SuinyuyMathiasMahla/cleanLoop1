@@ -181,10 +181,10 @@ export function DashboardPage() {
             )}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {COLUMNS.map((s, i) => (
-                <Tip key={s} label={tr.board.stepTip[s]} className="block">
+                <Tip key={s} label={tr.board.stepTip[s]} className="block h-full">
                   <a
                     href={`#col-${s}`}
-                    className="press block w-full rounded-card bg-white/10 p-4 text-left hover:bg-white/15"
+                    className="press flex h-full w-full flex-col justify-between rounded-card bg-white/10 p-4 text-left hover:bg-white/15"
                   >
                     <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/70">
                       {i + 1}. {tr.status[s]}
@@ -270,7 +270,7 @@ export function DashboardPage() {
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">
+                          <span className="line-clamp-2 text-sm font-semibold leading-tight">
                             {r.address || typeLabel(tr, r.type)}
                           </span>
                           <span className="block truncate text-xs text-muted">
@@ -356,7 +356,7 @@ export function DashboardPage() {
             </div>
           ) : crew.length === 0 ? (
             <EmptyState
-              icon="group"
+              icon="crew"
               title={tr.board.crewEmpty}
               description={tr.board.crewEmptyBody}
             />
@@ -367,9 +367,12 @@ export function DashboardPage() {
               description={tr.board.crewQuietBody(crew.length)}
             />
           ) : (
-            <ul className="space-y-1 p-3">
+            <ul className="space-y-2 p-3">
               {crew.map((m) => (
-                <li key={m.crewId} className="flex items-center gap-3 rounded-field px-3 py-3">
+                <li
+                  key={m.crewId}
+                  className="flex items-center gap-3 rounded-field bg-bg px-3 py-3"
+                >
                   <Avatar name={m.name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-3">

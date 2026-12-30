@@ -7,7 +7,6 @@
 import http from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { crc32, deflateSync } from 'node:zlib';
 import { DEFAULT_SCENARIO, SCENARIOS } from './scenarios.mjs';
 
 export const PORT = Number(process.env.PREVIEW_PORT ?? 4010);
@@ -20,6 +19,10 @@ const SLA = JSON.parse(
   readFileSync(new URL('../../backend/config/sla.json', import.meta.url), 'utf8'),
 );
 const SLA_SWEEP_MS = 60 * 1000;
+// When a report joins an open one, from the file the backend deploys with
+const GROUPING = JSON.parse(
+  readFileSync(new URL('../../backend/config/grouping.json', import.meta.url), 'utf8'),
+);
 
 let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
 let db = SCENARIOS[dataMode].build();
@@ -238,7 +241,104 @@ const roundCoordinate = (v) => {
 const roundAddress = (a) =>
   typeof a === 'string' && COORDS.test(a) ? a.split(',').map(roundCoordinate).join(',') : a;
 
-function presentReport(r, caller) {
+// Same rules as "Repeat reports of one site" in backend/lambda/reports/rules.ts.
+const OPEN = ['pending', 'assigned', 'in_progress'];
+const isRepeat = (r) => r.status === 'duplicate';
+const siteOf = (r) =>
+  isRepeat(r) ? db.reports.find((x) => x.reportId === r.parentReportId) : null;
+const repeatsOf = (r) => db.reports.filter((x) => x.parentReportId === r.reportId);
+const PROGRESS = [
+  'status',
+  'assignedTaskId',
+  'assignedAt',
+  'startedAt',
+  'completedAt',
+  'updatedAt',
+];
+const withProgress = (r, site) =>
+  site ? { ...r, ...Object.fromEntries(PROGRESS.map((k) => [k, site[k]])) } : r;
+function findSite({ type, lat, lng }, candidates = db.reports) {
+  if (lat == null || lng == null) return undefined;
+  const since = new Date(Date.now() - GROUPING.windowHours * 3600_000).toISOString();
+  return candidates
+    .filter(
+      (s) => s.type === type && OPEN.includes(s.status) && s.createdAt >= since && s.lat != null,
+    )
+    .map((site) => ({ site, metres: haversineKm(lat, lng, site.lat, site.lng) * 1000 }))
+    .filter(({ metres }) => metres <= GROUPING.radiusMetres)
+    .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
+}
+/** sitePriority, with the rules of backend/lambda/shared/priority.ts. */
+const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const REPEATS_PER_RAISE = 3;
+function sitePriority(site) {
+  const base = site.priority ?? (site.type === 'dumping' ? 'high' : 'medium');
+  const raised = repeatsOf(site).length >= REPEATS_PER_RAISE && base !== 'urgent';
+  const priority = raised ? PRIORITIES[PRIORITIES.indexOf(base) - 1] : base;
+  return { priority, priorityRaised: raised };
+}
+function withPriority(task) {
+  if (task.priority) return task;
+  const ranks = db.reports
+    .filter((r) => task.reportIds.includes(r.reportId))
+    .map((r) => PRIORITIES.indexOf(sitePriority(r).priority));
+  return { ...task, priority: ranks.length ? PRIORITIES[Math.min(...ranks)] : 'medium' };
+}
+const mostUrgentFirst = (a, b) =>
+  PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) ||
+  a.createdAt.localeCompare(b.createdAt);
+
+/** mergeCandidates: open reports close enough for an admin to merge with this one. */
+function openNear(r, caller) {
+  if (!OPEN.includes(r.status) || r.lat == null) return [];
+  return db.reports
+    .filter((x) => x !== r && OPEN.includes(x.status) && x.lat != null)
+    .map((x) => ({ x, metres: Math.round(haversineKm(r.lat, r.lng, x.lat, x.lng) * 1000) }))
+    .filter(({ metres }) => metres <= GROUPING.mergeRadiusMetres)
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, 5)
+    .map(({ x, metres }) => ({ ...presentReport(x, caller), metres }));
+}
+
+/** planMerge and mergeInto: the one whose crew is further along stays, else the older. */
+function mergeReports(a, b, caller) {
+  const step = (r) => OPEN.indexOf(r.status);
+  if (a === b || step(a) < 0 || step(b) < 0 || (step(a) === 2 && step(b) === 2))
+    fail(409, 'Only two open reports can be merged, with a crew at one at most');
+  const older = a.createdAt === b.createdAt ? a.reportId < b.reportId : a.createdAt < b.createdAt;
+  const [site, joining] = (step(a) === step(b) ? older : step(a) > step(b)) ? [a, b] : [b, a];
+  const task = db.tasks.find((t) => t.taskId === joining.assignedTaskId);
+  if (task?.status === 'in_progress')
+    fail(409, 'The report changed in the meantime. Refresh and try again');
+  for (const r of [joining, ...repeatsOf(joining)]) r.parentReportId = site.reportId;
+  Object.assign(joining, { status: 'duplicate', assignedTaskId: null, mergedAt: now() });
+  Object.assign(joining, { mergedBy: caller.userId, updatedAt: now() });
+  delete joining.assignedAt;
+  if (task && ['assigned', 'scheduled'].includes(task.status)) {
+    const left = task.reportIds.filter((id) => id !== joining.reportId);
+    if (left.length) task.reportIds = left;
+    else {
+      Object.assign(task, { status: 'cancelled', cancelledAt: now(), cancelledBy: caller.userId });
+      task.cancelReason = 'The place was reported twice and is cleaned in another task';
+      new Set([task.crewLeadId, ...task.crewIds].filter(Boolean)).forEach((id) =>
+        notify(
+          id,
+          'task_updated',
+          'Task cancelled',
+          `"${task.title}" is no longer needed: the place was reported twice and is cleaned in another task.`,
+          { taskId: task.taskId, reportId: site.reportId },
+        ),
+      );
+    }
+    task.updatedAt = now();
+  }
+  return { reportId: joining.reportId, siteId: site.reportId, status: 'duplicate' };
+}
+const siteClosed = () => fail(409, 'That report is no longer open near you');
+
+function presentReport(stored, caller) {
+  const site = siteOf(stored);
+  const r = withProgress(stored, site);
   const viewerId = caller?.userId;
   const showReporter =
     isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
@@ -252,23 +352,29 @@ function presentReport(r, caller) {
     ward: cleanWard(r.ward),
     steps: stepsOf(r, task),
     crewName: status === 'pending' ? null : firstName(userName(task?.crewLeadId)),
+    ...(isAdmin(caller) || isCrew(caller)
+      ? {
+          assignedCrewName: status === 'pending' ? null : (userName(task?.crewLeadId) ?? null),
+          ...sitePriority(site ?? stored),
+        }
+      : {}),
     address: showReporter ? address : roundAddress(address),
     lat: showReporter ? lat : roundCoordinate(lat),
     lng: showReporter ? lng : roundCoordinate(lng),
     description,
     createdAt,
+    updatedAt: r.updatedAt ?? createdAt,
+    siteId: site?.reportId ?? null,
+    siteReports: 1 + repeatsOf(site ?? stored).length,
     ...(showReporter
       ? {
           submitterName:
             userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
         }
       : {}),
-    photoUrl: fileUrl(r.photoKey),
+    photoUrl: fileUrl(r.photoKey ?? site?.photoKey),
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
-    likeCount: r.likedBy.length,
-    likedByMe: viewerId ? r.likedBy.includes(viewerId) : false,
-    comments: r.comments,
   };
 }
 
@@ -425,13 +531,15 @@ function createReport({ caller, body }) {
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
   return { caller, type, lat, lng };
 }
-const createdView = ({
-  likedBy: _likes,
-  comments: _comments,
-  sentKey: _key,
-  skippedCrewIds: _skipped,
-  ...stored
-}) => stored;
+function createdView(report) {
+  const {
+    sentKey: _key,
+    skippedCrewIds: _skipped,
+    parentReportId,
+    ...stored
+  } = withProgress(report, siteOf(report));
+  return { ...stored, siteId: parentReportId ?? null };
+}
 async function saveReport({ caller, body }) {
   const { type, lat, lng } = createReport({ caller, body });
   if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
@@ -441,6 +549,14 @@ async function saveReport({ caller, body }) {
   if (already) return [201, { report: createdView(already) }];
   if (body.photoKey)
     await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
+  let site;
+  if (body.sameAs) {
+    const named = db.reports.find((r) => r.reportId === body.sameAs);
+    site = named && findSite({ type, lat, lng }, [siteOf(named) ?? named]);
+    if (!site) siteClosed();
+    const own = caller && [site, ...repeatsOf(site)].find((r) => r.submittedBy === caller.userId);
+    if (own) return [201, { report: createdView(own) }];
+  } else site = findSite({ type, lat, lng });
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
     ...(sentKey ? { sentKey } : {}),
@@ -459,13 +575,14 @@ async function saveReport({ caller, body }) {
     guestName: caller ? null : (body.guestName ?? null),
     guestPhone: caller ? null : (body.guestPhone ?? null),
     assignedTaskId: null,
-    likedBy: [],
-    comments: [],
     createdAt: now(),
     updatedAt: now(),
   };
   db.reports.unshift(report);
-  autoAssign(report);
+  if (site) {
+    Object.assign(report, { status: 'duplicate', parentReportId: site.reportId });
+    if (site.ward) report.ward ??= site.ward;
+  } else autoAssign(report);
   return [201, { report: createdView(report) }];
 }
 route('POST', '/reports', (ctx) => {
@@ -476,23 +593,52 @@ route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
 function listByStatus(query, caller) {
   const status = query.get('status');
-  const items = db.reports.filter((r) => !status || r.status === status).sort(newestFirst);
+  const items = db.reports
+    .filter((r) => !isRepeat(r) && (!status || r.status === status))
+    .sort(newestFirst);
   const { slice, nextKey } = page(items, query);
   return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 }
 route('GET', '/reports', ({ caller, query }) => {
   if (!caller) fail(403, 'Forbidden');
-  if (isAdmin(caller) || isCrew(caller)) {
-    const ward = query.get('ward');
-    if (ward) {
-      const items = db.reports.filter((r) => r.ward === ward).sort(newestFirst);
-      const { slice, nextKey } = page(items, query);
-      return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
-    }
-    return listByStatus(query, caller);
-  }
-  return mine(caller, query);
+  if (!isAdmin(caller) && !isCrew(caller)) return mine(caller, query);
+  const items = db.reports.filter((r) => fitsFilters(r, query)).sort(newestFirst);
+  const { slice, nextKey } = page(items, query);
+  return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
 });
+
+// Same rules as matchesFilter in backend/lambda/reports/rules.ts, plus status and dates.
+const searchable = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+function fitsFilters(r, query) {
+  const instant = (name) => {
+    const value = query.get(name);
+    if (!value) return undefined;
+    if (!/^\d{4}-\d\d-\d\dT/.test(value) || Number.isNaN(Date.parse(value))) {
+      fail(400, `Invalid query field "${name}": Invalid datetime`);
+    }
+    return new Date(value).toISOString();
+  };
+  const from = instant('dateFrom');
+  const to = instant('dateTo');
+  const type = query.get('type') === 'illegal_dumping' ? 'dumping' : query.get('type');
+  const wanted = searchable(query.get('search')).trim().replace(/^#/, '');
+  const codes = repeatsOf(r).map((x) => x.trackingCode);
+  return (
+    !isRepeat(r) &&
+    (!query.get('status') || r.status === query.get('status')) &&
+    (!query.get('ward') || r.ward === query.get('ward')) &&
+    (!type || r.type === (type === 'overflow_bin' ? 'overflow' : type)) &&
+    (!from || r.createdAt >= from) &&
+    (!to || r.createdAt <= to) &&
+    [r.address, r.ward, r.trackingCode, r.reportId, ...codes].some((v) =>
+      searchable(v).includes(wanted),
+    )
+  );
+}
 route('GET', '/reports/public', ({ query }) => listByStatus(query));
 route('GET', '/reports/public/authenticated', ({ caller, query }) => listByStatus(query, caller));
 function mine(caller, query) {
@@ -511,39 +657,38 @@ route('GET', '/reports/presigned-upload', ({ caller, query }) => {
 route('GET', '/reports/guest/presigned-upload', ({ query }) =>
   uploadLink('guest-uploads/', query.get('contentType')),
 );
-route('GET', '/reports/{reportId}', ({ caller, params }) => ({
-  report: presentReport(findReport(params.reportId), caller),
-}));
+route('GET', '/reports/nearby', ({ query }) => {
+  const type = { overflow_bin: 'overflow', illegal_dumping: 'dumping' }[query.get('type')];
+  const [lat, lng] = [Number(query.get('lat')), Number(query.get('lng'))];
+  if (!query.get('type') || !query.get('lat') || !query.get('lng') || !Number.isFinite(lat + lng))
+    fail(400, 'type, lat and lng are required');
+  const site = findSite({ type: type ?? query.get('type'), lat, lng });
+  return { report: site ? presentReport(site) : null };
+});
+route('GET', '/reports/{reportId}', ({ caller, params }) => {
+  const r = findReport(params.reportId);
+  const report = presentReport(r, caller);
+  if (!isAdmin(caller) && !isCrew(caller)) return { report };
+  const repeats = repeatsOf(r).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  return {
+    report: {
+      ...report,
+      repeats: repeats.map((x) => presentReport(x, caller)),
+      ...(isAdmin(caller) ? { nearby: openNear(r, caller) } : {}),
+    },
+  };
+});
 route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   const r = findReport(params.reportId);
-  db.reports = db.reports.filter((x) => x !== r);
-  return { reportId: r.reportId, deleted: true, imageDeleted: !!r.photoKey };
-});
-route('POST', '/reports/{reportId}/like', ({ caller, params }) => {
-  if (!caller) fail(403, 'Authentication required');
-  const r = findReport(params.reportId);
-  const liked = !r.likedBy.includes(caller.userId);
-  r.likedBy = liked
-    ? [...r.likedBy, caller.userId]
-    : r.likedBy.filter((id) => id !== caller.userId);
-  return { reportId: r.reportId, liked, likeCount: r.likedBy.length };
-});
-route('POST', '/reports/{reportId}/comments', ({ caller, params, body }) => {
-  if (!caller) fail(403, 'Authentication required');
-  const text = typeof body.text === 'string' ? body.text.trim() : '';
-  if (!text || text.length > 1000)
-    fail(400, 'reportId and a comment of 1-1000 characters are required');
-  const r = findReport(params.reportId);
-  const comment = {
-    commentId: randomUUID(),
-    userId: caller.userId,
-    name: userName(caller.userId),
-    text,
-    createdAt: now(),
+  const repeats = repeatsOf(r);
+  db.reports = db.reports.filter((x) => x !== r && !repeats.includes(x));
+  return {
+    reportId: r.reportId,
+    deleted: true,
+    imageDeleted: !!r.photoKey,
+    repeatsDeleted: repeats.length,
   };
-  r.comments.push(comment);
-  return [201, { comment }];
 });
 route('GET', '/reports/{reportId}/status', ({ params }) => {
   const code = normalizeCode(decodeURIComponent(params.reportId));
@@ -554,26 +699,59 @@ route('GET', '/reports/{reportId}/status', ({ params }) => {
   return {
     reportId: r.reportId,
     trackingCode: view.trackingCode,
-    status: r.status,
+    status: view.status,
     steps: view.steps,
     crewName: view.crewName,
-    updatedAt: r.updatedAt,
+    siteReports: view.siteReports,
+    updatedAt: view.updatedAt,
   };
 });
+const tidyReason = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
+
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
+  if (body.status === 'duplicate') {
+    if (!body.siteId) fail(400, 'siteId is required to merge');
+    return mergeReports(findReport(params.reportId), findReport(body.siteId), caller);
+  }
   const allowed = ['pending', 'assigned', 'in_progress', 'resolved'];
   if (!allowed.includes(body.status)) fail(400, `status must be one of: ${allowed.join(', ')}`);
   const r = findReport(params.reportId);
-  const wasResolved = r.status === 'resolved';
-  Object.assign(r, { status: body.status, updatedAt: now() });
-  if (body.status === 'resolved' && !wasResolved) {
-    notifyResolved(r);
+  if (r.status === body.status) return { reportId: r.reportId, status: r.status };
+  if (isRepeat(r) && body.status === 'pending') {
+    Object.assign(r, { status: 'pending', separatedAt: now(), separatedBy: caller.userId });
+    Object.assign(r, { slaEscalatedAt: now(), updatedAt: now() });
+    delete r.parentReportId;
+    // The real API leaves this to its next sweep, within a minute
+    autoAssign(r);
+    return { reportId: r.reportId, status: 'pending' };
   }
+  if (r.status !== 'resolved' || body.status !== 'pending')
+    fail(409, 'Only a cleaned report can be reopened. Every other step follows its task');
+  const reason = tidyReason(body.reason);
+  if (!reason) fail(400, 'A reason is required to reopen a report');
+  if (reason.length > 500) fail(400, 'The reason must be 500 characters or fewer');
+  Object.assign(r, {
+    status: 'pending',
+    assignedTaskId: null,
+    reopenedAt: now(),
+    reopenedBy: caller.userId,
+    reopenReason: reason,
+    updatedAt: now(),
+  });
+  for (const field of ['assignedAt', 'startedAt', 'completedAt']) delete r[field];
+  // The real API assigns it again on the next sweep, within a minute
   return { reportId: r.reportId, status: r.status };
 });
 
 // Tasks
+const TASK_STEPS = {
+  scheduled: ['assigned', 'in_progress', 'cancelled'],
+  assigned: ['assigned', 'in_progress', 'completed', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};
 const onTask = (t, userId) => t.crewLeadId === userId || t.crewIds.includes(userId);
 function setReports(task, from, to) {
   for (const r of db.reports) {
@@ -621,7 +799,7 @@ route('POST', '/tasks', ({ caller, body }) => {
   };
   db.tasks.unshift(task);
   for (const r of db.reports) {
-    if (!task.reportIds.includes(r.reportId)) continue;
+    if (!task.reportIds.includes(r.reportId) || isRepeat(r)) continue;
     Object.assign(r, {
       status: 'assigned',
       assignedTaskId: task.taskId,
@@ -643,10 +821,13 @@ route('GET', '/tasks', ({ caller, query }) => {
     const items = db.tasks.filter((t) => !status || t.status === status);
     const { slice, nextKey } = page(items, query, 500);
     // Like the Lambda handler, total is the size of this page, not of the whole table
-    return { tasks: slice, total: slice.length, nextKey };
+    return { tasks: slice.map(withPriority), total: slice.length, nextKey };
   }
   if (isCrew(caller)) {
-    const tasks = db.tasks.filter((t) => onTask(t, caller.userId));
+    const tasks = db.tasks
+      .filter((t) => onTask(t, caller.userId))
+      .map(withPriority)
+      .sort(mostUrgentFirst);
     return { tasks, total: tasks.length };
   }
   fail(403, 'Only admin or crew can list tasks');
@@ -664,7 +845,7 @@ route('GET', '/tasks/{taskId}', ({ caller, params }) => {
   const addresses = t.reportIds
     .map((id) => db.reports.find((r) => r.reportId === id)?.address)
     .filter(Boolean);
-  return { task: { ...t, crewRoster, addresses } };
+  return { task: { ...withPriority(t), crewRoster, addresses } };
 });
 route('PATCH', '/tasks/{taskId}', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
@@ -697,8 +878,7 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
   const t = findTask(params.taskId);
   const { status } = body;
   if (isAdmin(caller)) {
-    if (!['scheduled', 'assigned', 'in_progress', 'completed', 'cancelled'].includes(status))
-      fail(400, 'status is not valid');
+    if (!Object.hasOwn(TASK_STEPS, String(status))) fail(400, 'status is not valid');
   } else if (isCrew(caller)) {
     if (!['in_progress', 'completed'].includes(status))
       fail(400, 'crew can only set: in_progress, completed');
@@ -707,14 +887,19 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
       fail(403, 'Only the crew head can complete the task and submit evidence');
   } else fail(403, 'Forbidden');
 
-  const reason = typeof body.reason === 'string' ? body.reason.trim().replace(/\s+/g, ' ') : '';
+  const reason = tidyReason(body.reason);
   if (status === 'cancelled') {
     if (!reason) fail(400, 'A reason is required to cancel a task');
     if (reason.length > 500) fail(400, 'The reason must be 500 characters or fewer');
+  }
+  if (status === t.status) return { taskId: t.taskId, status };
+  if (!TASK_STEPS[t.status].includes(status))
+    fail(409, `A task that is ${t.status} cannot become ${status}`);
+  if (status === 'cancelled') {
     Object.assign(t, { cancelReason: reason, cancelledAt: now(), cancelledBy: caller.userId });
   }
 
-  if (status === 'completed' && isCrew(caller)) {
+  if (status === 'completed') {
     const keys = Array.isArray(body.evidencePhotoKeys) ? body.evidencePhotoKeys : [];
     if (!keys.length) fail(400, 'At least one evidence photo is required to complete a task');
     for (const key of keys) await checkUpload(key, `evidence/${t.taskId}/`);
@@ -740,7 +925,15 @@ route('PATCH', '/tasks/{taskId}/status', async ({ caller, params, body }) => {
       (r) => t.reportIds.includes(r.reportId) && r.status !== 'resolved',
     );
     setReports(t, ['assigned', 'in_progress', 'pending'], 'resolved');
-    open.filter((r) => r.status === 'resolved').forEach((r) => notifyResolved(r, t.taskId));
+    // Each person once, about their own report
+    for (const site of open.filter((r) => r.status === 'resolved')) {
+      const told = new Set();
+      for (const r of [site, ...repeatsOf(site)]) {
+        if (!r.submittedBy || told.has(r.submittedBy)) continue;
+        told.add(r.submittedBy);
+        notifyResolved(r, t.taskId);
+      }
+    }
   }
   return { taskId: t.taskId, status };
 });
@@ -890,71 +1083,14 @@ route('DELETE', '/notifications/{notificationId}', ({ caller, params }) => {
   return { notificationId: params.notificationId, deleted: true };
 });
 
-// ── Placeholder photos for the seed data ──────────────────────────────────────
-function seedPhoto(n) {
-  const palette = [
-    ['#2f6f4f', 'Overflowing bin'],
-    ['#7a5a3a', 'Dumped waste'],
-    ['#3c5a7a', 'Blocked drain'],
-    ['#4f6f2f', 'Cleared site'],
-  ];
-  const [color, label] = palette[(n - 1) % palette.length];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
-<rect width="800" height="600" fill="${color}"/><rect x="250" y="190" width="300" height="260" rx="24" fill="#ffffff22" stroke="#fff" stroke-width="6"/>
-<rect x="230" y="160" width="340" height="40" rx="12" fill="#fff"/>
-<text x="400" y="520" font-family="Arial" font-size="40" fill="#fff" text-anchor="middle">${label}</text>
-<text x="400" y="570" font-family="Arial" font-size="22" fill="#ffffffaa" text-anchor="middle">Preview sample photo</text></svg>`;
-}
-
-/**
- * The same sample photos as PNG, because the native image component cannot draw SVG.
- * A plain 400x300 picture of a bin on the scenario colour, encoded without any library.
- */
-const pngCache = new Map();
-function seedPhotoPng(n) {
-  if (pngCache.has(n)) return pngCache.get(n);
-  const colours = [
-    [0x2f, 0x6f, 0x4f],
-    [0x7a, 0x5a, 0x3a],
-    [0x3c, 0x5a, 0x7a],
-    [0x4f, 0x6f, 0x2f],
-  ];
-  const [r, g, b] = colours[(n - 1) % colours.length];
-  const w = 400;
-  const h = 300;
-  // Lid and body of a bin, as white outlines
-  const inLid = (x, y) => x >= 115 && x < 285 && y >= 80 && y < 100;
-  const inBody = (x, y) =>
-    x >= 125 && x < 275 && y >= 95 && y < 225 && !(x >= 131 && x < 269 && y >= 101 && y < 219);
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y += 1) {
-    const row = y * (w * 3 + 1);
-    raw[row] = 0; // no filter
-    for (let x = 0; x < w; x += 1) {
-      const white = inLid(x, y) || inBody(x, y);
-      raw.set(white ? [255, 255, 255] : [r, g, b], row + 1 + x * 3);
-    }
+// ── Photos for the seed data ──────────────────────────────────────────────────
+/** A sample photo from ./photos, or nothing when no file has that name. */
+function seedPhoto(name) {
+  try {
+    return readFileSync(new URL(`./photos/${name}.jpg`, import.meta.url));
+  } catch {
+    return undefined;
   }
-  const chunk = (type, data) => {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([len, body, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
-  const png = Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-  pngCache.set(n, png);
-  return png;
 }
 
 // ── SLA watchdog, mirroring backend/lambda/sla-watchdog ───────────────────────
@@ -1043,9 +1179,9 @@ export function startPreviewServer() {
           db.uploads.set(key, { body: await readBody(req), type: req.headers['content-type'] });
           return send(res, 200, '', 'text/plain');
         }
-        const seed = key.match(/^__seed\/photo-(\d)\.(svg|png)$/);
-        if (seed?.[2] === 'svg') return send(res, 200, seedPhoto(Number(seed[1])), 'image/svg+xml');
-        if (seed) return send(res, 200, seedPhotoPng(Number(seed[1])), 'image/png');
+        const seed = key.match(/^__seed\/([a-z-]+)\.jpg$/);
+        const sample = seed && seedPhoto(seed[1]);
+        if (sample) return send(res, 200, sample, 'image/jpeg');
         const file = db.uploads.get(key);
         return file ? send(res, 200, file.body, file.type) : send(res, 404, { error: 'Not found' });
       }

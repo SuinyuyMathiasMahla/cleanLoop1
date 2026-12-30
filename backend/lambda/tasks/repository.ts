@@ -124,14 +124,15 @@ export async function deleteTask(task: Item): Promise<void> {
   });
 }
 
+/** Returns false, and changes nothing, when the task has left the status it had in `task`. */
 export async function setTaskStatus(
-  taskId: string,
+  task: Item,
   status: TaskStatus,
   now: string,
   extra: Record<string, unknown> = {},
-): Promise<void> {
+): Promise<boolean> {
   const names: Record<string, string> = { '#s': 'status' };
-  const values: Record<string, unknown> = { ':s': status, ':now': now };
+  const values: Record<string, unknown> = { ':s': status, ':now': now, ':before': task.status };
   const sets = ['#s = :s', 'updatedAt = :now'];
   if (status === 'completed') sets.push('completedAt = :now');
   for (const [key, value] of Object.entries(extra)) {
@@ -139,14 +140,20 @@ export async function setTaskStatus(
     values[`:${key}`] = value;
     sets.push(`#${key} = :${key}`);
   }
-  await dbUpdate({
-    TableName: TASKS_TABLE,
-    Key: { taskId },
-    UpdateExpression: `SET ${sets.join(', ')}`,
-    ExpressionAttributeNames: names,
-    ExpressionAttributeValues: values,
-    ConditionExpression: 'attribute_exists(taskId)',
-  });
+  try {
+    await dbUpdate({
+      TableName: TASKS_TABLE,
+      Key: { taskId: task.taskId },
+      UpdateExpression: `SET ${sets.join(', ')}`,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ConditionExpression: '#s = :before',
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
 }
 
 /** T2: tasks in one status, on StatusIndex. */
@@ -280,6 +287,28 @@ export async function getReports(reportIds: string[]): Promise<(Item | undefined
   );
 }
 
+/** Reports by ID, for many tasks at once; missing ones are left out. */
+export async function getReportsById(reportIds: string[]): Promise<Map<string, Item>> {
+  const unique = [...new Set(reportIds)];
+  const found: Item[] = await dbBatchGet(
+    REPORTS_TABLE,
+    unique.map((reportId) => ({ reportId })),
+  );
+  return new Map(found.map((report) => [report.reportId as string, report]));
+}
+
+/** The reports grouped with one, read after it closed so none joins behind them. */
+export async function getRepeats(siteId: string): Promise<Item[]> {
+  const site = await dbGet({
+    TableName: REPORTS_TABLE,
+    Key: { reportId: siteId },
+    ConsistentRead: true,
+  });
+  const found = await getReports([...((site?.repeatIds as Iterable<string>) ?? [])]);
+  return found.filter((report): report is Item => !!report);
+}
+
+/** Fails its condition for a repeat, whose work is the task of the report it repeats. */
 export async function assignReport(reportId: string, taskId: string, now: string): Promise<void> {
   await dbUpdate({
     TableName: REPORTS_TABLE,
@@ -287,7 +316,13 @@ export async function assignReport(reportId: string, taskId: string, now: string
     UpdateExpression:
       'SET #s = :s, assignedTaskId = :tid, assignedAt = :now, updatedAt = :now REMOVE startedAt',
     ExpressionAttributeNames: { '#s': 'status' },
-    ExpressionAttributeValues: { ':s': 'assigned', ':tid': taskId, ':now': now },
+    ExpressionAttributeValues: {
+      ':s': 'assigned',
+      ':tid': taskId,
+      ':now': now,
+      ':repeat': 'duplicate',
+    },
+    ConditionExpression: 'attribute_exists(reportId) AND #s <> :repeat',
   });
 }
 

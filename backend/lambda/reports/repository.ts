@@ -1,8 +1,8 @@
 // DynamoDB access for the reports domain. Every read is a Get or a Query on an index
 // from docs/api/access-patterns.md; there is no Scan here.
-import { dbDelete, dbGet, dbPut, dbQuery, dbUpdate } from '../shared/dynamo';
+import { dbDelete, dbGet, dbPut, dbQuery, dbTransactWrite, dbUpdate } from '../shared/dynamo';
 import { createTask } from '../tasks/repository';
-import { FEED_PARTITION } from './rules';
+import { FEED_PARTITION, OPEN_STATUSES, REPEAT_STATUS, repeatIdsOf } from './rules';
 import type { ProfileUpdate } from './rules';
 
 export { getUser, listUsersWithRole, ROLE_SPELLINGS } from '../shared/users';
@@ -48,24 +48,272 @@ export async function deleteReport(reportId: string): Promise<void> {
   await dbDelete({ TableName: REPORTS_TABLE, Key: { reportId } });
 }
 
+// ── Repeat reports of one site ──────────────────────────────────────────────
+
+export async function getReports(reportIds: string[]): Promise<Item[]> {
+  const found = await Promise.all(reportIds.map((reportId) => getReport(reportId)));
+  return found.filter((report): report is Item => !!report);
+}
+
+/** R8: open reports sent since a time, on StatusIndex, one query per open status. */
+export async function listOpenReportsSince(since: string): Promise<Item[]> {
+  const pages = await Promise.all(
+    OPEN_STATUSES.map(async (status) => {
+      const items: Item[] = [];
+      let startKey: Key | undefined;
+      do {
+        const page = await listReportsByStatus(status, {
+          limit: SEARCH_BATCH,
+          startKey,
+          from: since,
+        });
+        items.push(...page.items);
+        startKey = page.lastKey;
+      } while (startKey);
+      return items;
+    }),
+  );
+  return pages.flat();
+}
+
+const LINK_ATTEMPTS = 3;
+
+/**
+ * Stores a repeat and links it to its site in one transaction. It gets no `feed`, so the
+ * lists show the site once. `closed` means the site was cleaned or removed meanwhile, and
+ * `exists` that this repeat is already stored; both change nothing.
+ */
+export async function putRepeat(
+  report: Item,
+  siteId: string,
+): Promise<'stored' | 'exists' | 'closed'> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await dbTransactWrite({
+        TransactItems: [
+          {
+            Put: {
+              TableName: REPORTS_TABLE,
+              Item: { ...report, status: REPEAT_STATUS, parentReportId: siteId },
+              ConditionExpression: 'attribute_not_exists(reportId)',
+            },
+          },
+          {
+            Update: {
+              TableName: REPORTS_TABLE,
+              Key: { reportId: siteId },
+              UpdateExpression: 'ADD repeatIds :id, repeatCodes :code',
+              ConditionExpression: '#s IN (:s0, :s1, :s2)',
+              ExpressionAttributeNames: { '#s': 'status' },
+              ExpressionAttributeValues: {
+                ':id': new Set([report.reportId]),
+                ':code': new Set([report.trackingCode]),
+                ...Object.fromEntries(OPEN_STATUSES.map((status, i) => [`:s${i}`, status])),
+              },
+            },
+          },
+        ],
+      });
+      return 'stored';
+    } catch (error) {
+      const { name, CancellationReasons: reasons = [] } = error as {
+        name?: string;
+        CancellationReasons?: { Code?: string }[];
+      };
+      if (name !== 'TransactionCanceledException') throw error;
+      if (reasons[0]?.Code === 'ConditionalCheckFailed') return 'exists';
+      if (reasons[1]?.Code === 'ConditionalCheckFailed') return 'closed';
+      // Two neighbours reporting the same site in the same instant
+      if (attempt === LINK_ATTEMPTS) throw error;
+    }
+  }
+}
+
+// Reports from before tracking codes can be repeats too, once an admin merges them
+const unlinkFromSite = (repeat: Item) => ({
+  TableName: REPORTS_TABLE,
+  Key: { reportId: repeat.parentReportId as string },
+  UpdateExpression: `DELETE repeatIds :id${repeat.trackingCode ? ', repeatCodes :code' : ''}`,
+  ConditionExpression: 'attribute_exists(reportId)',
+  ExpressionAttributeValues: {
+    ':id': new Set([repeat.reportId]),
+    ...(repeat.trackingCode ? { ':code': new Set([repeat.trackingCode]) } : {}),
+  },
+});
+
+/** One transaction holds 100 items: the repeats that move, the two reports and the task. */
+export const MAX_REPEATS_TO_MOVE = 90;
+
+/** What happens to the task of a report that joins another, before its crew has started. */
+function taskWithout(task: Item, reportId: string, by: string, now: string) {
+  const left = (task.reportIds as string[]).filter((id) => id !== reportId);
+  const only = left.length === 0;
+  return {
+    TableName: TASKS_TABLE,
+    Key: { taskId: task.taskId },
+    UpdateExpression: only
+      ? 'SET #s = :cancelled, cancelReason = :reason, cancelledAt = :now, cancelledBy = :by, updatedAt = :now'
+      : 'SET reportIds = :left, updatedAt = :now',
+    ConditionExpression: '#s = :before AND reportIds = :all',
+    ExpressionAttributeNames: { '#s': 'status' },
+    ExpressionAttributeValues: {
+      ':before': task.status,
+      ':all': task.reportIds,
+      ':now': now,
+      ...(only
+        ? { ':cancelled': 'cancelled', ':reason': MERGED_REASON, ':by': by }
+        : { ':left': left }),
+    },
+  };
+}
+const MERGED_REASON = 'The place was reported twice and is cleaned in another task';
+
+/**
+ * Turns an open report, with everything grouped under it, into repeats of `site`, and takes
+ * it off its task. Returns false, and changes nothing, when any of them changed meanwhile.
+ */
+export async function mergeInto(
+  site: Item,
+  joining: Item,
+  task: Item | undefined,
+  by: string,
+  now: string,
+): Promise<boolean> {
+  const repeatIds = repeatIdsOf(joining);
+  const codes = [joining.trackingCode, ...(joining.repeatCodes ?? [])].filter(Boolean);
+  try {
+    await dbTransactWrite({
+      TransactItems: [
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: joining.reportId },
+            UpdateExpression:
+              'SET #s = :repeat, parentReportId = :site, mergedAt = :now, mergedBy = :by, ' +
+              'updatedAt = :now REMOVE feed, repeatIds, repeatCodes, assignedTaskId, ' +
+              'assignedCrewId, assignedCrewName, assignedDistanceKm, assignedAt, ' +
+              'manualAssignmentAlertedAt, manualAssignmentAlertReason',
+            ConditionExpression: `#s = :before AND ${
+              repeatIds.length ? 'repeatIds = :moving' : 'attribute_not_exists(repeatIds)'
+            }`,
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':repeat': REPEAT_STATUS,
+              ':before': joining.status,
+              ':site': site.reportId,
+              ':by': by,
+              ':now': now,
+              ...(repeatIds.length ? { ':moving': new Set(repeatIds) } : {}),
+            },
+          },
+        },
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: site.reportId },
+            UpdateExpression: `ADD repeatIds :ids${codes.length ? ', repeatCodes :codes' : ''}`,
+            ConditionExpression: '#s = :before',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':before': site.status,
+              ':ids': new Set([joining.reportId, ...repeatIds]),
+              ...(codes.length ? { ':codes': new Set(codes) } : {}),
+            },
+          },
+        },
+        ...repeatIds.map((reportId) => ({
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId },
+            UpdateExpression: 'SET parentReportId = :site, updatedAt = :now',
+            ConditionExpression: 'parentReportId = :joining',
+            ExpressionAttributeValues: {
+              ':site': site.reportId,
+              ':joining': joining.reportId,
+              ':now': now,
+            },
+          },
+        })),
+        ...(task ? [{ Update: taskWithout(task, joining.reportId, by, now) }] : []),
+      ],
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'TransactionCanceledException') return false;
+    throw error;
+  }
+}
+
+/**
+ * Makes a repeat a report of its own, waiting for a crew. `slaEscalatedAt` is set for the
+ * same reason as in reopenReport. Returns false when it is no longer a repeat of that site.
+ */
+export async function separateRepeat(repeat: Item, by: string, now: string): Promise<boolean> {
+  try {
+    await dbTransactWrite({
+      TransactItems: [
+        {
+          Update: {
+            TableName: REPORTS_TABLE,
+            Key: { reportId: repeat.reportId },
+            UpdateExpression:
+              'SET #s = :pending, feed = :feed, separatedAt = :now, separatedBy = :by, ' +
+              'slaEscalatedAt = :now, updatedAt = :now REMOVE parentReportId',
+            ConditionExpression: '#s = :repeat AND parentReportId = :site',
+            ExpressionAttributeNames: { '#s': 'status' },
+            ExpressionAttributeValues: {
+              ':pending': 'pending',
+              ':repeat': REPEAT_STATUS,
+              ':feed': FEED_PARTITION,
+              ':site': repeat.parentReportId,
+              ':by': by,
+              ':now': now,
+            },
+          },
+        },
+        { Update: unlinkFromSite(repeat) },
+      ],
+    });
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'TransactionCanceledException') return false;
+    throw error;
+  }
+}
+
+export async function deleteRepeat(repeat: Item): Promise<void> {
+  await dbTransactWrite({
+    TransactItems: [
+      { Delete: { TableName: REPORTS_TABLE, Key: { reportId: repeat.reportId } } },
+      { Update: unlinkFromSite(repeat) },
+    ],
+  });
+}
+
 interface PageRequest {
   limit: number;
   startKey?: Key;
   newestFirst?: boolean;
+  /** ISO instants that `createdAt` must lie between, both included. */
+  from?: string;
+  to?: string;
 }
 
 async function queryIndex(
   indexName: string,
   keyName: string,
   keyValue: string,
-  { limit, startKey, newestFirst = true }: PageRequest,
+  { limit, startKey, newestFirst = true, from, to }: PageRequest,
 ): Promise<Page> {
   return dbQuery({
     TableName: REPORTS_TABLE,
     IndexName: indexName,
-    KeyConditionExpression: '#k = :k',
+    KeyConditionExpression: from || to ? '#k = :k AND createdAt BETWEEN :from AND :to' : '#k = :k',
     ExpressionAttributeNames: { '#k': keyName },
-    ExpressionAttributeValues: { ':k': keyValue },
+    ExpressionAttributeValues: {
+      ':k': keyValue,
+      ...(from || to ? { ':from': from ?? '0', ':to': to ?? '9' } : {}),
+    },
     Limit: limit,
     ScanIndexForward: !newestFirst,
     ...(startKey ? { ExclusiveStartKey: startKey } : {}),
@@ -82,9 +330,47 @@ export function listReportsByStatus(status: string, page: PageRequest): Promise<
   return queryIndex('StatusIndex', 'status', status, page);
 }
 
-/** R5: reports in one ward, on LocationIndex. */
-export function listReportsByWard(ward: string, page: PageRequest): Promise<Page> {
-  return queryIndex('LocationIndex', 'ward', ward, page);
+/** Reports read per query, and at most per request, while looking for matches. */
+const SEARCH_BATCH = 200;
+const SEARCH_READ_LIMIT = 2000;
+
+/**
+ * R12: the reports `matches` accepts, newest first, from the narrowest index: StatusIndex
+ * with a status, LocationIndex with a ward, else FeedIndex. One call reads at most
+ * SEARCH_READ_LIMIT reports, so a page can hold fewer than `limit` and still have a lastKey.
+ */
+export async function findReports(
+  by: { status?: string; ward?: string },
+  matches: (report: Item) => boolean,
+  { limit, startKey, from, to }: PageRequest,
+): Promise<Page> {
+  const [indexName, keyName, keyValue] = by.status
+    ? ['StatusIndex', 'status', by.status]
+    : by.ward
+      ? ['LocationIndex', 'ward', by.ward]
+      : ['FeedIndex', 'feed', FEED_PARTITION];
+  const items: Item[] = [];
+  let lastKey = startKey;
+  for (let read = 0; read < SEARCH_READ_LIMIT; read += SEARCH_BATCH) {
+    const page = await queryIndex(indexName, keyName, keyValue, {
+      limit: SEARCH_BATCH,
+      startKey: lastKey,
+      from,
+      to,
+    });
+    for (const [i, report] of page.items.entries()) {
+      if (!matches(report)) continue;
+      items.push(report);
+      if (items.length < limit) continue;
+      // Full in the middle of a batch: the next page starts after this report.
+      const more = i < page.items.length - 1 || page.lastKey;
+      const { reportId, createdAt } = report;
+      return more ? { items, lastKey: { reportId, [keyName]: keyValue, createdAt } } : { items };
+    }
+    lastKey = page.lastKey;
+    if (!lastKey) break;
+  }
+  return { items, lastKey };
 }
 
 /** R2: a citizen's reports, on SubmitterIndex. */
@@ -159,45 +445,41 @@ export async function forEachPendingReport(visit: (reports: Item[]) => Promise<v
   } while (lastKey);
 }
 
-/** Admin override; returns the report as it was, or undefined when there is none. */
-export async function setReportStatus(
+/**
+ * Puts a cleaned report back in the queue, free of its finished task. `slaEscalatedAt` is
+ * set because the report is old: the watchdog would call it overdue before the next sweep
+ * could assign it. Returns false, and changes nothing, when it is no longer resolved.
+ */
+export async function reopenReport(
   reportId: string,
-  status: string,
+  by: string,
+  reason: string,
   now: string,
-): Promise<Item | undefined> {
+): Promise<boolean> {
   try {
-    const result = await dbUpdate({
+    await dbUpdate({
       TableName: REPORTS_TABLE,
       Key: { reportId },
-      UpdateExpression: 'SET #s = :s, updatedAt = :now',
+      UpdateExpression:
+        'SET #s = :pending, reopenedAt = :now, reopenedBy = :by, reopenReason = :reason, ' +
+        'slaEscalatedAt = :now, updatedAt = :now ' +
+        'REMOVE assignedTaskId, assignedCrewId, assignedCrewName, assignedDistanceKm, ' +
+        'assignedAt, startedAt, completedAt, manualAssignmentAlertedAt, manualAssignmentAlertReason',
       ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':s': status, ':now': now },
-      ConditionExpression: 'attribute_exists(reportId)',
-      ReturnValues: 'ALL_OLD',
+      ExpressionAttributeValues: {
+        ':pending': 'pending',
+        ':resolved': 'resolved',
+        ':by': by,
+        ':reason': reason,
+        ':now': now,
+      },
+      ConditionExpression: '#s = :resolved',
     });
-    return result.Attributes;
+    return true;
   } catch (error) {
-    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return false;
     throw error;
   }
-}
-
-export async function setLike(reportId: string, userId: string, liked: boolean): Promise<void> {
-  await dbUpdate({
-    TableName: REPORTS_TABLE,
-    Key: { reportId },
-    UpdateExpression: liked ? 'ADD likedBy :users' : 'DELETE likedBy :users',
-    ExpressionAttributeValues: { ':users': new Set([userId]) },
-  });
-}
-
-export async function appendComment(reportId: string, comment: Item): Promise<void> {
-  await dbUpdate({
-    TableName: REPORTS_TABLE,
-    Key: { reportId },
-    UpdateExpression: 'SET comments = list_append(if_not_exists(comments, :empty), :comment)',
-    ExpressionAttributeValues: { ':empty': [], ':comment': [comment] },
-  });
 }
 
 /**

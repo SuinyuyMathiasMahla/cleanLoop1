@@ -176,6 +176,8 @@ export interface ReportPayload {
   guestPhone?: string;
   /** Made once per report and sent on every try, so a retry never stores it twice. */
   clientKey?: string;
+  /** "Me too": the open report this one repeats, which needs no photo. */
+  sameAs?: string;
 }
 
 /** When the report reached each step; null for a step not reached or not known. */
@@ -192,6 +194,8 @@ export interface ReportStatusView {
   status: Report['status'];
   steps?: ReportSteps;
   crewName?: string | null;
+  /** How many reports the place has, this one included. */
+  siteReports?: number;
   updatedAt: string;
 }
 
@@ -218,12 +222,22 @@ export interface Report {
   photoUrl?: string;
   evidencePhotoUrls?: string[];
   completedAt?: string | null;
-  likeCount?: number;
-  likedByMe?: boolean;
-  comments?: { commentId: string; userId: string; name: string; text: string; createdAt: string }[];
+  /** The report this one was grouped with, whose progress it shows. */
+  siteId?: string | null;
+  siteReports?: number;
 }
 
+/** Asking whether a place is known must never hold up a report. */
+const NEARBY_TIMEOUT_MS = 4000;
+
 export const reportsApi = {
+  /** The open report a new one here would be grouped with, or null. */
+  getNearby: (type: ReportPayload['type'], lat: number, lng: number) =>
+    api.get<{ report: Report | null }>('/reports/nearby', {
+      params: { type, lat, lng },
+      timeout: NEARBY_TIMEOUT_MS,
+    }),
+
   submitGuest: (payload: ReportPayload) => api.post<{ report: Report }>('/reports/guest', payload),
 
   submit: (payload: ReportPayload) => api.post<{ report: Report }>('/reports', payload),
@@ -263,11 +277,6 @@ export const reportsApi = {
     api.get<{ url: string; key: string }>(
       `/reports/guest/presigned-upload?contentType=${encodeURIComponent(contentType)}`,
     ),
-
-  toggleLike: (id: string) =>
-    api.post<{ reportId: string; liked: boolean; likeCount: number }>(`/reports/${id}/like`),
-
-  addComment: (id: string, text: string) => api.post(`/reports/${id}/comments`, { text }),
 };
 
 // ---------- Tasks ----------
@@ -286,6 +295,7 @@ export interface Task {
   addresses: string[];
   notes?: string;
   evidencePhotoKeys?: string[];
+  priority?: 'urgent' | 'high' | 'medium' | 'low';
   crewRoster?: { userId: string; name: string; isLead: boolean }[];
   companionAttendance?: { userId: string; name: string; present: boolean; markedAt: string }[];
 }

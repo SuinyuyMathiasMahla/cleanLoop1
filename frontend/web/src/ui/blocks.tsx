@@ -17,7 +17,7 @@ export function PageHead({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        {overline && <p className="overline mb-2">{overline}</p>}
+        {overline && <p className="eyebrow mb-2">{overline}</p>}
         <h1 className="h1">{title}</h1>
         {sub && <p className="mt-2 text-base text-muted">{sub}</p>}
       </div>
@@ -115,7 +115,7 @@ export function Banner({
   );
 }
 
-/** A big number with its label; the PayPal way of leading with the figure. */
+/** A big number with its label. On phones it is one slim line, so figures never push the list down. */
 export function NumberTile({
   value,
   label,
@@ -133,20 +133,30 @@ export function NumberTile({
 }) {
   const body = (
     <div
-      className={clsx('h-full rounded-card p-5', strong ? 'bg-hero text-hero-on' : 'bg-surface')}
+      className={clsx(
+        'flex h-full items-center justify-between gap-3 rounded-field px-5 py-3 sm:block sm:rounded-card sm:p-5',
+        strong ? 'bg-hero text-hero-on' : 'bg-surface',
+      )}
     >
       <p className={clsx('text-sm font-semibold', strong ? 'text-white/80' : 'text-muted')}>
         {label}
       </p>
       {loading ? (
-        <div className="skeleton mt-3 h-10 w-16" />
+        <div className="skeleton h-7 w-12 sm:mt-3 sm:h-10 sm:w-16" />
       ) : (
-        <p className="mt-2 text-[40px] font-extrabold leading-none tracking-display tabular-nums">
+        <p className="text-2xl font-extrabold sm:mt-2 sm:text-[40px] leading-none tracking-display tabular-nums">
           {value}
         </p>
       )}
       {hint && (
-        <p className={clsx('mt-2 text-xs', strong ? 'text-white/70' : 'text-muted')}>{hint}</p>
+        <p
+          className={clsx(
+            'hidden text-xs sm:mt-2 sm:block',
+            strong ? 'text-white/70' : 'text-muted',
+          )}
+        >
+          {hint}
+        </p>
       )}
     </div>
   );
@@ -302,38 +312,75 @@ export function Avatar({
   );
 }
 
-/** A table that scrolls inside its card on narrow screens, never the page. */
+/**
+ * A list with columns: every row is its own card with space around it. When there is no
+ * room for the columns, each row stacks into a card that names its values, so nothing
+ * scrolls sideways or gets cut off. The switch follows the space the table has, not the
+ * window; its width is in index.css. Rows are plain <tr> elements holding <Td> cells.
+ */
 export function Table({
   head,
   children,
-  minWidth = 760,
+  wide,
 }: {
   head: string[];
   children: React.ReactNode;
-  minWidth?: number;
+  /** For rows that need more room before the columns fit. */
+  wide?: boolean;
 }) {
+  const rows = React.Children.toArray(children) as React.ReactElement<{
+    children: React.ReactNode;
+  }>[];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm" style={{ minWidth }}>
-        <thead>
-          <tr className="border-b border-line">
+    <div className={clsx('row-table', wide && 'row-table-wide')}>
+      {/* The roles are spelled out because stacked rows are no longer table boxes. */}
+      <table role="table">
+        <thead role="rowgroup">
+          <tr role="row">
             {head.map((h, i) => (
-              <th
-                key={i}
-                scope="col"
-                className="overline whitespace-nowrap px-5 py-3 text-left first:pl-6"
-              >
+              <th key={i} role="columnheader" scope="col" className="eyebrow whitespace-nowrap">
                 {h}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">{children}</tbody>
+        <tbody role="rowgroup">
+          {rows.map((row) =>
+            React.cloneElement(row as React.ReactElement, {
+              role: 'row',
+              children: (React.Children.toArray(row.props.children) as React.ReactElement[]).map(
+                (cell, i, cells) =>
+                  React.cloneElement(cell, {
+                    // The first cell says what the row is and the last holds its actions
+                    label: i > 0 && i < cells.length - 1 ? head[i] : undefined,
+                  }),
+              ),
+            }),
+          )}
+        </tbody>
       </table>
     </div>
   );
 }
 
-export function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={clsx('px-5 py-4 align-middle first:pl-6', className)}>{children}</td>;
+export function Td({
+  children,
+  className,
+  label,
+}: {
+  children?: React.ReactNode;
+  className?: string;
+  /** The column's name, given by Table. */
+  label?: string;
+}) {
+  return (
+    <td role="cell" className={className}>
+      {label && (
+        <span aria-hidden="true" className="cell-label">
+          {label}
+        </span>
+      )}
+      <div className="min-w-0">{children}</div>
+    </td>
+  );
 }

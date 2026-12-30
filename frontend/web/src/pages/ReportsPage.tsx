@@ -1,20 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { useReportStore, Report, ReportStatus } from '../store/reportStore';
+import { format } from 'date-fns';
+import { useReportStore, Report, ReportStatus, ReportType } from '../store/reportStore';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, IconButton } from '../components/common/Button';
-import { Input, PillSelect, Select } from '../components/common/Input';
+import { Input, Select } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
+import { ReasonModal } from '../components/common/ReasonModal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
+import { SiteCount, SiteReports } from '../components/reports/SiteReports';
+import { PriorityTag } from '../components/common/PriorityTag';
 import { ReportTypeIcon } from '../components/common/ReportTypeIcon';
 import { useDebounce } from '../hooks/useDebounce';
-import { Banner, Card, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Banner, Chip, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, IconName, shortId } from '../ui/core';
-import { ago, fmtDateTime, typeLabel, useT } from '../i18n';
-import { downloadCsv } from '../utils/csv';
+import { ago, fmtDate, fmtDateTime, typeLabel, useT } from '../i18n';
+import type { ExportDoc } from '../export';
+import { ExportMenu } from '../export/ExportMenu';
 
 const STATUSES: ReportStatus[] = ['pending', 'assigned', 'in_progress', 'resolved'];
-const TYPES = ['overflow', 'illegal_dumping', 'damaged_bin', 'missed_collection'];
+const TYPES: ReportType[] = ['overflow', 'dumping'];
 
 /** The crew a report went to (falls back to the id, then the legacy field). */
 const crewOf = (r: Report): string | null =>
@@ -23,13 +28,14 @@ const crewOf = (r: Report): string | null =>
 export function ReportsPage() {
   const tr = useT();
   const {
-    reports,
-    total,
-    isLoading,
-    error: loadError,
+    list: reports,
+    cursors,
+    listLoading: isLoading,
+    listError: loadError,
     filters,
-    fetchReports,
-    updateStatus,
+    fetchList,
+    fetchMatching,
+    reopenReport,
     deleteReport,
     setFilters,
     setSelectedReport,
@@ -38,20 +44,20 @@ export function ReportsPage() {
 
   const [search, setSearch] = useState(filters.search ?? '');
   const [view, setView] = useState<Report | null>(null);
-  const [updating, setUpdating] = useState<string | null>(null);
+  const [toReopen, setToReopen] = useState<Report | null>(null);
   const [toDelete, setToDelete] = useState<Report | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounced = useDebounce(search, 400);
 
   useEffect(() => {
-    setFilters({ search: debounced || undefined, page: 1 });
+    setFilters({ search: debounced || undefined });
     // setFilters is stable; only the typed text matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced]);
 
   useEffect(() => {
-    void fetchReports();
+    void fetchList();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
@@ -63,9 +69,9 @@ export function ReportsPage() {
     }
   }, [selectedReport, setSelectedReport]);
 
-  // If the API doesn't return a total, fall back to the number of rows loaded.
-  const shownTotal = total || reports.length;
-  const pages = Math.max(1, Math.ceil(shownTotal / filters.limit));
+  // The API pages by position and gives no total, so count what has been paged through.
+  const hasNext = cursors.length > filters.page;
+  const counted = (filters.page - 1) * filters.limit + reports.length;
   const filtered = !!(
     filters.status ||
     filters.type ||
@@ -73,20 +79,6 @@ export function ReportsPage() {
     filters.dateFrom ||
     filters.dateTo
   );
-  const statusOptions = STATUSES.map((s) => ({ value: s, label: tr.status[s] }));
-
-  const changeStatus = async (id: string, status: ReportStatus) => {
-    setUpdating(id);
-    setError(null);
-    try {
-      await updateStatus(id, status);
-      setView((v) => (v && v.reportId === id ? { ...v, status } : v));
-    } catch {
-      setError(tr.reports.errStatus);
-    } finally {
-      setUpdating(null);
-    }
-  };
 
   const confirmDelete = async () => {
     if (!toDelete) return;
@@ -103,18 +95,52 @@ export function ReportsPage() {
     }
   };
 
-  const exportCsv = () =>
-    downloadCsv(
-      `cleanloop-reports-${new Date().toISOString().slice(0, 10)}.csv`,
-      tr.reports.csv,
-      reports.map((r) => [
+  /** Every report behind the filters, with the filters named so the file explains itself. */
+  const build = async (): Promise<ExportDoc> => {
+    const all = await fetchMatching();
+    const day = (d: string) => fmtDate(tr, `${d}T00:00:00`);
+    const scope = [
+      filters.type && typeLabel(tr, filters.type),
+      filters.status && tr.status[filters.status as ReportStatus],
+      filters.search && `“${filters.search}”`,
+      filters.dateFrom && tr.export.from(day(filters.dateFrom)),
+      filters.dateTo && tr.export.to(day(filters.dateTo)),
+    ].filter(Boolean);
+    return {
+      file: `cleanloop-reports-${format(new Date(), 'yyyy-MM-dd')}`,
+      title: tr.reports.title,
+      scope: scope.join(', ') || tr.export.everything,
+      facts: [
+        { label: tr.reports.title, value: String(all.length) },
+        ...STATUSES.map((s) => ({
+          label: tr.status[s],
+          value: String(all.filter((r) => r.status === s).length),
+        })),
+      ],
+      columns: [
+        { label: tr.reports.colReport, width: 23 },
+        { label: tr.reports.colCode, width: 12, under: true },
+        { label: tr.reports.colPlace, width: 37 },
+        { label: tr.reports.ward, width: 18 },
+        { label: tr.reports.colStatus, width: 25, kind: 'status' },
+        { label: tr.reports.colSent, width: 19, kind: 'date' },
+        { label: tr.reports.crew, width: 21 },
+        { label: tr.priority.label, width: 15 },
+        { label: tr.reports.colCount, width: 18, kind: 'number' },
+      ],
+      rows: all.map((r) => [
         typeLabel(tr, r.type),
+        `#${shortId(r.reportId)}`,
         r.address,
-        tr.status[r.status] ?? r.status,
-        r.createdAt,
-        crewOf(r) ?? '',
+        r.ward,
+        { status: r.status, label: tr.status[r.status] ?? r.status },
+        new Date(r.createdAt),
+        crewOf(r),
+        r.priority && tr.priority[r.priority],
+        r.siteReports ?? 1,
       ]),
-    );
+    };
+  };
 
   const clear = () => {
     setSearch('');
@@ -124,7 +150,6 @@ export function ReportsPage() {
       search: undefined,
       dateFrom: undefined,
       dateTo: undefined,
-      page: 1,
     });
   };
 
@@ -132,18 +157,8 @@ export function ReportsPage() {
     <Page>
       <PageHead
         title={tr.reports.title}
-        sub={tr.reports.sub(shownTotal)}
-        actions={
-          <Button
-            variant="tonal"
-            size="sm"
-            icon="download"
-            onClick={exportCsv}
-            disabled={reports.length === 0}
-          >
-            {tr.reports.export}
-          </Button>
-        }
+        sub={hasNext ? tr.reports.subMore(counted) : tr.reports.sub(counted)}
+        actions={<ExportMenu build={build} onError={setError} disabled={reports.length === 0} />}
       />
 
       {/* Filters only once there is something to filter. */}
@@ -157,14 +172,14 @@ export function ReportsPage() {
             <Chip
               label={tr.common.all}
               on={!filters.status}
-              onClick={() => setFilters({ status: undefined, page: 1 })}
+              onClick={() => setFilters({ status: undefined })}
             />
             {STATUSES.map((s) => (
               <Chip
                 key={s}
                 label={tr.status[s]}
                 on={filters.status === s}
-                onClick={() => setFilters({ status: s, page: 1 })}
+                onClick={() => setFilters({ status: s })}
               />
             ))}
           </div>
@@ -181,7 +196,7 @@ export function ReportsPage() {
             <Select
               label={tr.reports.type}
               value={filters.type || ''}
-              onChange={(e) => setFilters({ type: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ type: e.target.value || undefined })}
               placeholder={tr.reports.allTypes}
               options={TYPES.map((t) => ({ value: t, label: typeLabel(tr, t) }))}
               className="col-span-2 lg:col-span-1"
@@ -190,13 +205,13 @@ export function ReportsPage() {
               label={tr.reports.from}
               type="date"
               value={filters.dateFrom || ''}
-              onChange={(e) => setFilters({ dateFrom: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ dateFrom: e.target.value || undefined })}
             />
             <Input
               label={tr.reports.to}
               type="date"
               value={filters.dateTo || ''}
-              onChange={(e) => setFilters({ dateTo: e.target.value || undefined, page: 1 })}
+              onChange={(e) => setFilters({ dateTo: e.target.value || undefined })}
             />
             {filtered && (
               <Button
@@ -215,11 +230,11 @@ export function ReportsPage() {
 
       {error && <Banner tone="error">{error}</Banner>}
 
-      <Card flush className="overflow-hidden">
+      <section aria-label={tr.reports.title} className="space-y-4">
         {isLoading ? (
           <TableSkeleton rows={8} cols={5} />
         ) : loadError && reports.length === 0 ? (
-          <LoadError onRetry={() => void fetchReports()} />
+          <LoadError onRetry={() => void fetchList()} />
         ) : reports.length === 0 ? (
           filtered ? (
             <EmptyState
@@ -238,9 +253,12 @@ export function ReportsPage() {
         ) : (
           <>
             {/* Phones: one card per report. */}
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="space-y-2 md:hidden">
               {reports.map((r) => (
-                <li key={r.reportId} className="flex items-center gap-3 px-4 py-3">
+                <li
+                  key={r.reportId}
+                  className="flex items-center gap-3 rounded-card bg-surface p-3"
+                >
                   <button
                     type="button"
                     onClick={() => setView(r)}
@@ -254,8 +272,10 @@ export function ReportsPage() {
                       <span className="block truncate text-xs text-muted">
                         {typeLabel(tr, r.type)} · {ago(tr, r.createdAt)}
                       </span>
-                      <span className="mt-1.5 block">
+                      <span className="mt-1.5 flex flex-wrap gap-1.5">
                         <StatusBadge status={r.status} />
+                        <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
+                        <SiteCount report={r} />
                       </span>
                     </span>
                   </button>
@@ -270,7 +290,6 @@ export function ReportsPage() {
               ))}
             </ul>
 
-            {/* Wider screens: a table. */}
             <div className="hidden md:block">
               <Table
                 head={[
@@ -282,7 +301,7 @@ export function ReportsPage() {
                 ]}
               >
                 {reports.map((r) => (
-                  <tr key={r.reportId} className="transition-colors hover:bg-bg/60">
+                  <tr key={r.reportId}>
                     <Td>
                       <button
                         type="button"
@@ -291,21 +310,27 @@ export function ReportsPage() {
                       >
                         <Thumb r={r} />
                         <span>
-                          <span className="block font-semibold">{typeLabel(tr, r.type)}</span>
+                          <span className="block whitespace-nowrap font-semibold">
+                            {typeLabel(tr, r.type)}
+                          </span>
                           <span className="block text-xs tabular-nums text-muted">
                             #{shortId(r.reportId)}
                           </span>
                         </span>
                       </button>
                     </Td>
-                    <Td className="max-w-[260px]">
+                    <Td className="lg:max-w-[300px]">
                       <span className="flex items-center gap-1.5">
                         <Icon name="pin" size={16} className="text-muted" />
                         <span className="truncate">{r.address}</span>
                       </span>
                     </Td>
                     <Td>
-                      <StatusBadge status={r.status} />
+                      <span className="flex flex-wrap gap-1.5">
+                        <StatusBadge status={r.status} />
+                        <PriorityTag priority={r.status === 'resolved' ? undefined : r.priority} />
+                        <SiteCount report={r} />
+                      </span>
                     </Td>
                     <Td className="whitespace-nowrap text-muted">{ago(tr, r.createdAt)}</Td>
                     <Td>
@@ -316,15 +341,14 @@ export function ReportsPage() {
                           size="sm"
                           onClick={() => setView(r)}
                         />
-                        <PillSelect
-                          label={tr.reports.move}
-                          value={r.status}
-                          disabled={updating === r.reportId}
-                          onChange={(e) =>
-                            void changeStatus(r.reportId, e.target.value as ReportStatus)
-                          }
-                          options={statusOptions}
-                        />
+                        {r.status === 'resolved' && (
+                          <IconButton
+                            icon="refresh"
+                            label={tr.reports.reopen}
+                            size="sm"
+                            onClick={() => setToReopen(r)}
+                          />
+                        )}
                         <IconButton
                           icon="trash"
                           label={tr.reports.delete}
@@ -340,11 +364,9 @@ export function ReportsPage() {
           </>
         )}
 
-        {pages > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
-            <span className="text-sm text-muted">
-              {tr.common.pageOf(filters.page, pages)} · {tr.common.results(shownTotal)}
-            </span>
+        {(filters.page > 1 || hasNext) && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-muted">{tr.common.page(filters.page)}</span>
             <div className="flex gap-2">
               <Button
                 variant="tonal"
@@ -359,7 +381,7 @@ export function ReportsPage() {
                 variant="tonal"
                 size="sm"
                 iconRight="chevronRight"
-                disabled={filters.page >= pages}
+                disabled={!hasNext}
                 onClick={() => setFilters({ page: filters.page + 1 })}
               >
                 {tr.common.next}
@@ -367,7 +389,7 @@ export function ReportsPage() {
             </div>
           </div>
         )}
-      </Card>
+      </section>
 
       {view && (
         <Modal
@@ -376,14 +398,29 @@ export function ReportsPage() {
           title={tr.reports.detailTitle(shortId(view.reportId, 8))}
           size="lg"
           footer={
-            <Button variant="ghost" icon="trash" onClick={() => setToDelete(view)}>
-              {tr.reports.delete}
-            </Button>
+            <>
+              <Button variant="ghost" icon="trash" onClick={() => setToDelete(view)}>
+                {tr.reports.delete}
+              </Button>
+              {view.status === 'resolved' && (
+                <Button
+                  variant="tonal"
+                  icon="refresh"
+                  onClick={() => {
+                    setToReopen(view);
+                    setView(null);
+                  }}
+                >
+                  {tr.reports.reopen}
+                </Button>
+              )}
+            </>
           }
         >
           <div className="space-y-6">
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge status={view.status} size="md" />
+              <SiteCount report={view} size="md" />
               <span className="flex items-center gap-1.5 text-base font-semibold">
                 <ReportTypeIcon type={view.type} />
                 {typeLabel(tr, view.type)}
@@ -414,6 +451,17 @@ export function ReportsPage() {
                 value={fmtDateTime(tr, view.createdAt)}
               />
               {crewOf(view) && <Info icon="crew" label={tr.reports.crew} value={crewOf(view)!} />}
+              {view.priority && (
+                <Info
+                  icon="flag"
+                  label={tr.priority.label}
+                  value={
+                    view.priorityRaised
+                      ? tr.priority.raised(tr.priority[view.priority], view.siteReports ?? 1)
+                      : tr.priority[view.priority]
+                  }
+                />
+              )}
               {view.ward && !/^\s*-?\d+(\.\d+)?\s*,/.test(view.ward) && (
                 <Info icon="city" label={tr.reports.ward} value={view.ward} />
               )}
@@ -421,28 +469,41 @@ export function ReportsPage() {
 
             {view.description && (
               <div>
-                <p className="overline mb-2">{tr.reports.said}</p>
+                <p className="eyebrow mb-2">{tr.reports.said}</p>
                 <p className="rounded-field bg-surface p-4 text-base leading-relaxed">
                   {view.description}
                 </p>
               </div>
             )}
 
-            <Select
-              label={tr.reports.move}
-              value={view.status}
-              disabled={updating === view.reportId}
-              onChange={(e) => void changeStatus(view.reportId, e.target.value as ReportStatus)}
-              options={statusOptions}
-            />
+            {(view.status !== 'resolved' || (view.siteReports ?? 1) > 1) && (
+              <SiteReports key={view.reportId} site={view} onChanged={setView} />
+            )}
           </div>
         </Modal>
+      )}
+
+      {toReopen && (
+        <ReasonModal
+          title={tr.reports.reopenTitle}
+          body={tr.reports.reopenBody(toReopen.address || typeLabel(tr, toReopen.type))}
+          hint={tr.reports.reopenHint}
+          errors={{ missing: tr.reports.errReopenReason, failed: tr.reports.errReopen }}
+          keep={tr.reports.keepCleaned}
+          action={tr.reports.reopen}
+          onConfirm={(reason) => reopenReport(toReopen.reportId, reason)}
+          onClose={() => setToReopen(null)}
+        />
       )}
 
       <Confirm
         isOpen={!!toDelete}
         title={tr.reports.confirmTitle}
-        body={tr.reports.confirmBody}
+        body={
+          (toDelete?.siteReports ?? 1) > 1
+            ? tr.reports.confirmBodySite((toDelete?.siteReports ?? 1) - 1)
+            : tr.reports.confirmBody
+        }
         action={tr.reports.confirmAction}
         busy={deleting}
         onConfirm={() => void confirmDelete()}

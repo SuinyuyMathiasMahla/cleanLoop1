@@ -33,12 +33,14 @@ async function main() {
     const page: ScanCommandOutput = await ddb.send(
       new ScanCommand({
         TableName: reportsTable,
-        ProjectionExpression: 'reportId, feed, createdAt',
+        ProjectionExpression: 'reportId, feed, createdAt, #s',
+        ExpressionAttributeNames: { '#s': 'status' },
         ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
       }),
     );
     for (const report of page.Items ?? []) {
-      if (report.feed) continue;
+      // Repeats have no feed on purpose: the lists show the report they repeat
+      if (report.feed || report.status === 'duplicate') continue;
       if (!report.createdAt) {
         // FeedIndex sorts on createdAt; a report without it cannot be listed there
         console.warn(`Report ${report.reportId} has no createdAt; skipped`);

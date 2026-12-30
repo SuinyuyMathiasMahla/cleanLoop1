@@ -123,6 +123,10 @@ paths:
         MAX_AUTO_ASSIGN_DISTANCE_KM (default 25 km). Without coordinates, or with no
         crew in range, admins are alerted for manual assignment (at most once a day per
         report). The new flow replaces this with `createReportDraft` and `submitReport`.
+
+        A report of the same type as an open one, within 50 m and 72 h of it
+        (backend/config/grouping.json), is linked to that report instead: `siteId` names
+        it, no task is created, and the status shown is the site's.
       requestBody:
         required: true
         content:
@@ -145,13 +149,33 @@ paths:
       x-status: implemented
       summary: List reports for the caller's role
       description: |
-        Admin and crew: all reports, newest first, optionally by `status` or `ward`, paged.
-        Citizen: the caller's own reports, newest first (same as `/reports/mine`).
+        Admin and crew: all reports, newest first, paged. Every filter given must match.
+        With `type` or `search`, a page can hold fewer than `limit` reports, or none, and
+        still have a `nextKey`: keep following it until it is null.
+        Citizen: the caller's own reports, newest first (same as `/reports/mine`); the
+        filters are ignored.
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
         - name: ward
           in: query
           schema: { type: string }
+        - name: type
+          in: query
+          schema: { enum: [overflow, dumping, overflow_bin, illegal_dumping] }
+        - name: search
+          in: query
+          description: |
+            Text to find in the address, ward, tracking code or report ID, ignoring case and
+            accents.
+          schema: { type: string, maxLength: 120 }
+        - name: dateFrom
+          in: query
+          description: Only reports sent at or after this instant
+          schema: { type: string, format: date-time }
+        - name: dateTo
+          in: query
+          description: Only reports sent at or before this instant
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/LastKey'
       responses:
@@ -160,6 +184,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReportPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
 
   /reports/guest:
     post:
@@ -215,7 +240,7 @@ paths:
       tags: [Reports]
       operationId: listPublicReportsSignedIn
       x-status: implemented
-      summary: Community feed with `likedByMe` filled in for the caller
+      summary: Community feed for a signed-in caller
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
         - $ref: '#/components/parameters/Limit'
@@ -246,6 +271,44 @@ paths:
               schema: { $ref: '#/components/schemas/ReportPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /reports/nearby:
+    get:
+      tags: [Reports]
+      operationId: findNearbyReport
+      x-status: implemented
+      security: []
+      summary: The open report a new one here would be grouped with
+      description: |
+        Asked before sending, so a person can say "me too" (`sameAs`) instead of uploading
+        another photo. Returns public fields only. Throttled to 5 requests a second.
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema: { enum: [overflow, dumping, overflow_bin, illegal_dumping] }
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number }
+        - name: lng
+          in: query
+          required: true
+          schema: { type: number }
+      responses:
+        '200':
+          description: The report, or null when this would be a new site
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [report]
+                properties:
+                  report:
+                    anyOf:
+                      - $ref: '#/components/schemas/Report'
+                      - type: 'null'
+        '400': { $ref: '#/components/responses/BadRequest' }
 
   /reports/presigned-upload:
     get:
@@ -294,6 +357,7 @@ paths:
       operationId: getReport
       x-status: implemented
       summary: One report
+      description: Staff also get `repeats`, the reports grouped with it, oldest first.
       responses:
         '200':
           description: Report
@@ -316,7 +380,7 @@ paths:
       tags: [Reports]
       operationId: deleteReport
       x-status: implemented
-      summary: Delete a report and its photo (admin)
+      summary: Delete a report, its photo and the reports grouped with it (admin)
       responses:
         '200':
           description: Deleted
@@ -328,58 +392,8 @@ paths:
                   reportId: { type: string }
                   deleted: { const: true }
                   imageDeleted: { type: boolean }
+                  repeatsDeleted: { type: integer }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /reports/{reportId}/like:
-    parameters:
-      - $ref: '#/components/parameters/ReportId'
-    post:
-      tags: [Reports]
-      operationId: toggleReportLike
-      x-status: implemented
-      summary: Like or unlike a report
-      responses:
-        '200':
-          description: New like state
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  reportId: { type: string }
-                  liked: { type: boolean }
-                  likeCount: { type: integer }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /reports/{reportId}/comments:
-    parameters:
-      - $ref: '#/components/parameters/ReportId'
-    post:
-      tags: [Reports]
-      operationId: addReportComment
-      x-status: implemented
-      summary: Comment on a report
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1, maxLength: 1000 }
-      responses:
-        '201':
-          description: Comment added
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  comment: { $ref: '#/components/schemas/Comment' }
-        '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /reports/{reportId}/status:
@@ -409,16 +423,22 @@ paths:
                   status: { $ref: '#/components/schemas/ReportStatus' }
                   steps: { $ref: '#/components/schemas/ReportSteps' }
                   crewName: { type: [string, 'null'] }
+                  siteReports: { type: integer, minimum: 1 }
                   updatedAt: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Reports]
       operationId: setReportStatus
       x-status: implemented
-      summary: Set a report's status (admin)
+      summary: Reopen a cleaned report, separate a repeat, or merge two (admin)
       description: |
-        Accepts any status from any status today. Marking `resolved` notifies the
-        citizen who sent it. See `docs/api/state-machines.md` for the transitions it should allow.
+        Moves a `resolved` report back to `pending` with a `reason`, and frees it from its
+        finished task, so it is assigned again. On a repeat, `pending` makes it a report of
+        its own, waiting for a crew; no reason is needed. `duplicate` with a `siteId` merges two
+        open reports of one place: the one whose crew is further along stays, else the older,
+        and the task made for the other alone is cancelled. The reply names the report that
+        joined (`reportId`) and the one that stays (`siteId`). Any other change answers 409: a
+        report otherwise follows its task. Sending the status it already has changes nothing.
       requestBody:
         required: true
         content:
@@ -427,7 +447,14 @@ paths:
               type: object
               required: [status]
               properties:
-                status: { $ref: '#/components/schemas/ReportStatus' }
+                status: { enum: [pending, duplicate] }
+                reason:
+                  type: string
+                  maxLength: 500
+                  description: Required to reopen the report
+                siteId:
+                  type: string
+                  description: Required with `duplicate`, the other report of the place
       responses:
         '200':
           description: Status set
@@ -437,9 +464,12 @@ paths:
                 type: object
                 properties:
                   reportId: { type: string }
-                  status: { $ref: '#/components/schemas/ReportStatus' }
+                  siteId: { type: string, description: Only after a merge }
+                  status: { enum: [pending, assigned, in_progress, resolved, duplicate] }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /v2/reports:
     post:
@@ -744,10 +774,11 @@ paths:
       x-status: implemented
       summary: Move a task through its lifecycle
       description: |
-        Admin may set any task status. Crew on the task may set `in_progress` or
-        `completed`; only the crew lead may complete, and must send at least one evidence
-        photo uploaded for this task (JPEG, PNG or WebP, 10 MB at most) and attendance for
-        every companion. Cancelling needs a `reason` (500 characters at most), which is
+        Allows only the steps in `docs/api/state-machines.md`, for every role, and answers
+        409 to any other. Sending the status the task already has is a safe retry. Crew on
+        the task may set `in_progress` or `completed`; among crew only the lead may complete.
+        Completing needs, from an admin too, at least one evidence photo uploaded for this
+        task (JPEG, PNG or WebP, 10 MB at most) and attendance for every companion. Cancelling needs a `reason` (500 characters at most), which is
         stored on the task and sent to its crew. Starting the task moves its reports to
         `in_progress`; cancelling returns them to `pending`, and automatic assignment does
         not give them to the same crew lead again. Completing resolves them and
@@ -786,6 +817,8 @@ paths:
                   status: { $ref: '#/components/schemas/TaskStatus' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /tasks/{taskId}/evidence-upload:
     parameters:
@@ -1215,6 +1248,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: The current state does not allow this change
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     NotFound:
       description: No such resource or route
       content:
@@ -1238,6 +1276,12 @@ components:
       description: |
         `overflow_bin` and `illegal_dumping` are accepted on input and stored as
         `overflow` and `dumping`.
+
+    Priority:
+      enum: [urgent, high, medium, low]
+      description: |
+        BR-004. Illegal dumping starts High and an overflowing bin Medium; three repeats
+        raise the place by one level. A task takes the most urgent of its reports.
 
     ReportStatus:
       enum: [pending, assigned, in_progress, resolved]
@@ -1273,6 +1317,12 @@ components:
           description: |
             A random value the app makes once per report and sends again on every retry.
             The same sender and key give back the report already stored, not a second one.
+        sameAs:
+          type: string
+          description: |
+            The ID of the open report this one repeats, from `/reports/nearby`. Answers 409
+            when that report is no longer open within the grouping limits. A signed-in person
+            who already reported the site gets that report back.
 
     ReportRecord:
       type: object
@@ -1293,6 +1343,7 @@ components:
         guestName: { type: [string, 'null'] }
         guestPhone: { type: [string, 'null'] }
         assignedTaskId: { type: [string, 'null'] }
+        siteId: { type: [string, 'null'], description: The report this one was grouped with }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -1326,9 +1377,28 @@ components:
         photoUrl: { type: [string, 'null'], format: uri }
         evidencePhotoUrls: { type: array, items: { type: string, format: uri } }
         completedAt: { type: [string, 'null'], format: date-time }
-        likeCount: { type: integer }
-        likedByMe: { type: boolean }
-        comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+        updatedAt: { type: string, format: date-time }
+        siteId:
+          type: [string, 'null']
+          description: The report this one was grouped with, whose progress it shows
+        siteReports:
+          type: integer
+          minimum: 1
+          description: How many reports the site has, this one included
+        repeats:
+          type: array
+          description: Only for staff, on one report
+          items: { $ref: '#/components/schemas/Report' }
+        nearby:
+          type: array
+          description: |
+            Only for admins, on one open report: up to five other open reports within 250 m,
+            nearest first, that it may be merged with. Each also has `metres`.
+          items: { $ref: '#/components/schemas/Report' }
+        priority: { $ref: '#/components/schemas/Priority', description: Only for staff }
+        priorityRaised:
+          type: boolean
+          description: Only for staff; true when repeats raised the priority
 
     ReportSteps:
       type: object
@@ -1361,15 +1431,6 @@ components:
       properties:
         reports: { type: array, items: { $ref: '#/components/schemas/Report' } }
         nextKey: { type: [string, 'null'] }
-
-    Comment:
-      type: object
-      properties:
-        commentId: { type: string, format: uuid }
-        userId: { type: string }
-        name: { type: string }
-        text: { type: string }
-        createdAt: { type: string, format: date-time }
 
     UploadLink:
       type: object

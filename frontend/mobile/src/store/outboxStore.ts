@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import * as Notifications from 'expo-notifications';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useAuthStore } from '@/store/authStore';
+import { useGuestReportStore } from './guestReportStore';
 import { useReportStore } from '@/store/reportStore';
 import { t } from '@/i18n';
 
@@ -25,6 +26,8 @@ export interface QueuedPayload {
   guestPhone?: string;
   /** From the first try, which may have reached the server before the connection dropped. */
   clientKey?: string;
+  /** Set when the person said "me too", so there is no photo to send. */
+  sameAs?: string;
 }
 
 export interface QueuedReport {
@@ -211,6 +214,11 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
           set({ items, sent });
           await writeAll(items, sent);
           tellSent(item);
+          if (item.kind === 'guest' && ref) {
+            useGuestReportStore
+              .getState()
+              .remember({ code: ref, address: item.payload.address, type: item.payload.type });
+          }
         } catch (err) {
           const items = get().items.map((i) =>
             i.id === item.id ? { ...i, attempts: i.attempts + 1, refused: !isRetryable(err) } : i,

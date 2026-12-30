@@ -1,8 +1,12 @@
 import { create } from 'zustand';
 import { reportsApi } from '../services/api';
+import { dayEdge, fetchAll, fetchPage } from '../utils/paging';
 
 export type ReportStatus = 'pending' | 'assigned' | 'in_progress' | 'resolved';
-export type ReportType = 'overflow' | 'illegal_dumping' | 'damaged_bin' | 'missed_collection';
+export type ReportType = 'overflow' | 'dumping';
+
+export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
+export type Priority = (typeof PRIORITIES)[number];
 
 export interface Report {
   reportId: string;
@@ -23,6 +27,16 @@ export interface Report {
   createdAt: string;
   updatedAt: string;
   ward?: string;
+  trackingCode?: string | null;
+  /** How many reports the place has, this one included. */
+  siteReports?: number;
+  /** The reports grouped with this one, oldest first; only when one report is read. */
+  repeats?: Report[];
+  /** Other open reports close by, for merging; only when one report is read. */
+  nearby?: (Report & { metres: number })[];
+  priority?: Priority;
+  /** True when enough people reported the place to raise its priority. */
+  priorityRaised?: boolean;
 }
 
 export interface ReportFilters {
@@ -36,49 +50,61 @@ export interface ReportFilters {
 }
 
 interface ReportState {
+  /** Every report, for the Board, the task form and the waiting count. */
   reports: Report[];
-  total: number;
   isLoading: boolean;
   error: string | null;
+  /** The page the Reports screen shows, through its filters. */
+  list: Report[];
+  /** Where each page starts, by page number less one; the last entry is the next page. */
+  cursors: (string | undefined)[];
+  listLoading: boolean;
+  listError: string | null;
   filters: ReportFilters;
   selectedReport: Report | null;
   fetchReports: () => Promise<void>;
+  fetchList: () => Promise<void>;
+  /** Every report the filters let through, not only the page on screen. */
+  fetchMatching: () => Promise<Report[]>;
   fetchReport: (id: string) => Promise<void>;
-  updateStatus: (id: string, status: ReportStatus) => Promise<void>;
+  reopenReport: (id: string, reason: string) => Promise<void>;
+  /** One report with what is grouped with it and what is near it. */
+  readReport: (id: string) => Promise<Report>;
+  /** Makes a grouped report one of its own. */
+  separateReport: (id: string) => Promise<void>;
+  /** Merges two reports of one place and gives back the ID of the one that stays. */
+  mergeReports: (id: string, otherId: string) => Promise<string>;
   deleteReport: (id: string) => Promise<void>;
   setFilters: (filters: Partial<ReportFilters>) => void;
   setSelectedReport: (report: Report | null) => void;
 }
 
+const query = ({ status, type, search, dateFrom, dateTo }: ReportFilters) => ({
+  ...(status ? { status } : {}),
+  ...(type ? { type } : {}),
+  ...(search ? { search } : {}),
+  ...(dateFrom ? { dateFrom: dayEdge(dateFrom, 'start') } : {}),
+  ...(dateTo ? { dateTo: dayEdge(dateTo, 'end') } : {}),
+});
+
+// Typing fires several searches; only the last one may fill the list.
+let latestList = 0;
+
 export const useReportStore = create<ReportState>((set, get) => ({
   reports: [],
-  total: 0,
   isLoading: false,
   error: null,
+  list: [],
+  cursors: [undefined],
+  listLoading: false,
+  listError: null,
   selectedReport: null,
   filters: { page: 1, limit: 20 },
 
   fetchReports: async () => {
     set({ isLoading: true, error: null });
     try {
-      const { filters } = get();
-      const params: Record<string, unknown> = {
-        page: filters.page,
-        limit: filters.limit,
-      };
-      if (filters.status) params.status = filters.status;
-      if (filters.type) params.type = filters.type;
-      if (filters.search) params.search = filters.search;
-      if (filters.dateFrom) params.dateFrom = filters.dateFrom;
-      if (filters.dateTo) params.dateTo = filters.dateTo;
-
-      const res = await reportsApi.list(params);
-      console.log('first report from API:', res.data.reports?.[0] ?? res.data.items?.[0]);
-      set({
-        reports: res.data.reports || res.data.items || [],
-        total: res.data.total || 0,
-        isLoading: false,
-      });
+      set({ reports: await fetchAll<Report>(reportsApi.list, 'reports'), isLoading: false });
     } catch (err) {
       set({
         error: err instanceof Error ? err.message : 'Failed to fetch reports',
@@ -86,6 +112,37 @@ export const useReportStore = create<ReportState>((set, get) => ({
       });
     }
   },
+
+  fetchList: async () => {
+    const request = ++latestList;
+    const { filters, cursors } = get();
+    const { page, limit } = filters;
+    set({ listLoading: true, listError: null });
+    try {
+      const { items, next } = await fetchPage<Report>(
+        reportsApi.list,
+        'reports',
+        query(filters),
+        limit,
+        cursors[page - 1],
+      );
+      if (request !== latestList) return;
+      set({
+        list: items,
+        cursors: [...cursors.slice(0, page), ...(next ? [next] : [])],
+        listLoading: false,
+      });
+    } catch (err) {
+      if (request !== latestList) return;
+      set({
+        list: [],
+        listError: err instanceof Error ? err.message : 'Failed to fetch reports',
+        listLoading: false,
+      });
+    }
+  },
+
+  fetchMatching: () => fetchAll<Report>(reportsApi.list, 'reports', query(get().filters)),
 
   fetchReport: async (id: string) => {
     try {
@@ -96,20 +153,34 @@ export const useReportStore = create<ReportState>((set, get) => ({
     }
   },
 
-  updateStatus: async (id: string, status: ReportStatus) => {
-    try {
-      await reportsApi.updateStatus(id, status);
-      set((state) => ({
-        reports: state.reports.map((r) => (r.reportId === id ? { ...r, status } : r)),
-        selectedReport:
-          state.selectedReport?.reportId === id
-            ? { ...state.selectedReport, status }
-            : state.selectedReport,
-      }));
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to update status' });
-      throw err;
-    }
+  reopenReport: async (id: string, reason: string) => {
+    await reportsApi.reopen(id, reason);
+    const reopen = (r: Report): Report =>
+      r.reportId === id
+        ? {
+            ...r,
+            status: 'pending',
+            assignedTo: undefined,
+            assignedCrewId: undefined,
+            assignedCrewName: undefined,
+            assignedTaskId: undefined,
+          }
+        : r;
+    set((state) => ({ reports: state.reports.map(reopen), list: state.list.map(reopen) }));
+  },
+
+  readReport: async (id: string) => (await reportsApi.get(id)).data.report,
+
+  separateReport: async (id: string) => {
+    await reportsApi.separate(id);
+    // The separated report belongs in the list now, and its place has one fewer
+    await get().fetchList();
+  },
+
+  mergeReports: async (id: string, otherId: string) => {
+    const { data } = await reportsApi.merge(id, otherId);
+    await get().fetchList();
+    return data.siteId;
   },
 
   deleteReport: async (id: string) => {
@@ -117,7 +188,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
       await reportsApi.delete(id);
       set((state) => ({
         reports: state.reports.filter((report) => report.reportId !== id),
-        total: Math.max(0, state.total - 1),
+        list: state.list.filter((report) => report.reportId !== id),
         selectedReport: state.selectedReport?.reportId === id ? null : state.selectedReport,
       }));
     } catch (err) {
@@ -129,6 +200,8 @@ export const useReportStore = create<ReportState>((set, get) => ({
   setFilters: (filters: Partial<ReportFilters>) => {
     set((state) => ({
       filters: { ...state.filters, ...filters, page: filters.page ?? 1 },
+      // Another filter is another list, with its own page positions.
+      ...(filters.page === undefined ? { cursors: [undefined] } : {}),
     }));
   },
 

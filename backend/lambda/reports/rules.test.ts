@@ -15,15 +15,18 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     ['in_progress', 'resolved'],
     ['in_progress', 'pending'],
     ['resolved', 'pending'],
+    ['duplicate', 'pending'],
+    ['pending', 'duplicate'],
+    ['assigned', 'duplicate'],
   ];
   const refused: [string, string][] = [
     ['pending', 'resolved'],
     ['pending', 'in_progress'],
+    ['in_progress', 'duplicate'],
     ['assigned', 'resolved'],
     ['resolved', 'assigned'],
     ['awaiting_media', 'pending'],
     ['rejected', 'pending'],
-    ['duplicate', 'pending'],
     ['expired', 'submitted'],
   ];
   for (const [from, to] of allowed) {
@@ -38,12 +41,27 @@ describe('report state machine (docs/api/state-machines.md, target)', () => {
     assert.equal(rules.isTargetTransition('pending', undefined), false);
   });
 
-  it('asks for a reason only to reopen a resolved report', () => {
-    assert.equal(rules.needsReason('resolved', 'pending'), true);
-    assert.equal(rules.needsReason('assigned', 'pending'), false);
+  it('lets an admin reopen a cleaned report with a reason', () => {
+    assert.deepEqual(rules.checkReopen('resolved', 'pending', ' Still\n dirty '), {
+      reason: 'Still dirty',
+    });
+    for (const reason of [undefined, '  ', 42, 'x'.repeat(501)]) {
+      const refused = rules.checkReopen('resolved', 'pending', reason);
+      assert.ok('status' in refused && refused.status === 400);
+    }
   });
 
-  it('knows the statuses an admin may set today', () => {
+  it('refuses every other step an admin could set by hand', () => {
+    for (const from of rules.REPORT_STATUSES) {
+      for (const to of rules.REPORT_STATUSES) {
+        if (from === 'resolved' && to === 'pending') continue;
+        const refused = rules.checkReopen(from, to, 'Because');
+        assert.ok('status' in refused && refused.status === 409, `${from} to ${to}`);
+      }
+    }
+  });
+
+  it('knows the statuses a report has', () => {
     for (const status of ['pending', 'assigned', 'in_progress', 'resolved']) {
       assert.equal(rules.isReportStatus(status), true);
     }
@@ -310,15 +328,6 @@ describe('reading reports', () => {
     assert.equal(rules.publicFields({}).ward, null);
   });
 
-  it('counts likes from a set or an old list', () => {
-    assert.deepEqual(rules.likeSummary(new Set(['a', 'b']), 'a'), {
-      likeCount: 2,
-      likedByMe: true,
-    });
-    assert.deepEqual(rules.likeSummary(['a'], 'b'), { likeCount: 1, likedByMe: false });
-    assert.deepEqual(rules.likeSummary(undefined), { likeCount: 0, likedByMe: false });
-  });
-
   it('names the author, then the stored name, then the guest, then a default', () => {
     assert.equal(rules.displayName({ name: 'Ada' }, { submittedByName: 'x' }), 'Ada');
     assert.equal(rules.displayName(undefined, { submittedByName: 'Bea' }), 'Bea');
@@ -327,14 +336,7 @@ describe('reading reports', () => {
   });
 });
 
-describe('comments and profiles', () => {
-  it('accepts comments of 1 to 1000 characters, trimmed', () => {
-    assert.equal(rules.normalizeComment('  Thanks  '), 'Thanks');
-    assert.equal(rules.normalizeComment('   '), null);
-    assert.equal(rules.normalizeComment('x'.repeat(1001)), null);
-    assert.equal(rules.normalizeComment(7), null);
-  });
-
+describe('profiles', () => {
   it('checks profile names and phone numbers', () => {
     assert.deepEqual(rules.parseProfileUpdate({ name: ' Ada ', phone: '+237 6 70 00 00 00' }), {
       name: 'Ada',
@@ -463,5 +465,186 @@ describe('language and alert choices', () => {
     assert.ok('error' in rules.parseProfileUpdate({ alerts: { marketing: false } }));
     assert.ok('error' in rules.parseProfileUpdate({ alerts: { community: 'no' } }));
     assert.ok('error' in rules.parseProfileUpdate({ alerts: [] }));
+  });
+});
+
+describe('finding reports', () => {
+  const report = {
+    reportId: '7f3c-00ab12',
+    trackingCode: 'PVAAAB',
+    type: 'dumping',
+    ward: 'Molyko',
+    address: 'Dépôt de Great Soppo',
+  };
+  const fits = (filter: rules.ReportFilter) => rules.matchesFilter(report, filter);
+
+  it('accepts either spelling of a type', () => {
+    assert.ok(fits({ type: 'dumping' }));
+    assert.ok(fits({ type: 'illegal_dumping' }));
+    assert.ok(!fits({ type: 'overflow_bin' }));
+  });
+
+  it('searches the place and both codes, ignoring case and accents', () => {
+    for (const search of ['soppo', 'depot', ' MOLYKO ', 'pvaaab', '#00AB12', '', undefined]) {
+      assert.ok(fits({ search }), String(search));
+    }
+    assert.ok(!fits({ search: 'Mile 17' }));
+  });
+
+  it('needs every filter to fit', () => {
+    assert.ok(!fits({ type: 'dumping', search: 'soppo', ward: 'Bonduma' }));
+  });
+});
+
+describe('repeat reports of one site', () => {
+  const now = new Date('2026-12-30T12:00:00.000Z');
+  const limits = rules.groupingLimits(undefined, undefined);
+  const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3600_000).toISOString();
+  const metresNorth = (metres: number) => 4.1527 + metres / 111_195;
+  const site = (fields: Record<string, unknown> = {}) => ({
+    reportId: 's1',
+    type: 'overflow',
+    status: 'pending',
+    lat: 4.1527,
+    lng: 9.2906,
+    createdAt: at(1),
+    ...fields,
+  });
+  const report = (metres = 0) => ({ type: 'overflow', lat: metresNorth(metres), lng: 9.2906 });
+  const found = (sites: Record<string, unknown>[], metres = 0) =>
+    rules.findSite(report(metres), sites, now, limits)?.reportId;
+
+  it('uses 50 metres and 72 hours unless told otherwise', () => {
+    assert.deepEqual(limits, { radiusMetres: 50, windowHours: 72 });
+    assert.deepEqual(rules.groupingLimits('80', '24'), { radiusMetres: 80, windowHours: 24 });
+    assert.deepEqual(rules.groupingLimits('0', 'soon'), limits);
+  });
+
+  it('joins an open report of the same type within the distance and the time', () => {
+    assert.equal(found([site()], 49), 's1');
+    assert.equal(found([site()], 51), undefined);
+    assert.equal(found([site({ createdAt: at(72) })]), 's1');
+    assert.equal(found([site({ createdAt: at(72.1) })]), undefined);
+    assert.equal(found([site({ type: 'dumping' })]), undefined);
+  });
+
+  it('joins a site whatever its crew is doing, until it is cleaned', () => {
+    for (const status of ['pending', 'assigned', 'in_progress']) {
+      assert.equal(found([site({ status })]), 's1');
+    }
+    assert.equal(found([site({ status: 'resolved' })]), undefined);
+    assert.equal(found([site({ status: 'duplicate' })]), undefined);
+  });
+
+  it('takes the nearest site, and the oldest of two at the same place', () => {
+    const near = site({ reportId: 'near', lat: metresNorth(10) });
+    assert.equal(found([site(), near], 9), 'near');
+    assert.equal(found([site(), site({ reportId: 'older', createdAt: at(5) })]), 'older');
+  });
+
+  it('never guesses without coordinates', () => {
+    assert.equal(found([site({ lat: null, lng: null })]), undefined);
+    assert.equal(rules.findSite({ type: 'overflow' }, [site()], now, limits), undefined);
+  });
+
+  it('shows a repeat with its own words and the progress of its site', () => {
+    const shown = rules.withSiteProgress(
+      { reportId: 'r2', status: 'duplicate', description: 'Mine', createdAt: at(0) },
+      { ...site({ status: 'assigned', assignedAt: at(0.5) }), repeatIds: new Set(['r2', 'r3']) },
+    );
+    assert.equal(shown.reportId, 'r2');
+    assert.equal(shown.description, 'Mine');
+    assert.equal(shown.status, 'assigned');
+    assert.equal(shown.assignedAt, at(0.5));
+    assert.equal(rules.publicFields(shown).siteReports, 3);
+    assert.equal(rules.publicFields(site()).siteReports, 1);
+  });
+
+  it('lists the site once, and finds it by the code of any repeat', () => {
+    const grouped = { ...site(), repeatCodes: new Set(['ABC234']) };
+    assert.equal(rules.matchesFilter(grouped, { search: 'abc234' }), true);
+    assert.equal(rules.matchesFilter({ ...grouped, status: 'duplicate' }, {}), false);
+  });
+});
+
+describe('priority of a site (BR-004)', () => {
+  const site = (repeats: number, extra = {}) => ({
+    type: 'overflow',
+    repeatIds: repeats ? new Set(Array.from({ length: repeats }, (_, i) => `r${i}`)) : undefined,
+    ...extra,
+  });
+
+  it('starts from the kind of waste, and rises one level at three repeats', () => {
+    assert.deepEqual(rules.sitePriority(site(2)), { priority: 'medium', priorityRaised: false });
+    assert.deepEqual(rules.sitePriority(site(3)), { priority: 'high', priorityRaised: true });
+    assert.equal(rules.sitePriority(site(9)).priority, 'high', 'once only');
+    assert.equal(rules.sitePriority(site(3, { type: 'dumping' })).priority, 'urgent');
+  });
+
+  it('raises a priority set on the report, never past urgent', () => {
+    assert.equal(rules.sitePriority(site(3, { priority: 'low' })).priority, 'medium');
+    assert.deepEqual(rules.sitePriority(site(3, { priority: 'urgent' })), {
+      priority: 'urgent',
+      priorityRaised: false,
+    });
+  });
+});
+
+describe('merging two reports of one place', () => {
+  const now = new Date('2026-12-30T12:00:00.000Z');
+  const row = (reportId: string, extra = {}) => ({
+    reportId,
+    type: 'overflow',
+    status: 'pending',
+    lat: 4.1527,
+    lng: 9.2906,
+    createdAt: '2026-12-30T10:00:00.000Z',
+    ...extra,
+  });
+  const kept = (a: object, b: object) => {
+    const plan = rules.planMerge(a, b);
+    return plan && [plan.site.reportId, plan.joining.reportId];
+  };
+
+  it('keeps the one whose crew is further along, else the older', () => {
+    const older = row('b', { createdAt: '2026-12-30T09:00:00.000Z' });
+    assert.deepEqual(kept(row('a'), older), ['b', 'a']);
+    assert.deepEqual(kept(row('a', { status: 'assigned' }), older), ['a', 'b']);
+    assert.deepEqual(kept(older, row('a', { status: 'in_progress' })), ['a', 'b']);
+    assert.deepEqual(kept(row('b'), row('a')), ['a', 'b'], 'the same instant is settled by ID');
+  });
+
+  it('refuses closed or grouped reports, itself, and two sites with a crew at work', () => {
+    assert.equal(kept(row('a'), row('b', { status: 'resolved' })), undefined);
+    assert.equal(kept(row('a'), row('b', { status: 'duplicate' })), undefined);
+    assert.equal(kept(row('a'), row('a')), undefined);
+    const working = { status: 'in_progress' };
+    assert.equal(kept(row('a', working), row('b', working)), undefined);
+  });
+
+  it('offers other open reports nearby, nearest first, of any type or age', () => {
+    const near = row('near', { lat: 4.1536, type: 'dumping', createdAt: '2026-12-01' });
+    const nearer = row('nearer', { lat: 4.1531 });
+    const far = row('far', { lat: 4.17 });
+    const found = rules.mergeCandidates(row('a'), [near, far, row('a'), nearer], 250);
+    assert.deepEqual(
+      found.map(({ report, metres }) => [report.reportId, metres]),
+      [
+        ['nearer', 44],
+        ['near', 100],
+      ],
+    );
+    assert.deepEqual(rules.mergeCandidates(row('a', { status: 'resolved' }), [nearer], 250), []);
+  });
+
+  it('finds the older report a new one missed in the same instant', () => {
+    const limits = { radiusMetres: 50, windowHours: 72 };
+    const find = (report: object, others: object[]) =>
+      rules.findOlderSite(report, others, now, limits)?.reportId;
+    assert.equal(find(row('b'), [row('a'), row('b'), row('c')]), 'a');
+    assert.equal(find(row('a'), [row('a'), row('b')]), undefined, 'the older one stays');
+    assert.equal(find(row('b', { separatedAt: 'x' }), [row('a')]), undefined);
+    assert.equal(find(row('b', { reopenedAt: 'x' }), [row('a')]), undefined);
+    assert.equal(find(row('b'), [row('a', { type: 'dumping' })]), undefined);
   });
 });

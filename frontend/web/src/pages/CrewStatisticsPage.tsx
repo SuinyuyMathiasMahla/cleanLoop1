@@ -4,22 +4,12 @@ import { crewApi, tasksApi } from '../services/api';
 import { Button, IconButton } from '../components/common/Button';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import {
-  Avatar,
-  Banner,
-  Bar,
-  Card,
-  CardHead,
-  NumberTile,
-  Page,
-  PageHead,
-  Table,
-  Td,
-} from '../ui/blocks';
+import { Avatar, Banner, Bar, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Tip } from '../ui/core';
 import { fmtDate, useT } from '../i18n';
 import { crewRows, CrewLike, monthKey, shiftMonth, TaskLike } from '../utils/crewStats';
-import { downloadCsv } from '../utils/csv';
+import type { ExportDoc } from '../export';
+import { ExportMenu } from '../export/ExportMenu';
 
 // A month's report opens on the 28th of the next month, once late completions are in.
 const RELEASE_DAY = 28;
@@ -37,6 +27,8 @@ export function CrewStatisticsPage() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [exportError, setExportError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -71,23 +63,34 @@ export function CrewStatisticsPage() {
     year: 'numeric',
   });
 
-  const download = () => {
-    if (!canDownload) return;
-    downloadCsv(
-      `cleanloop-crew-work-${month}.csv`,
-      tr.stats.csv,
-      rows.map((r) => [
-        r.member.name,
-        r.member.email ?? '',
-        month,
-        r.assigned,
-        r.completed,
-        r.reportsResolved,
-        r.onTime,
-        r.rate === null ? '' : `${r.rate}%`,
-      ]),
-    );
-  };
+  const build = (): ExportDoc => ({
+    file: `cleanloop-crew-work-${month}`,
+    title: tr.stats.title,
+    scope: monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1),
+    facts: [
+      { label: tr.stats.completed, value: String(completed) },
+      { label: tr.stats.resolved, value: String(resolved) },
+      { label: tr.stats.onTime, value: rate === null ? tr.stats.noneYet : `${rate}%` },
+    ],
+    columns: [
+      { label: tr.stats.colMember, width: 28 },
+      { label: tr.stats.colEmail, width: 32, under: true },
+      { label: tr.stats.colAssigned, width: 14, kind: 'number' },
+      { label: tr.stats.colCompleted, width: 14, kind: 'number' },
+      { label: tr.stats.colResolved, width: 14, kind: 'number' },
+      { label: tr.stats.colOnTime, width: 14, kind: 'number' },
+      { label: tr.stats.colRate, width: 16, kind: 'percent' },
+    ],
+    rows: rows.map((r) => [
+      r.member.name,
+      r.member.email,
+      r.assigned,
+      r.completed,
+      r.reportsResolved,
+      r.onTime,
+      r.rate,
+    ]),
+  });
 
   return (
     <Page>
@@ -124,25 +127,22 @@ export function CrewStatisticsPage() {
               {tr.common.refresh}
             </Button>
             <Tip
-              label={
-                canDownload
-                  ? tr.stats.csvTip
-                  : tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))
-              }
+              show={!canDownload}
+              label={tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))}
             >
-              <Button
-                size="sm"
-                icon={canDownload ? 'download' : 'lock'}
-                onClick={download}
-                disabled={!canDownload || rows.length === 0}
-              >
-                {tr.stats.download}
-              </Button>
+              <ExportMenu
+                variant="primary"
+                build={build}
+                onError={setExportError}
+                locked={!canDownload}
+                disabled={rows.length === 0}
+              />
             </Tip>
           </>
         }
       />
 
+      {exportError && <Banner tone="error">{exportError}</Banner>}
       {!canDownload && (
         <Banner tone="warn">
           {tr.stats.locked(
@@ -166,14 +166,17 @@ export function CrewStatisticsPage() {
         </div>
       )}
 
-      <Card flush className="overflow-hidden">
-        <CardHead icon="medal" title={monthLabel} sub={tr.stats.ranked} />
+      <section aria-label={monthLabel} className="space-y-3">
+        <div>
+          <h2 className="text-lg font-bold capitalize tracking-head">{monthLabel}</h2>
+          <p className="text-sm text-muted">{tr.stats.ranked}</p>
+        </div>
         {loading ? (
           <TableSkeleton rows={5} cols={7} />
         ) : error ? (
           <LoadError onRetry={() => void load()} />
         ) : rows.length === 0 ? (
-          <EmptyState icon="group" title={tr.stats.emptyTitle} description={tr.stats.emptyBody} />
+          <EmptyState icon="crew" title={tr.stats.emptyTitle} description={tr.stats.emptyBody} />
         ) : rows.every((r) => r.assigned === 0 && r.completed === 0) ? (
           <EmptyState
             icon="medal"
@@ -183,7 +186,6 @@ export function CrewStatisticsPage() {
         ) : (
           <Table
             head={[
-              '#',
               tr.stats.colMember,
               tr.stats.colAssigned,
               tr.stats.colCompleted,
@@ -191,28 +193,25 @@ export function CrewStatisticsPage() {
               tr.stats.colOnTime,
               tr.stats.colRate,
             ]}
-            minWidth={860}
           >
             {rows.map((r, i) => {
               const podium = r.completed > 0 && i < 3;
               return (
-                <tr key={r.member.crewId} className="transition-colors hover:bg-bg/60">
-                  <Td className="w-14">
-                    <span
-                      className={clsx(
-                        'flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold tabular-nums',
-                        podium
-                          ? i === 0
-                            ? 'bg-hero text-hero-on'
-                            : 'bg-sage text-black'
-                          : 'text-muted',
-                      )}
-                    >
-                      {i + 1}
-                    </span>
-                  </Td>
+                <tr key={r.member.crewId}>
                   <Td>
                     <div className="flex items-center gap-3">
+                      <span
+                        className={clsx(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold tabular-nums',
+                          podium
+                            ? i === 0
+                              ? 'bg-hero text-hero-on'
+                              : 'bg-sage text-black'
+                            : 'text-muted',
+                        )}
+                      >
+                        {i + 1}
+                      </span>
                       <Avatar name={r.member.name} />
                       <div className="min-w-0">
                         <p className="truncate font-semibold">{r.member.name}</p>
@@ -246,7 +245,7 @@ export function CrewStatisticsPage() {
             })}
           </Table>
         )}
-      </Card>
+      </section>
     </Page>
   );
 }
