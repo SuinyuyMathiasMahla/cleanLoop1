@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
-import { reportsApi } from '../../services/api';
 import { Report, useReportStore } from '../../store/reportStore';
-import { ago, useT } from '../../i18n';
+import { ago, typeLabel, useT } from '../../i18n';
 import { Banner } from '../../ui/blocks';
 import { Icon } from '../../ui/core';
 import { Button } from '../common/Button';
+import { Confirm } from '../common/Modal';
 import { LoadError } from '../common/EmptyState';
 import { ReportTypeIcon } from '../common/ReportTypeIcon';
 
@@ -27,105 +27,194 @@ export function SiteCount({ report, size = 'sm' }: { report: Report; size?: 'sm'
   );
 }
 
-/** The other reports of the same place, each of which an admin can take out of the group. */
-export function SiteReports({
-  site,
-  onSeparated,
+function OtherReport({
+  report,
+  photo,
+  title,
+  text,
+  meta,
+  action,
 }: {
-  site: Report;
-  onSeparated: (siteReports: number) => void;
+  report: Report;
+  photo?: string;
+  title: string;
+  text: string;
+  meta: string;
+  action: React.ReactNode;
 }) {
   const tr = useT();
-  const separateReport = useReportStore((s) => s.separateReport);
-  const [repeats, setRepeats] = useState<Report[] | null>(null);
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-card bg-surface p-3">
+      {photo ? (
+        <img
+          src={photo}
+          alt={tr.reports.photoAlt(report.address)}
+          loading="lazy"
+          className="h-16 w-16 shrink-0 rounded-[12px] object-cover"
+        />
+      ) : (
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[12px] bg-surface2">
+          <ReportTypeIcon type={report.type} />
+        </span>
+      )}
+      <div className="min-w-0 flex-1 basis-40">
+        <p className="break-words font-semibold">{title}</p>
+        <p className="break-words text-sm">{text}</p>
+        <p className="text-xs text-muted">{meta}</p>
+      </div>
+      {action}
+    </li>
+  );
+}
+
+/**
+ * The other reports of the same place, each of which an admin can take out of the group, and
+ * the open reports close by that may be the same place too.
+ */
+export function SiteReports({
+  site,
+  onChanged,
+}: {
+  site: Report;
+  onChanged: (report: Report) => void;
+}) {
+  const tr = useT();
+  const { readReport, separateReport, mergeReports } = useReportStore();
+  const [detail, setDetail] = useState<Report | null>(null);
   const [failed, setFailed] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [toMerge, setToMerge] = useState<Report | null>(null);
+  const others = (site.siteReports ?? 1) - 1;
 
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const { data } = await reportsApi.get(site.reportId);
-      setRepeats(data.report.repeats ?? []);
+      setDetail(await readReport(site.reportId));
     } catch {
       setFailed(true);
     }
-  }, [site.reportId]);
+  }, [readReport, site.reportId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const separate = async (repeat: Report) => {
-    setBusy(repeat.reportId);
-    setError(false);
+  /** Runs one change, then shows the report that is left. */
+  const change = async (id: string, act: () => Promise<string>, message: string) => {
+    setBusy(id);
+    setError('');
     try {
-      await separateReport(repeat.reportId, site.reportId);
-      const left = (repeats ?? []).filter((r) => r.reportId !== repeat.reportId);
-      setRepeats(left);
-      onSeparated(left.length + 1);
+      const report = await readReport(await act());
+      setDetail(report);
+      onChanged(report);
     } catch {
-      setError(true);
+      setError(message);
     } finally {
       setBusy(null);
+      setToMerge(null);
     }
   };
+  const separate = (repeat: Report) =>
+    change(
+      repeat.reportId,
+      async () => {
+        await separateReport(repeat.reportId);
+        return site.reportId;
+      },
+      tr.reports.errSeparate,
+    );
+  const merge = (other: Report) =>
+    change(other.reportId, () => mergeReports(site.reportId, other.reportId), tr.reports.errMerge);
 
+  const repeats = detail?.repeats ?? [];
+  const nearby = detail?.nearby ?? [];
   return (
-    <section aria-labelledby="site-reports">
-      <h3 id="site-reports" className="eyebrow mb-1">
-        {tr.reports.siteTitle}
-      </h3>
-      <p className="mb-3 text-sm text-muted">{tr.reports.siteBody}</p>
-      {error && <Banner tone="error">{tr.reports.errSeparate}</Banner>}
-      {failed ? (
-        <LoadError onRetry={() => void load()} />
-      ) : (
-        <ul className="space-y-2" aria-busy={!repeats}>
-          {repeats
-            ? repeats.map((r) => (
-                <li
-                  key={r.reportId}
-                  className="flex flex-wrap items-center gap-3 rounded-card bg-surface p-3"
-                >
-                  {r.photoUrl && r.photoUrl !== site.photoUrl ? (
-                    <img
-                      src={r.photoUrl}
-                      alt={tr.reports.photoAlt(r.address)}
-                      loading="lazy"
-                      className="h-16 w-16 shrink-0 rounded-[12px] object-cover"
+    <>
+      {error && <Banner tone="error">{error}</Banner>}
+      {others > 0 && (
+        <section aria-labelledby="site-reports">
+          <h3 id="site-reports" className="eyebrow mb-1">
+            {tr.reports.siteTitle}
+          </h3>
+          <p className="mb-3 text-sm text-muted">{tr.reports.siteBody}</p>
+          {failed ? (
+            <LoadError onRetry={() => void load()} />
+          ) : (
+            <ul className="space-y-2" aria-busy={!detail}>
+              {detail
+                ? repeats.map((r) => (
+                    <OtherReport
+                      key={r.reportId}
+                      report={r}
+                      photo={r.photoUrl === site.photoUrl ? undefined : r.photoUrl}
+                      title={r.submitterName || tr.common.community}
+                      text={r.description || tr.reports.meToo}
+                      meta={[ago(tr, r.createdAt), r.trackingCode].filter(Boolean).join(' · ')}
+                      action={
+                        <Button
+                          variant="tonal"
+                          size="sm"
+                          className="w-full sm:w-auto"
+                          disabled={!!busy}
+                          isLoading={busy === r.reportId}
+                          onClick={() => void separate(r)}
+                        >
+                          {tr.reports.separate}
+                        </Button>
+                      }
                     />
-                  ) : (
-                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[12px] bg-surface2">
-                      <ReportTypeIcon type={r.type} />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1 basis-40">
-                    <p className="break-words font-semibold">
-                      {r.submitterName || tr.common.community}
-                    </p>
-                    <p className="break-words text-sm">{r.description || tr.reports.meToo}</p>
-                    <p className="text-xs text-muted">
-                      {[ago(tr, r.createdAt), r.trackingCode].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
+                  ))
+                : Array.from({ length: others }, (_, i) => (
+                    <li key={i} className="h-[88px] animate-pulse rounded-card bg-surface" />
+                  ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Only when there is one: most reports have no other close by. */}
+      {nearby.length > 0 && (
+        <section aria-labelledby="near-reports">
+          <h3 id="near-reports" className="eyebrow mb-1">
+            {tr.reports.nearTitle}
+          </h3>
+          <p className="mb-3 text-sm text-muted">{tr.reports.nearBody}</p>
+          <ul className="space-y-2">
+            {nearby.map((r) => (
+              <OtherReport
+                key={r.reportId}
+                report={r}
+                photo={r.photoUrl}
+                title={r.address || typeLabel(tr, r.type)}
+                text={`${typeLabel(tr, r.type)} · ${tr.status[r.status]}`}
+                meta={`${tr.reports.metresAway(r.metres)} · ${ago(tr, r.createdAt)}`}
+                action={
                   <Button
                     variant="tonal"
                     size="sm"
                     className="w-full sm:w-auto"
                     disabled={!!busy}
-                    isLoading={busy === r.reportId}
-                    onClick={() => void separate(r)}
+                    onClick={() => setToMerge(r)}
                   >
-                    {tr.reports.separate}
+                    {tr.reports.merge}
                   </Button>
-                </li>
-              ))
-            : Array.from({ length: (site.siteReports ?? 2) - 1 }, (_, i) => (
-                <li key={i} className="h-[88px] animate-pulse rounded-card bg-surface" />
-              ))}
-        </ul>
+                }
+              />
+            ))}
+          </ul>
+        </section>
       )}
-    </section>
+
+      <Confirm
+        isOpen={!!toMerge}
+        title={tr.reports.mergeTitle}
+        body={tr.reports.mergeBody}
+        action={tr.reports.mergeAction}
+        busy={!!busy}
+        onConfirm={() => toMerge && void merge(toMerge)}
+        onClose={() => setToMerge(null)}
+      />
+    </>
   );
 }

@@ -20,7 +20,7 @@ const NEXT_BAND = 18;
 const BOTTOM = PAGE.h - 16;
 const ROW = 12;
 const GAP = 1.6;
-const PAD = 4;
+const PAD = 3;
 
 async function dataUrl(source: Blob): Promise<string> {
   return new Promise((done, fail) => {
@@ -165,6 +165,10 @@ export async function buildPdf(doc: ExportDoc, words: ExportWords): Promise<Blob
       // A long address takes a second line; only what is still left over is cut.
       if (!c.under && !isNumber(c.column) && pdf.getTextWidth(whole) > width) {
         const lines = pdf.setFontSize(9).splitTextToSize(whole, width) as string[];
+        if (lines.length === 1) {
+          pdf.text(lines[0], c.x + PAD, middle + 1.2);
+          return;
+        }
         pdf.text(lines[0], c.x + PAD, middle - 0.8);
         pdf.text(fit(lines.slice(1).join(' '), width), c.x + PAD, middle + 3.2);
         return;

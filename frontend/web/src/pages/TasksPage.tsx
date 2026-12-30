@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { useTaskStore, Task, TaskStatus, CreateTaskInput } from '../store/taskStore';
 import { useReportStore } from '../store/reportStore';
 import { useCrewStore } from '../store/crewStore';
+import { PriorityTag } from '../components/common/PriorityTag';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input, PillSelect, Select, Textarea } from '../components/common/Input';
@@ -364,7 +365,12 @@ export function TasksPage() {
                     )}
                   </Td>
                   <Td>
-                    <StatusBadge status={t.status} />
+                    <span className="flex flex-wrap gap-1.5">
+                      <StatusBadge status={t.status} />
+                      {t.status !== 'completed' && t.status !== 'cancelled' && (
+                        <PriorityTag priority={t.priority} />
+                      )}
+                    </span>
                     {t.status === 'cancelled' && t.cancelReason && (
                       <p className="mt-1 max-w-[180px] truncate text-xs text-muted">
                         {t.cancelReason}
