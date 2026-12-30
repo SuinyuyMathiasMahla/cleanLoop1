@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  BackHandler,
   Image,
   ScrollView,
   StatusBar,
@@ -213,6 +214,27 @@ export function ReportFlow({
     setStep('place');
   }
 
+  /** One step back, with the photos kept; false when that is out of the report. */
+  function stepBack() {
+    if (sendState !== 'idle') return step !== 'done';
+    if (step === 'place') setStep(placeFrom);
+    else if (step === 'compose') {
+      openCamera(null);
+      setAdding(false);
+    } else if (step === 'camera' && adding) setStep('compose');
+    else return false;
+    return true;
+  }
+  const latestBack = useRef(stepBack);
+  latestBack.current = stepBack;
+  // The phone's own back button does what the arrow on the screen does
+  useFocusEffect(
+    useCallback(() => {
+      const back = BackHandler.addEventListener('hardwareBackPress', () => latestBack.current());
+      return () => back.remove();
+    }, []),
+  );
+
   function openCamera(replace: number | null) {
     setRetaking(replace);
     setAdding(true);
@@ -404,16 +426,15 @@ export function ReportFlow({
   );
 
   if (step === 'place') {
-    const back = () => setStep(placeFrom);
     return (
       <PlacePicker
         start={place}
-        onBack={back}
+        onBack={stepBack}
         onDone={(next) => {
           setPlace(next);
           // They saw where the phone put them and chose another spot
           setOfferClosed(!!gps);
-          back();
+          setStep(placeFrom);
         }}
       />
     );
@@ -460,7 +481,7 @@ export function ReportFlow({
             icon="chevronLeft"
             label={tr.common.back}
             variant="glass"
-            onPress={adding ? () => setStep('compose') : onExit}
+            onPress={() => stepBack() || onExit()}
           />
           {placeChip}
         </View>
@@ -639,15 +660,10 @@ export function ReportFlow({
         : null;
   const own = near && !guest ? ownReportOf(myReports, near) : undefined;
   const busy = sendState !== 'idle';
-  // Back from here is back to the first step, with the photos kept
-  const onBack = () => {
-    openCamera(null);
-    setAdding(false);
-  };
 
   return (
     <Screen
-      header={<BackHeader title={tr.report.title} onBack={onBack} />}
+      header={<BackHeader title={tr.report.title} onBack={stepBack} />}
       footer={
         <Animated.View style={[{ gap: space.sm, paddingTop: space.md }, shakeStyle]}>
           {error ? <Banner icon="danger" text={error} /> : null}
