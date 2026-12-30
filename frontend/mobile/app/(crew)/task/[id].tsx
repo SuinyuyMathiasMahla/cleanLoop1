@@ -20,6 +20,7 @@ import {
   Report,
   Task,
 } from '@/services/api';
+import { photoToSend } from '@/services/photos';
 import { useAuthStore } from '@/store/authStore';
 import { useTaskStore } from '@/store/taskStore';
 import { BackHeader, Screen } from '@/ui/Screen';
@@ -146,12 +147,13 @@ export default function TaskDetail() {
     try {
       const shot = await cam.current.takePictureAsync({ quality: 0.8 });
       if (!shot?.uri) return;
+      const { uri, contentType } = await photoToSend(shot.uri);
       const { data } = await tasksApi.getEvidenceUploadUrl(
         taskId,
-        'image/jpeg',
-        `evidence_${Date.now()}.jpg`,
+        contentType,
+        `evidence_${Date.now()}.${contentType === 'image/png' ? 'png' : 'jpg'}`,
       );
-      await uploadToS3(data.url, shot.uri, 'image/jpeg');
+      await uploadToS3(data.url, uri, contentType);
       setPhotos((list) =>
         list.some((p) => p.key === data.key)
           ? list
