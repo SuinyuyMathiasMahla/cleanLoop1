@@ -52,9 +52,9 @@ module.exports = {
           '0%': { transform: 'translateY(32px)', opacity: '0' },
           '100%': { transform: 'translateY(0)', opacity: '1' },
         },
-        rise: {
-          '0%': { transform: 'translateY(100%)' },
-          '100%': { transform: 'translateY(0)' },
+        menu: {
+          '0%': { transform: 'scale(.9)', opacity: '0' },
+          '100%': { transform: 'scale(1)', opacity: '1' },
         },
         drawer: {
           '0%': { transform: 'translateX(-100%)' },
@@ -67,7 +67,7 @@ module.exports = {
         shimmer: 'shimmer 1.4s linear infinite',
         fade: 'fade .2s cubic-bezier(.34,.8,.34,1)',
         sheet: 'sheet .45s cubic-bezier(.38,1.21,.22,1)',
-        rise: 'rise .5s cubic-bezier(.38,1.21,.22,1)',
+        menu: 'menu .25s cubic-bezier(.38,1.21,.22,1)',
         drawer: 'drawer .35s cubic-bezier(.38,1.21,.22,1)',
       },
     },

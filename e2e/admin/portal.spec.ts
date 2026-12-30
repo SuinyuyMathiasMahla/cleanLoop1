@@ -150,13 +150,15 @@ test.describe('admin portal', () => {
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 
-  test('changes language and theme with one button each', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.getByRole('button', { name: 'Theme: same as device' }).click();
-    await page.getByRole('button', { name: 'Theme: light' }).click();
-    await expect(page.getByRole('button', { name: 'Theme: dark' })).toBeVisible();
+  test('changes language and theme from their menus', async ({ page }) => {
+    await page.getByRole('button', { name: 'Theme, Same as device' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Theme, Same as device' }).click();
+    await page.getByRole('menuitemradio', { name: 'Dark' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
-    await page.getByRole('button', { name: 'Language: English' }).click();
-    await expect(page.getByRole('button', { name: 'Langue : français' })).toBeVisible();
+    await page.getByRole('button', { name: 'Language, English' }).click();
+    await page.getByRole('menuitemradio', { name: 'Français' }).click();
+    await expect(page.getByRole('button', { name: 'Langue, Français' })).toBeVisible();
   });
 });

@@ -979,17 +979,17 @@ These replace Jost and Solar in both apps, wherever earlier sections name them.
 - **MingCute** (Apache 2.0): a 2 px rounded line with a filled partner for the selected
   state, the way Instagram and WhatsApp mark the open tab. The refuse sack is our own.
 
-### Language and theme buttons
+### Language and theme menus
 
-One round button each, in both apps, showing a picture of the current choice. A tap moves to
-the next one, whose picture rises over the last, and its name shows for a moment.
+One plain icon each, from the same set as every other icon, and each opens a small dropdown
+with the current choice ticked. The theme icon shows the choice: sun, moon or device.
 
-- **Theme:** Mount Cameroon by day, by night, or half and half when the device decides.
-- **Language:** two speech bubbles, the language in use speaking in front. No flags: English
-  and French are both Cameroon's own languages, and a British or French flag would say
-  otherwise.
+- Languages are listed under their own names and without flags: English and French are both
+  Cameroon's own, and a British or French flag would say otherwise.
 - Before sign-in both sit in the header, since a new user needs their language first. After
   sign-in the language moves to Profile and the theme stays in the header.
+- Drawn pictures (the mountain by day and night, speech bubbles) were tried and dropped: they
+  clashed with the line icons around them.
 
 ### Citizen Home
 

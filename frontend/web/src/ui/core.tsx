@@ -47,12 +47,11 @@ export function useShake() {
   return { shakeClass: on ? 'animate-shake' : '', onAnimationEnd: () => setOn(false), shake };
 }
 
-type Side = 'top' | 'bottom' | 'left' | 'right';
+type Side = 'top' | 'bottom' | 'right';
 const SIDES: Record<Side, string> = {
   top: 'bottom-full left-1/2 mb-2 -translate-x-1/2 translate-y-1 group-hover/tip:translate-y-0 group-focus-within/tip:translate-y-0',
   bottom:
     'top-full left-1/2 mt-2 -translate-x-1/2 -translate-y-1 group-hover/tip:translate-y-0 group-focus-within/tip:translate-y-0',
-  left: 'right-full top-1/2 mr-3 -translate-y-1/2 translate-x-1 group-hover/tip:translate-x-0 group-focus-within/tip:translate-x-0',
   right:
     'left-full top-1/2 ml-3 -translate-y-1/2 -translate-x-1 group-hover/tip:translate-x-0 group-focus-within/tip:translate-x-0',
 };
@@ -61,11 +60,14 @@ const SIDES: Record<Side, string> = {
 export function Tip({
   label,
   side = 'top',
+  show = true,
   children,
   className,
 }: {
   label: string;
   side?: Side;
+  /** Off while the control has something open in the same spot. */
+  show?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -78,6 +80,7 @@ export function Tip({
           'pointer-events-none absolute z-[60] whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-bg opacity-0 shadow-float',
           'transition-[opacity,transform] duration-200 ease-effects group-hover/tip:opacity-100 group-focus-within/tip:opacity-100',
           SIDES[side],
+          !show && 'hidden',
         )}
       >
         {label}

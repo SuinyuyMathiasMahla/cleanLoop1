@@ -455,7 +455,6 @@ export function Group({ title, children }: { title?: string; children: React.Rea
 
 export function Row({
   icon,
-  lead,
   label,
   value,
   onPress,
@@ -463,8 +462,6 @@ export function Row({
   right,
 }: {
   icon?: IconName;
-  /** A small picture in place of the icon. */
-  lead?: React.ReactNode;
   label: string;
   value?: string;
   onPress?: () => void;
@@ -474,7 +471,6 @@ export function Row({
   const c = useTheme();
   const inner = (
     <>
-      {lead}
       {icon ? <Icon name={icon} size={22} color={c.muted} /> : null}
       <T v="label" style={{ flex: 1 }} numberOfLines={2}>
         {label}

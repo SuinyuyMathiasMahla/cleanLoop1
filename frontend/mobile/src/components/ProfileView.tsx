@@ -8,9 +8,9 @@ import { Button } from '@/ui/Button';
 import { Banner, Group, Row, Sheet, ToggleRow } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, T } from '@/ui/core';
-import { LangPicture, ThemePicture, useNextLang } from '@/ui/Switchers';
+import { LangRow, ThemeRow } from '@/ui/Switchers';
 import { HowCard } from './home';
-import { useTheme, useThemeStore } from '@/theme/theme';
+import { useTheme } from '@/theme/theme';
 import { font, radius, space } from '@/theme/tokens';
 import { useLangStore, useT } from '@/i18n';
 import { initialsOf } from '@/utils/format';
@@ -34,9 +34,6 @@ export function ProfileView({
   const tr = useT();
   const c = useTheme();
   const { user, logout, isLoading, updateUser } = useAuthStore();
-  const nextLang = useNextLang();
-  const pref = useThemeStore((s) => s.pref);
-  const cycleTheme = useThemeStore((s) => s.cycle);
   const [phone, setPhone] = useState('');
   const [sheet, setSheet] = useState<
     'edit' | 'how' | 'privacy' | 'council' | 'out' | 'delete' | null
@@ -144,12 +141,6 @@ export function ProfileView({
     }
   }
 
-  const themeLabel = {
-    system: tr.theme.systemShort,
-    light: tr.theme.lightShort,
-    dark: tr.theme.darkShort,
-  }[pref];
-
   return (
     <Screen header={<BackHeader title={tr.profile.title} />}>
       <View style={{ gap: space.xl }}>
@@ -198,20 +189,8 @@ export function ProfileView({
         </View>
 
         <Group title={tr.profile.app}>
-          <Row
-            lead={<LangPicture />}
-            label={tr.profile.language}
-            value={tr.profile.languageName}
-            onPress={nextLang.toggle}
-            chevron={false}
-          />
-          <Row
-            lead={<ThemePicture />}
-            label={tr.profile.theme}
-            value={themeLabel}
-            onPress={cycleTheme}
-            chevron={false}
-          />
+          <LangRow />
+          <ThemeRow />
         </Group>
 
         <Group title={tr.profile.you}>
