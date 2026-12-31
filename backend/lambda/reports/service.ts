@@ -10,7 +10,7 @@ import {
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { sendTaskAssignmentEmail } from '../shared/emails';
 import { notifyUsers } from '../shared/notifications';
-import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
+import { geocodePlace, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
 import type { Item } from './repository';
@@ -97,7 +97,7 @@ async function crewCandidate(profile: Item): Promise<rules.CrewCandidate | null>
   if (stored) return { userId: profile.userId, name: profile.name, ...stored };
   if (!profile.locationText) return null;
 
-  const coordinates = await geocodeBueaLocation(profile.locationText);
+  const coordinates = await geocodePlace(profile.locationText);
   if (!coordinates) return null;
   await repo
     .cacheCrewLocation(profile.userId, coordinates.lat, coordinates.lng, new Date().toISOString())

@@ -1,6 +1,6 @@
 // Use cases for crew accounts: what each /crew endpoint does, in terms of the rules, the
 // Cognito directory and the profile repository. Nothing here knows about HTTP events.
-import { geocodeBueaLocation } from '../shared/geocoding';
+import { geocodePlace } from '../shared/geocoding';
 import * as directory from './directory';
 import * as repo from './repository';
 import * as rules from './rules';
@@ -32,7 +32,7 @@ const messageOf = (e: unknown) => (e as { message?: string }).message ?? String(
 /** Typed coordinates win; otherwise the location text is geocoded. */
 async function coordinatesFor(location: string, typed?: rules.Coordinates) {
   if (typed) return typed;
-  const found = await geocodeBueaLocation(location);
+  const found = await geocodePlace(location);
   if (!found) throw badRequest(rules.GEOCODING_UNAVAILABLE);
   return found;
 }

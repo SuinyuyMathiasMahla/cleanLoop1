@@ -432,9 +432,9 @@ describe('profiles', () => {
 describe('wards from reverse geocoding', () => {
   it('takes the most local named area', () => {
     const components = [
-      { long_name: '7GC6+X2', types: ['plus_code'] },
-      { long_name: 'Buea', types: ['locality', 'political'] },
-      { long_name: 'Molyko', types: ['neighborhood', 'political'] },
+      { longText: '7GC6+X2', types: ['plus_code'] },
+      { longText: 'Buea', types: ['locality', 'political'] },
+      { longText: 'Molyko', types: ['neighborhood', 'political'] },
     ];
     assert.equal(rules.wardFromGeocode(components), 'Molyko');
   });
@@ -442,16 +442,16 @@ describe('wards from reverse geocoding', () => {
   it('falls back to the sublocality, then the town', () => {
     assert.equal(
       rules.wardFromGeocode([
-        { long_name: 'Buea', types: ['locality'] },
-        { long_name: 'Great Soppo', types: ['sublocality_level_1', 'sublocality'] },
+        { longText: 'Buea', types: ['locality'] },
+        { longText: 'Great Soppo', types: ['sublocality_level_1', 'sublocality'] },
       ]),
       'Great Soppo',
     );
-    assert.equal(rules.wardFromGeocode([{ long_name: 'Buea', types: ['locality'] }]), 'Buea');
+    assert.equal(rules.wardFromGeocode([{ longText: 'Buea', types: ['locality'] }]), 'Buea');
   });
 
   it('gives nothing when there is no named area', () => {
-    assert.equal(rules.wardFromGeocode([{ long_name: '12', types: ['street_number'] }]), undefined);
+    assert.equal(rules.wardFromGeocode([{ longText: '12', types: ['street_number'] }]), undefined);
     assert.equal(rules.wardFromGeocode(undefined), undefined);
   });
 });
