@@ -112,6 +112,9 @@ export const fr: Dict = {
       'L’équipe est arrivée et nettoie.',
       'Vous recevez une alerte et voyez les photos avant et après.',
     ],
+    joinTitle: 'Suivez chacun de vos signalements',
+    joinBody:
+      'Avec un compte, vous voyez chaque étape et recevez une alerte quand le lieu est propre.',
     first: 'Envoyer un signalement',
     quietTitle: 'Aucun nettoyage près de vous',
     quietBody: 'Votre signalement pourrait être le premier nettoyé ici.',

@@ -14,20 +14,15 @@ const SHIPPED: Record<string, ImageSourcePropType> = {
 };
 
 /**
- * A city's picture, filling whatever holds it, dark enough for white words. A city without a
- * picture is shown by the map of its streets, over plain forest until that loads. `clear` is for
- * a picture with no words over it: its own colours, and the map's credit on a label. A picture
- * too small for the credit leaves it to the page (`credit={false}`).
+ * A city's picture, filling whatever holds it. A city without a picture is shown by the map of
+ * its streets, over plain forest until that loads. One too small for the map's credit leaves it
+ * to the page (`credit={false}`).
  */
 export function CityPicture({
   city,
-  shade = 0.42,
-  clear,
   credit = true,
 }: {
   city: Pick<City, 'picture' | 'latitude' | 'longitude'>;
-  shade?: number;
-  clear?: boolean;
   credit?: boolean;
 }) {
   const { picture } = city;
@@ -39,28 +34,15 @@ export function CityPicture({
       {source ? (
         <Image source={source} style={styles.picture} resizeMode="cover" accessible={false} />
       ) : (
-        <MapPicture center={city} />
-      )}
-      <View
-        style={[
-          styles.fill,
-          {
-            backgroundColor: source
-              ? `rgba(12,24,16,${clear ? 0 : shade})`
-              : clear
-                ? 'rgba(167,185,160,0.5)'
-                : 'rgba(30,53,39,0.78)',
-          },
-        ]}
-      />
-      {source || !credit ? null : (
-        <T
-          v="caption"
-          color={clear ? brand.black : brand.white}
-          style={clear ? styles.label : styles.credit}
-        >
-          {map.attribution}
-        </T>
+        <>
+          <MapPicture center={city} />
+          <View style={[styles.fill, styles.tint]} />
+          {credit ? (
+            <T v="caption" color={brand.black} style={styles.label}>
+              {map.attribution}
+            </T>
+          ) : null}
+        </>
       )}
     </View>
   );
@@ -68,7 +50,8 @@ export function CityPicture({
 
 const styles = StyleSheet.create({
   fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  credit: { position: 'absolute', top: 18, right: 20, opacity: 0.85 },
+  // Sage over the map, so its roads keep to the app's colours
+  tint: { backgroundColor: 'rgba(167,185,160,0.5)' },
   label: {
     position: 'absolute',
     right: 8,
