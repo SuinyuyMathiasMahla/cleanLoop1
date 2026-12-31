@@ -195,7 +195,7 @@ export const fr: Dict = {
     all: 'Toutes les villes',
     here: 'Vous êtes ici',
     privacy: 'Votre position reste sur ce téléphone.',
-    outside: 'Pas encore là où vous êtes',
+    outside: 'Pas encore là où vous\u00a0êtes',
     outsideBody: (city: string, km: number) =>
       `CleanLoop ne couvre pas votre zone. La ville la plus proche est ${city}, à ${km} km. Vous pouvez quand même choisir une ville et regarder.`,
     denied: 'La position est désactivée pour CleanLoop. Choisissez votre ville dans la liste.',
