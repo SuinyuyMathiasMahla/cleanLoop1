@@ -35,7 +35,7 @@ describe('new crew', () => {
       error: 'name, email, and temporaryPassword are required',
     });
     assert.deepEqual(rules.parseNewCrew({ ...body, location: '  ' }), {
-      error: 'A crew location in Buea is required for distance-based assignment',
+      error: 'A crew location is required for distance-based assignment',
     });
   });
 

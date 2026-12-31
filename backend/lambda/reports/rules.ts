@@ -675,13 +675,13 @@ export function cleanWard(ward: unknown): string | undefined {
 const WARD_TYPES = ['neighborhood', 'sublocality_level_1', 'sublocality', 'locality'] as const;
 
 export function wardFromGeocode(
-  components: { long_name?: unknown; types?: unknown }[] | undefined,
+  components: { longText?: unknown; types?: unknown }[] | undefined,
 ): string | undefined {
   for (const type of WARD_TYPES) {
     const match = components?.find(
       (c) => Array.isArray(c.types) && (c.types as unknown[]).includes(type),
     );
-    const name = cleanWard(match?.long_name);
+    const name = cleanWard(match?.longText);
     if (name) return name;
   }
   return undefined;

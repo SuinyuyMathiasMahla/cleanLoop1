@@ -1035,7 +1035,7 @@ route('POST', '/crew', ({ caller, body }) => {
   if (!body.name || !body.email || !body.temporaryPassword)
     fail(400, 'name, email, and temporaryPassword are required');
   if (!body.location?.trim())
-    fail(400, 'A crew location in Buea is required for distance-based assignment');
+    fail(400, 'A crew location is required for distance-based assignment');
   const u = {
     userId: `u-${randomUUID().slice(0, 8)}`,
     email: body.email,

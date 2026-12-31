@@ -5,7 +5,7 @@
 export const CREW_GROUP = 'CREW';
 
 export const GEOCODING_UNAVAILABLE =
-  'Google geocoding is unavailable. Enter latitude and longitude, or enable billing for the Google Geocoding API.';
+  'This place could not be found. Check its spelling, or enter latitude and longitude.';
 
 /** Phone numbers are stored without spaces, dashes, brackets or dots. */
 export function sanitisePhone(phone: string): string {
@@ -61,7 +61,7 @@ export function parseNewCrew(body: Record<string, any>): NewCrewFields | { error
   }
   const location = typeof body.location === 'string' ? body.location.trim() : '';
   if (!location) {
-    return { error: 'A crew location in Buea is required for distance-based assignment' };
+    return { error: 'A crew location is required for distance-based assignment' };
   }
   const coordinates = parseCoordinates(body.locationLat, body.locationLng);
   if (coordinates && 'error' in coordinates) return coordinates;
