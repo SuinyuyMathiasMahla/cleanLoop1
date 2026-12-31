@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { getApiErrorMessage, reportsApi, ReportStatusView } from '@/services/api';
 import { useGuestReportStore } from '@/store/guestReportStore';
 import { GuestReports } from '@/components/GuestReports';
 import { StepThread } from '@/components/reports';
-import { BackHeader, Screen } from '@/ui/Screen';
+import { HowCard } from '@/components/home';
+import { BackHeader } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { useGrid } from '@/ui/grid';
 import { Button } from '@/ui/Button';
 import { Banner, Skeleton, Tracker } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
@@ -25,8 +28,14 @@ export default function StatusScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [tried, setTried] = useState(false);
+  const { beside } = useGrid();
   const { style, shake } = useShake();
-  const { reports, forget } = useGuestReportStore();
+  const { reports, forget, load } = useGuestReportStore();
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
   const saved = reports.find((r) => r.code === code.trim());
   const codeErr = code.trim() ? undefined : tr.guest.codeNeeded;
 
@@ -68,89 +77,110 @@ export default function StatusScreen() {
 
   if (result) {
     return (
-      <Screen
+      <FieldPage
         header={<BackHeader title={saved?.address ?? tr.guest.statusTitle} />}
         refreshing={loading}
         onRefresh={() => check()}
-      >
-        <View style={{ gap: space.xl }}>
-          <View style={{ gap: 8 }}>
-            <T
-              v="h1"
-              style={{ fontSize: 34, lineHeight: 37 }}
-              accessibilityRole="header"
-              accessibilityLiveRegion="polite"
-            >
-              {statusSentence(tr, result.status, result.crewName)}
-            </T>
-            <T v="body" muted>
-              {tr.guest.message(city.name)[result.status] ?? ''}
-            </T>
-            {(result.siteReports ?? 1) > 1 ? (
-              <T v="body" muted>
-                {tr.detail.siteReports(result.siteReports ?? 1)}
+        field={
+          <View style={{ gap: space.xl }}>
+            <View style={{ gap: 8 }}>
+              <T
+                v={beside ? 'display' : 'h1'}
+                accessibilityRole="header"
+                accessibilityLiveRegion="polite"
+              >
+                {statusSentence(tr, result.status, result.crewName)}
               </T>
-            ) : null}
-            <T v="small" muted selectable>
-              {tr.guest.updated(timeAgo(tr, result.updatedAt))} · {code.trim().toUpperCase()}
-            </T>
+              <T v="body" muted>
+                {tr.guest.message(city.name)[result.status] ?? ''}
+              </T>
+              {(result.siteReports ?? 1) > 1 ? (
+                <T v="body" muted>
+                  {tr.detail.siteReports(result.siteReports ?? 1)}
+                </T>
+              ) : null}
+              <T v="small" muted selectable>
+                {tr.guest.updated(timeAgo(tr, result.updatedAt))} · {code.trim().toUpperCase()}
+              </T>
+            </View>
+            <View style={{ maxWidth: 480 }}>
+              <Tracker status={result.status} />
+            </View>
           </View>
-          <Tracker status={result.status} />
-          {result.steps ? <StepThread guest status={result.status} steps={result.steps} /> : null}
-          <View style={{ gap: space.sm }}>
-            <Button label={tr.guest.another} variant="tonal" onPress={another} full />
-            {saved ? (
-              <Button
-                label={tr.guest.forget}
-                icon="trash"
-                variant="outline"
-                onPress={() => {
-                  forget(saved.code);
-                  another();
-                }}
-                full
-              />
-            ) : null}
-          </View>
+        }
+      >
+        {result.steps ? <StepThread guest status={result.status} steps={result.steps} /> : null}
+        <View style={beside ? styles.actions : { gap: space.sm }}>
+          <Button label={tr.guest.another} variant="tonal" onPress={another} />
+          {saved ? (
+            <Button
+              label={tr.guest.forget}
+              icon="trash"
+              variant="outline"
+              onPress={() => {
+                forget(saved.code);
+                another();
+              }}
+            />
+          ) : null}
         </View>
-      </Screen>
+      </FieldPage>
     );
   }
 
   return (
-    <Screen header={<BackHeader />}>
-      <View style={{ gap: space.xl }}>
-        <View style={{ gap: 6 }}>
-          <T v="h1" accessibilityRole="header">
-            {tr.guest.statusTitle}
-          </T>
-          <T v="body" muted>
-            {tr.guest.statusSub}
-          </T>
+    <FieldPage
+      header={<BackHeader />}
+      field={
+        <View style={{ gap: space.xl, maxWidth: 640 }}>
+          <View style={{ gap: 6 }}>
+            <T v={beside ? 'display' : 'h1'} accessibilityRole="header">
+              {tr.guest.statusTitle}
+            </T>
+            <T v="body" muted>
+              {tr.guest.statusSub}
+            </T>
+          </View>
+          <Animated.View style={[{ gap: space.md }, style]}>
+            <View style={beside ? styles.search : { gap: space.md }}>
+              <View style={beside && { flex: 1 }}>
+                <Field
+                  label={tr.guest.codeLabel}
+                  value={code}
+                  onChangeText={setCode}
+                  error={codeErr}
+                  showError={tried}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onSubmitEditing={() => check()}
+                  icon="search"
+                />
+              </View>
+              <Button
+                label={tr.guest.check}
+                variant="light"
+                onPress={() => check()}
+                state={loading ? 'loading' : 'idle'}
+              />
+            </View>
+            {error ? <Banner icon="danger" text={error} /> : null}
+          </Animated.View>
         </View>
-        <Animated.View style={[{ gap: space.md }, style]}>
-          <Field
-            label={tr.guest.codeLabel}
-            value={code}
-            onChangeText={setCode}
-            error={codeErr}
-            showError={tried}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="search"
-            onSubmitEditing={() => check()}
-            icon="search"
-          />
-          {error ? <Banner icon="danger" text={error} /> : null}
-          <Button
-            label={tr.guest.check}
-            onPress={() => check()}
-            state={loading ? 'loading' : 'idle'}
-            full
-          />
-        </Animated.View>
-        {loading ? <Skeleton height={160} r={radius.card} /> : <GuestReports onOpen={open} />}
-      </View>
-    </Screen>
+      }
+    >
+      {loading ? (
+        <Skeleton height={160} r={radius.card} />
+      ) : reports.length ? (
+        <GuestReports onOpen={open} />
+      ) : (
+        <HowCard page />
+      )}
+    </FieldPage>
   );
 }
+
+const styles = StyleSheet.create({
+  search: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  actions: { flexDirection: 'row', gap: space.md },
+});

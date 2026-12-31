@@ -8,7 +8,6 @@ import {
   ScrollView,
   StyleProp,
   StyleSheet,
-  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -16,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardHeight } from './useKeyboardHeight';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
+import { useGrid } from './grid';
 import { RingMark } from './Logo';
 import { Scene, SceneName } from './Scene';
 import Svg, { Path } from 'react-native-svg';
@@ -243,13 +243,16 @@ export function PhotoRow({
   uris,
   label,
   height = 220,
+  within,
 }: {
   uris: string[];
   label: string;
   height?: number;
+  /** The width of the part of the page it sits in; without it, the row runs to the screen's edges. */
+  within?: number;
 }) {
   const c = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, gutter } = useGrid();
   const look = { height, borderRadius: radius.card, backgroundColor: c.surface2 };
   if (!uris.length) return null;
   if (uris.length === 1) {
@@ -257,15 +260,16 @@ export function PhotoRow({
       <Image source={{ uri: uris[0] }} style={[look, styles.wide]} accessibilityLabel={label} />
     );
   }
-  const item = Math.min(420, Math.round((Math.min(width, maxContentWidth) - space.xl * 2) * 0.84));
+  const item = Math.min(420, Math.round((within ?? width) * 0.84));
+  const edge = within ? 0 : gutter;
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       snapToInterval={item + PHOTO_GAP}
       decelerationRate="fast"
-      style={{ marginHorizontal: -space.xl }}
-      contentContainerStyle={{ gap: PHOTO_GAP, paddingHorizontal: space.xl }}
+      style={{ marginHorizontal: -edge }}
+      contentContainerStyle={{ gap: PHOTO_GAP, paddingHorizontal: edge }}
     >
       {uris.map((uri, i) => (
         <View key={uri}>

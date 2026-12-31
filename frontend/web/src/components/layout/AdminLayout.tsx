@@ -57,8 +57,6 @@ export function AdminLayout() {
     navigate('/login');
   };
 
-  const current = NAV.find((n) => location.pathname.startsWith(n.to));
-
   const Rail = ({ open, mobile }: { open: boolean; mobile?: boolean }) => (
     <div
       className="flex h-full flex-col bg-forest text-white"
@@ -211,39 +209,36 @@ export function AdminLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/90 px-3 backdrop-blur sm:px-6">
-          <IconButton
-            icon="list"
-            label={tr.nav.menu}
-            className="lg:hidden"
-            onClick={() => setDrawer(true)}
-          />
-          <div className="flex min-w-0 items-center gap-2 lg:hidden">
-            <RingMark size={26} className="text-forest dark:text-sage" />
-            <span className="truncate text-base font-bold">
-              {current ? tr.nav[current.key] : ''}
-            </span>
-          </div>
-          <div className="hidden items-center gap-2 text-sm text-muted lg:flex">
-            <span className="flex items-center gap-1.5 font-semibold text-ink">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sage opacity-70 motion-reduce:hidden" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-forest dark:bg-sage" />
+        <header className="field relative z-30 shrink-0">
+          <div className="column-page flex h-16 items-center gap-3">
+            <div className="-ml-2.5 lg:hidden">
+              <IconButton icon="list" label={tr.nav.menu} onClick={() => setDrawer(true)} />
+            </div>
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <RingMark size={26} />
+              <Wordmark size={21} />
+            </div>
+            <div className="hidden items-center gap-2 text-sm text-muted lg:flex">
+              <span className="flex items-center gap-1.5 font-semibold text-ink">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sage opacity-70 motion-reduce:hidden" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-sage" />
+                </span>
+                {tr.common.live}
               </span>
-              {tr.common.live}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {fmtDate(tr, new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}
-            </span>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <LangSwitch />
-            <ThemeSwitch />
+              <span aria-hidden="true">·</span>
+              <span>
+                {fmtDate(tr, new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}
+              </span>
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <LangSwitch />
+              <ThemeSwitch />
+            </div>
           </div>
         </header>
 
-        <main ref={mainRef} className="flex-1 overflow-y-auto">
+        <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden">
           <Outlet />
         </main>
       </div>

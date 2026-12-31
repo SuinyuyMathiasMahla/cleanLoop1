@@ -85,7 +85,7 @@ function Dropdown<K extends string>({
           role="menu"
           aria-label={label}
           onKeyDown={onKeyDown}
-          className="absolute right-0 top-full z-50 mt-2 w-52 origin-top-right animate-menu rounded-[20px] border border-line bg-bg p-1.5 shadow-float dark:bg-surface2"
+          className="canvas absolute right-0 top-full z-50 mt-2 w-52 origin-top-right animate-menu rounded-[20px] border border-line bg-bg p-1.5 shadow-float dark:bg-surface2"
         >
           {options.map((o) => {
             const on = o.key === value;

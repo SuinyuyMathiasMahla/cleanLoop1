@@ -157,13 +157,15 @@ export function ReportsPage() {
   };
 
   return (
-    <Page>
-      <PageHead
-        title={tr.reports.title}
-        sub={hasNext ? tr.reports.subMore(counted) : tr.reports.sub(counted)}
-        actions={<ExportMenu build={build} onError={setError} disabled={reports.length === 0} />}
-      />
-
+    <Page
+      head={
+        <PageHead
+          title={tr.reports.title}
+          sub={hasNext ? tr.reports.subMore(counted) : tr.reports.sub(counted)}
+          actions={<ExportMenu build={build} onError={setError} disabled={reports.length === 0} />}
+        />
+      }
+    >
       {/* Filters only once there is something to filter. */}
       {(isLoading || reports.length > 0 || filtered) && (
         <>

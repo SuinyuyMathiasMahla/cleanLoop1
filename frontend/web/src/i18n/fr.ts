@@ -76,21 +76,6 @@ export const fr: Dict = {
   recipients: { all_citizens: 'Citoyens', all_crew: 'Équipes', all_users: 'Tout le monde' },
   map: { open: 'Ouvrir le signalement', legend: 'Légende de la carte' },
   login: {
-    hero: 'Chaque signalement, suivi jusqu’à ce que la rue soit propre.',
-    steps: [
-      {
-        title: 'Les citoyens envoient une photo',
-        text: 'Les signalements arrivent avec le lieu épinglé.',
-      },
-      {
-        title: 'Vous envoyez une équipe',
-        text: 'L’équipe la plus proche est proposée pour chaque signalement.',
-      },
-      {
-        title: 'Les équipes nettoient et le prouvent',
-        text: 'Une photo après nettoyage clôt la boucle et le citoyen est prévenu.',
-      },
-    ],
     credit: 'Photo : le mont Cameroun, Baker landry, CC BY 4.0',
     title: 'Connexion',
     sub: 'Gérez les signalements, les équipes et les annonces.',
@@ -116,16 +101,11 @@ export const fr: Dict = {
     subWaiting: (c: number) =>
       `${n(c, 'signalement attend', 'signalements attendent')} une équipe.`,
     subClear: 'Chaque signalement a une équipe. Rien n’attend.',
-    subFresh:
-      'Aucun signalement pour l’instant. Ils apparaissent ici dès qu’un citoyen en envoie un.',
     newTask: 'Nouvelle tâche',
     wards: 'Filtrer par quartier',
     allWards: 'Tous les quartiers',
-    cleanedAll: 'Signalements nettoyés',
-    cleanedIn: (w: string) => `Signalements nettoyés à ${w}`,
     heroOf: (done: number, total: number) =>
       `${done} sur ${n(total, 'signalement', 'signalements')} sont propres.`,
-    heroFreshOver: 'Le parcours d’un signalement',
     heroFreshTitle: 'Prêt pour le premier signalement',
     heroFresh:
       'Chaque signalement passe par quatre étapes, de la photo d’un citoyen à une rue propre.',
@@ -317,12 +297,12 @@ export const fr: Dict = {
     starts: (d: string) => `Début ${d}`,
   },
   records: {
+    doneOf: (done: number, all: number) =>
+      `${done} sur ${n(all, 'tâche terminée', 'tâches terminées')}`,
+    linkedTo: (c: number) => n(c, 'signalement lié', 'signalements liés'),
     title: 'Historique des tâches',
     sub: 'Chaque nettoyage avec ses signalements, ses horaires et les personnes présentes.',
     errLoad: 'L’historique des tâches ne s’est pas chargé.',
-    tasks: 'Tâches',
-    linked: 'Signalements liés',
-    completed: 'Tâches terminées',
     activity: 'Activité de nettoyage',
     shown: (c: number) => `${n(c, 'tâche affichée', 'tâches affichées')}`,
     search: 'Chercher signalements, personnes, tâches',
@@ -352,12 +332,12 @@ export const fr: Dict = {
     clear: 'Effacer la recherche',
   },
   crew: {
+    now: (active: number, open: number) =>
+      `${n(active, 'actif', 'actifs')} · ${n(open, 'tâche ouverte', 'tâches ouvertes')}`,
     title: 'Équipes',
     sub: (c: number) => n(c, 'membre', 'membres'),
     add: 'Ajouter un membre',
-    members: 'Membres',
-    openTasks: 'Tâches ouvertes',
-    tasksOpen: 'tâches ouvertes',
+    tasksOpen: (c: number): string => (c < 2 ? 'tâche ouverte' : 'tâches ouvertes'),
     lastSeen: (when: string) => `Dernière connexion ${lower(when)}`,
     never: 'Ne s’est jamais connecté',
     noBase: 'Aucune base',
@@ -410,6 +390,8 @@ export const fr: Dict = {
     deBody: (name: string) => `${name} ne pourra plus se connecter à CleanLoop.`,
   },
   stats: {
+    finished: (c: number) => n(c, 'tâche terminée', 'tâches terminées'),
+    resolvedLine: (c: number) => n(c, 'signalement résolu', 'signalements résolus'),
     title: 'Statistiques des équipes',
     sub: 'Le travail terminé par chaque membre, mois par mois.',
     prevMonth: 'Mois précédent',
