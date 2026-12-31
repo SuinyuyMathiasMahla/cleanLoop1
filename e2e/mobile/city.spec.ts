@@ -99,7 +99,7 @@ test('the city is changed from the profile, and the feed follows', async ({ page
   await page.getByRole('button', { name: /^City/ }).click();
   await page.getByRole('button', { name: /^Ebonda/ }).click();
   await expect(page.getByText('Contact Ebonda Clean Streets')).toBeVisible();
-  await page.getByRole('tab', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { name: 'Around Ebonda' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Be the first in Ebonda' })).toBeVisible();
 });
