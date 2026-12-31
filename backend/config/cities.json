@@ -1,0 +1,142 @@
+{
+  "cities": [
+    {
+      "id": "buea",
+      "name": "Buea",
+      "latitude": 4.1535,
+      "longitude": 9.2563,
+      "radiusKm": 12,
+      "organisation": {
+        "en": "Buea Council",
+        "fr": "Mairie de Buea"
+      },
+      "contact": {
+        "en": "Visit the council offices in Buea Town or talk to the crew lead on site.",
+        "fr": "Passez aux bureaux de la mairie à Buea Town ou parlez au chef d’équipe sur place."
+      },
+      "phoneExample": "+237 6XX XXX XXX",
+      "picture": "fako",
+      "pictureLabel": {
+        "en": "Mount Cameroon seen from Buea",
+        "fr": "Le mont Cameroun vu de Buea"
+      },
+      "areas": [
+        {
+          "name": "Bokwango",
+          "latitude": 4.1343,
+          "longitude": 9.2212
+        },
+        {
+          "name": "Bolifamba (Mile 16)",
+          "latitude": 4.1427,
+          "longitude": 9.306
+        },
+        {
+          "name": "Bomaka",
+          "latitude": 4.1508,
+          "longitude": 9.3025
+        },
+        {
+          "name": "Bokoko",
+          "latitude": 4.1543,
+          "longitude": 9.2707
+        },
+        {
+          "name": "Bonakanda",
+          "latitude": 4.2061,
+          "longitude": 9.2738
+        },
+        {
+          "name": "Bonduma",
+          "latitude": 4.1577,
+          "longitude": 9.2682
+        },
+        {
+          "name": "Bova",
+          "latitude": 4.1871,
+          "longitude": 9.2632
+        },
+        {
+          "name": "Buea Town",
+          "latitude": 4.1633,
+          "longitude": 9.2384
+        },
+        {
+          "name": "Bulu",
+          "latitude": 4.1419,
+          "longitude": 9.301
+        },
+        {
+          "name": "Clerks Quarter",
+          "latitude": 4.1511,
+          "longitude": 9.2391
+        },
+        {
+          "name": "Ewonda",
+          "latitude": 4.1769,
+          "longitude": 9.2544
+        },
+        {
+          "name": "GRA",
+          "latitude": 4.1462,
+          "longitude": 9.2252
+        },
+        {
+          "name": "Great Soppo",
+          "latitude": 4.1535,
+          "longitude": 9.2563
+        },
+        {
+          "name": "Likombe",
+          "latitude": 4.1064,
+          "longitude": 9.1996
+        },
+        {
+          "name": "Malingo",
+          "latitude": 4.1561,
+          "longitude": 9.2881
+        },
+        {
+          "name": "Mile 14",
+          "latitude": 4.1133,
+          "longitude": 9.3081
+        },
+        {
+          "name": "Mile 17",
+          "latitude": 4.1503,
+          "longitude": 9.3
+        },
+        {
+          "name": "Molyko",
+          "latitude": 4.1591,
+          "longitude": 9.2805
+        },
+        {
+          "name": "Muea",
+          "latitude": 4.1704,
+          "longitude": 9.3071
+        },
+        {
+          "name": "Mutengene",
+          "latitude": 4.0901,
+          "longitude": 9.317
+        },
+        {
+          "name": "Sasse",
+          "latitude": 4.1141,
+          "longitude": 9.2275
+        },
+        {
+          "name": "Small Soppo",
+          "latitude": 4.1405,
+          "longitude": 9.2429
+        },
+        {
+          "name": "Tole",
+          "latitude": 4.1149,
+          "longitude": 9.2458
+        }
+      ]
+    }
+  ]
+}

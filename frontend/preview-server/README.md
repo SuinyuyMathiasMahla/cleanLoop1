@@ -123,6 +123,13 @@ Any password works. Sign-up confirmation and password-reset codes are always `12
 
 Every name, email and phone number in `seed.mjs` is made up.
 
+## Cities
+
+The stand-in serves the real list in `backend/config/cities.json` and a made-up second city from
+`cities.json` in this folder, so the first launch always has a choice to make. Add a city to either
+file and restart: the apps need no change. The app also ships with a copy of the real list, in
+`frontend/mobile/src/config/cities.json`, for a first launch without a connection.
+
 ## Sample photos
 
 `photos/` holds real photos from Wikimedia Commons, cropped to 4:3, resized to 800 by 600

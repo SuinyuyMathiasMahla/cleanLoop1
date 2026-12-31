@@ -15,6 +15,7 @@ import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
+import { cityAt, servedCities } from './cities';
 import { isClosedStatus, taskMemberIds } from '../tasks/rules';
 
 const s3 = new S3Client({});
@@ -449,6 +450,7 @@ async function pageOf(page: repo.Page, caller: Caller | null) {
 interface ListQuery {
   status?: string;
   ward?: string;
+  city?: string;
   type?: string;
   search?: string;
   dateFrom?: string;
@@ -496,10 +498,30 @@ export async function listMyReports(caller: Caller | null, query: ListQuery) {
   return pageOf(page, caller);
 }
 
-/** GET /reports/public: the community feed, newest first, by status or all of it. */
-export async function listPublicReports(caller: Caller | null, query: ListQuery) {
+/**
+ * GET /reports/public: the community feed, newest first, by status or all of it, and of one
+ * city. Cities are named by ID and never by a point and a distance, which would let anyone
+ * work out the exact positions the feed rounds off.
+ */
+export async function listPublicReports(
+  caller: Caller | null,
+  query: ListQuery,
+  cities = servedCities,
+) {
   const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
   const status = rules.isReportStatus(query.status) ? query.status : null;
+  if (query.city && !cities.some((city) => city.id === query.city)) {
+    throw badRequest('Unknown city');
+  }
+  // With a single city every report is its own, and the plain page is the cheaper read
+  if (query.city && cities.length > 1) {
+    const found = await repo.findReports(
+      { status: status ?? undefined },
+      (report) => cityAt(cities, report.lat, report.lng)?.id === query.city,
+      page,
+    );
+    return pageOf(found, caller);
+  }
   const result = status
     ? await repo.listReportsByStatus(status, page)
     : await repo.listAllReports(page);

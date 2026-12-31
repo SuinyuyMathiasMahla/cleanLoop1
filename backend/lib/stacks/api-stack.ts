@@ -85,6 +85,10 @@ export class ApiStack extends cdk.Stack {
         }),
       );
 
+    // ── /cities ───────────────────────────────────────────────────────────────
+    // Asked on the first launch, before anyone has an account
+    route('GET', '/cities', reports, 'public');
+
     // ── /reports ──────────────────────────────────────────────────────────────
     route('POST', '/reports', reports);
     route('GET', '/reports', reports);

@@ -1,0 +1,37 @@
+{
+  "cities": [
+    {
+      "id": "ebonda",
+      "name": "Ebonda",
+      "latitude": 4.0103,
+      "longitude": 9.2071,
+      "radiusKm": 6,
+      "organisation": {
+        "en": "Ebonda Clean Streets",
+        "fr": "Ebonda Rues Propres"
+      },
+      "contact": {
+        "en": "Visit the Clean Streets office at the harbour.",
+        "fr": "Passez au bureau de Rues Propres, au port."
+      },
+      "phoneExample": "+237 6XX XXX XXX",
+      "areas": [
+        {
+          "name": "Harbour",
+          "latitude": 4.0,
+          "longitude": 9.2114
+        },
+        {
+          "name": "Market Hill",
+          "latitude": 4.0124,
+          "longitude": 9.1879
+        },
+        {
+          "name": "North Gate",
+          "latitude": 4.0328,
+          "longitude": 9.2041
+        }
+      ]
+    }
+  ]
+}
