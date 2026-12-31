@@ -144,6 +144,7 @@ export const fr: Dict = {
     sending: 'Envoi',
     sentTitle: 'Envoyé.',
     sentBody: 'La mairie a votre signalement. Suivez-le sur l’accueil et dans Signalements.',
+    sentBodyGuest: 'La mairie a votre signalement. Votre code dira quand il sera nettoyé.',
     another: 'Signaler autre chose',
     follow: 'Suivre ce signalement',
     photoNeeded: 'Prenez d’abord une photo des déchets.',
@@ -286,6 +287,7 @@ export const fr: Dict = {
     dismiss: 'Fermer',
   },
   detail: {
+    missing: 'Signalement introuvable',
     updated: (t: string) => `Mis à jour ${t}`,
     cleanedThanks: 'Nettoyé. Merci.',
     openMaps: 'Ouvrir dans Maps',
@@ -347,7 +349,7 @@ export const fr: Dict = {
       `Encore ${n} en cours. Merci de garder ${city} propre.`,
     newHere: 'Nouveau sur CleanLoop',
     freshHeadline: ['Votre impact', 'commence ici'] as [string, string],
-    none: 'Signalez une fois et cette carte compte chaque signalement envoyé et chaque rue nettoyée.',
+    none: 'Signalez une fois : chaque signalement envoyé et chaque rue nettoyée seront comptés ici.',
     name: 'Nom',
     phone: 'Téléphone',
     notAdded: 'Pas encore ajouté',
@@ -381,6 +383,8 @@ export const fr: Dict = {
     phoneBad: (example: string) => `Entrez un numéro avec l’indicatif, par exemple ${example}`,
     crewFreshHeadline: ['Votre bilan', 'commence avec une tâche'] as [string, string],
     tasksDone: (n: number) => plural(n, 'tâche faite,', 'tâches faites,'),
+    tasksOnly: (n: number) =>
+      [plural(n, 'tâche', 'tâches'), n === 1 ? 'faite' : 'faites'] as [string, string],
     onTime: (n: string) => `${n} à l’heure`,
     impact: 'Votre impact',
     typical: 'Délai habituel jusqu’au nettoyage',
@@ -462,6 +466,7 @@ export const fr: Dict = {
     cleanedNext: 'Revenez ici avec votre code pour savoir quand c’est propre.',
   },
   crew: {
+    missing: 'Tâche introuvable',
     waiting: (n: number) => (n === 1 ? 'Une tâche vous attend.' : `${n} tâches vous attendent.`),
     freshTitle: 'Aucune tâche pour l’instant',
     freshSub:
@@ -486,7 +491,8 @@ export const fr: Dict = {
     mapCount: (n: number) => plural(n, 'lieu à nettoyer', 'lieux à nettoyer'),
     mapEmpty: 'Les lieux de vos tâches apparaîtront ici.',
     cityReports: (city: string) => `Signalements à ${city}`,
-    noReports: 'Aucun signalement ici.',
+    noReports: 'Aucun signalement à cette étape',
+    noReportsBody: 'Choisissez une autre étape pour voir ses signalements.',
     tasksTitle: 'Vos tâches',
     tasksSub: (all: number, open: number) =>
       `${plural(all, 'confiée', 'confiées')} · ${plural(open, 'ouverte', 'ouvertes')}`,

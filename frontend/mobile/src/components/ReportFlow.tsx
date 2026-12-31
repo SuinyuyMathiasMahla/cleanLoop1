@@ -25,10 +25,13 @@ import { ReportPhoto, uploadReportPhoto, useReportStore } from '@/store/reportSt
 import { isRetryable, useOutboxStore } from '@/store/outboxStore';
 import { useGuestReportStore } from '@/store/guestReportStore';
 import { BackHeader, Screen } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { useGrid } from '@/ui/grid';
 import { Button, IconButton } from '@/ui/Button';
 import { Banner, Card, Chip } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Icon, IconName, Press, T, haptic } from '@/ui/core';
+import { HowCard, SayField } from './home';
 import { PlacePicker } from './PlacePicker';
 import { StepThread, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
@@ -74,6 +77,7 @@ export function ReportFlow({
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { width, beside, wide } = useGrid();
   const { submitReport, submitGuestReport, isSubmitting, lastSent, myReports } = useReportStore();
   const [permission, requestPermission] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
@@ -445,24 +449,19 @@ export function ReportFlow({
     if (!permission) return <View style={{ flex: 1, backgroundColor: brand.black }} />;
     if (!permission.granted) {
       return (
-        <Screen
+        <FieldPage
           header={<BackHeader onBack={onExit} />}
-          footer={
-            <Button label={tr.report.allowCamera} icon="camera" onPress={requestPermission} full />
+          field={
+            <SayField
+              title={tr.report.cameraNeeded}
+              body={tr.report.cameraWhy}
+              action={tr.report.allowCamera}
+              onAction={requestPermission}
+            />
           }
         >
-          <View style={{ gap: space.lg, paddingTop: space.xxl }}>
-            <View style={[styles.bigIcon, { backgroundColor: c.surface }]}>
-              <Icon name="cameraLine" size={40} />
-            </View>
-            <T v="h1" accessibilityRole="header">
-              {tr.report.cameraNeeded}
-            </T>
-            <T v="body" muted>
-              {tr.report.cameraWhy}
-            </T>
-          </View>
-        </Screen>
+          <HowCard page />
+        </FieldPage>
       );
     }
     return (
@@ -545,101 +544,119 @@ export function ReportFlow({
   }
 
   // On a small phone the photo makes room, so "me too" is seen without scrolling
-  const photoHeight =
-    near && height < SMALL_SCREEN ? 120 : Math.max(130, Math.min(300, Math.round(height * 0.24)));
+  const photoHeight = wide
+    ? Math.max(240, Math.min(440, Math.round(height * 0.5)))
+    : near && height < SMALL_SCREEN
+      ? 120
+      : Math.max(130, Math.min(300, Math.round(height * 0.24)));
 
   // ---------- 3. Sent ----------
   if (step === 'done') {
     const joined = !queued && !!lastSent?.siteId;
+    const next = (
+      <View style={beside ? styles.sentActions : { gap: space.sm }}>
+        {queued ? null : (
+          <Button
+            label={guest ? tr.report.checkStatus : tr.report.follow}
+            icon="arrowRight"
+            variant={beside ? 'light' : 'primary'}
+            onPress={() => (guest ? onStatus?.(sentId) : onFollow?.(sentId))}
+            full={!beside}
+          />
+        )}
+        <Button
+          label={tr.report.another}
+          icon="camera"
+          variant="tonal"
+          onPress={reset}
+          full={!beside}
+        />
+      </View>
+    );
     return (
-      <Screen
+      <FieldPage
         header={
           <View style={styles.bar}>
             <IconButton icon="close" label={tr.common.close} variant="plain" onPress={onExit} />
           </View>
         }
-        footer={
-          <View style={{ gap: space.sm, paddingTop: space.md }}>
-            {queued ? null : (
-              <Button
-                label={guest ? tr.report.checkStatus : tr.report.follow}
-                icon="arrowRight"
-                onPress={() => (guest ? onStatus?.(sentId) : onFollow?.(sentId))}
-                full
-              />
-            )}
-            <Button label={tr.report.another} icon="camera" variant="tonal" onPress={reset} full />
+        footer={beside ? undefined : next}
+        field={
+          <View style={{ gap: space.xl }}>
+            <View style={styles.sentRow}>
+              <View style={{ flex: 1, gap: 6 }}>
+                <T v="display" accessibilityRole="header" accessibilityLiveRegion="polite">
+                  {queued
+                    ? tr.outbox.savedTitle
+                    : joined
+                      ? tr.report.joinedTitle
+                      : tr.report.sentTitle}
+                </T>
+                <T v="body" muted>
+                  {queued
+                    ? guest
+                      ? tr.outbox.savedBodyGuest
+                      : tr.outbox.savedBody
+                    : joined
+                      ? guest
+                        ? tr.report.joinedBodyGuest
+                        : tr.report.joinedBody
+                      : guest
+                        ? tr.report.sentBodyGuest
+                        : tr.report.sentBody}
+                </T>
+              </View>
+              {photos.length && !joining ? (
+                <View>
+                  <Image source={{ uri: photos[0].uri }} style={styles.sentPhoto} />
+                  {photos.length > 1 ? (
+                    <View style={[styles.shotCount, styles.sentCount]}>
+                      <T v="caption" color={brand.black}>
+                        +{photos.length - 1}
+                      </T>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+            {guest && sentId ? (
+              <View style={{ gap: 4 }}>
+                <T v="small" muted>
+                  {tr.report.code}
+                </T>
+                <T v="display" color={brand.sage} selectable style={{ letterSpacing: 2 }}>
+                  {sentId}
+                </T>
+                <T v="small" muted>
+                  {tr.report.codeBody} {tr.report.keptHere}
+                </T>
+              </View>
+            ) : null}
+            {beside ? next : null}
           </View>
         }
       >
-        <View style={{ gap: space.xl }}>
-          <View style={styles.sentRow}>
-            <View style={{ flex: 1, gap: 6 }}>
-              <T v="display" accessibilityRole="header" accessibilityLiveRegion="polite">
-                {queued
-                  ? tr.outbox.savedTitle
-                  : joined
-                    ? tr.report.joinedTitle
-                    : tr.report.sentTitle}
-              </T>
-              <T v="body" muted>
-                {queued
-                  ? guest
-                    ? tr.outbox.savedBodyGuest
-                    : tr.outbox.savedBody
-                  : joined
-                    ? guest
-                      ? tr.report.joinedBodyGuest
-                      : tr.report.joinedBody
-                    : tr.report.sentBody}
-              </T>
-            </View>
-            {photos.length && !joining ? (
-              <View>
-                <Image source={{ uri: photos[0].uri }} style={styles.sentPhoto} />
-                {photos.length > 1 ? (
-                  <View style={[styles.shotCount, styles.sentCount]}>
-                    <T v="caption" color={brand.black}>
-                      +{photos.length - 1}
-                    </T>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
+        {queued ? (
+          <HowCard page />
+        ) : (
+          <View style={{ gap: space.lg }}>
+            <T v="h2" accessibilityRole="header">
+              {tr.report.next}
+            </T>
+            <StepThread
+              guest={guest}
+              status={(joined && near?.steps && near.status) || 'pending'}
+              steps={{
+                assigned: null,
+                onSite: null,
+                cleaned: null,
+                ...(joined ? near?.steps : {}),
+                reported: sentAt,
+              }}
+            />
           </View>
-          {guest && sentId ? (
-            <Card tone="hero">
-              <T v="small" color={c.onHero}>
-                {tr.report.code}
-              </T>
-              <T v="display" color={c.onHero} selectable style={{ marginTop: 6, letterSpacing: 2 }}>
-                {sentId}
-              </T>
-              <T v="small" color={c.onHero} style={{ marginTop: 8, opacity: 0.88 }}>
-                {tr.report.codeBody} {tr.report.keptHere}
-              </T>
-            </Card>
-          ) : null}
-          {queued ? null : (
-            <View style={{ gap: space.lg }}>
-              <T v="h2" accessibilityRole="header">
-                {tr.report.next}
-              </T>
-              <StepThread
-                guest={guest}
-                status={(joined && near?.steps && near.status) || 'pending'}
-                steps={{
-                  assigned: null,
-                  onSite: null,
-                  cleaned: null,
-                  ...(joined ? near?.steps : {}),
-                  reported: sentAt,
-                }}
-              />
-            </View>
-          )}
-        </View>
-      </Screen>
+        )}
+      </FieldPage>
     );
   }
 
@@ -658,29 +675,31 @@ export function ReportFlow({
       : n > 0 && states.every((s) => s === 'sent')
         ? { icon: 'check', text: tr.report.photoSent(n) }
         : null;
+  const side = Math.min(560, Math.round(width * 0.44));
   const own = near && !guest ? ownReportOf(myReports, near) : undefined;
   const busy = sendState !== 'idle';
 
+  const sending = (
+    <Animated.View style={[{ gap: space.sm, paddingTop: wide ? space.sm : space.md }, shakeStyle]}>
+      {error ? <Banner icon="danger" text={error} /> : null}
+      <Button
+        label={tr.report.send}
+        icon="send"
+        onPress={() => send()}
+        state={joining ? 'idle' : sendState}
+        disabled={joining ? busy : isSubmitting && !busy}
+        full
+      />
+    </Animated.View>
+  );
   return (
     <Screen
       header={<BackHeader title={tr.report.title} onBack={stepBack} />}
-      footer={
-        <Animated.View style={[{ gap: space.sm, paddingTop: space.md }, shakeStyle]}>
-          {error ? <Banner icon="danger" text={error} /> : null}
-          <Button
-            label={tr.report.send}
-            icon="send"
-            onPress={() => send()}
-            state={joining ? 'idle' : sendState}
-            disabled={joining ? busy : isSubmitting && !busy}
-            full
-          />
-        </Animated.View>
-      }
+      footer={wide ? undefined : sending}
     >
-      <View style={{ gap: space.lg }}>
+      <View style={wide ? styles.columns : { gap: space.lg }}>
         {n ? (
-          <View style={{ gap: space.sm }}>
+          <View style={[{ gap: space.sm }, wide && { width: side }]}>
             <View>
               <Image
                 source={{ uri: photos[shown].uri }}
@@ -753,172 +772,170 @@ export function ReportFlow({
           </View>
         ) : null}
 
-        {byHand && gps && !offerClosed ? (
-          <Card style={{ gap: space.md }}>
-            <View style={styles.near} accessibilityLiveRegion="polite">
-              <Icon name="pinOn" size={24} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <T v="title">{tr.report.gpsFound}</T>
-                <T v="small" muted>
-                  {gps.address}
-                </T>
-              </View>
-            </View>
-            <View style={styles.offer}>
-              <Button
-                label={tr.report.gpsUse}
-                small
-                onPress={() => setPlace({ ...gps, source: 'gps', precision: 'exact' })}
-              />
-              <Button
-                label={tr.report.gpsKeep}
-                variant="tonal"
-                small
-                onPress={() => setOfferClosed(true)}
-              />
-            </View>
-          </Card>
-        ) : null}
-
-        <T v="h1" accessibilityRole="header">
-          {tr.report.whatQ}
-        </T>
-        <View style={styles.kinds} accessibilityRole="radiogroup">
-          {kinds.map((k) => {
-            const on = k.key === kind;
-            return (
-              <Press
-                key={k.key}
-                onPress={() => choose(k.key)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                accessibilityLabel={`${k.label}. ${k.hint}`}
-                style={[
-                  styles.kind,
-                  {
-                    backgroundColor: on ? c.tonal : c.surface,
-                    borderColor: on ? c.primary : c.surface,
-                  },
-                ]}
-              >
-                <View style={styles.kindTop}>
-                  <Icon name={k.icon} size={28} />
-                  {on ? <Icon name="checkCircleOn" size={24} color={c.primary} /> : null}
+        <View style={[{ gap: space.lg }, wide && { flex: 1 }]}>
+          {byHand && gps && !offerClosed ? (
+            <Card style={{ gap: space.md }}>
+              <View style={styles.near} accessibilityLiveRegion="polite">
+                <Icon name="pinOn" size={24} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T v="title">{tr.report.gpsFound}</T>
+                  <T v="small" muted>
+                    {gps.address}
+                  </T>
                 </View>
-                <T v="title">{k.label}</T>
-                <T v="caption" muted>
-                  {k.hint}
-                </T>
-              </Press>
-            );
-          })}
-        </View>
-
-        {near ? (
-          <Card style={{ gap: space.md }}>
-            <View style={styles.near} accessibilityLiveRegion="polite">
-              <Thumb
-                uri={near.photoUrl}
-                size={64}
-                icon={kind === 'overflow_bin' ? 'bin' : 'dump'}
-              />
-              <View style={{ flex: 1, gap: 2 }}>
-                <T v="title">{own ? tr.report.nearMine : tr.report.nearTitle}</T>
-                <T v="small">{statusSentence(tr, near.status, near.crewName)}</T>
-                <T v="caption" muted>
-                  {[
-                    timeAgo(tr, near.createdAt),
-                    (near.siteReports ?? 1) > 1 && tr.detail.siteReports(near.siteReports ?? 1),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </T>
               </View>
-            </View>
-            <Button
-              label={own ? tr.report.openMine : tr.report.meToo}
-              icon={own ? 'arrowRight' : 'userPlus'}
-              variant="tonal"
-              onPress={() => (own ? onFollow?.(reportIdOf(own)) : send(near.reportId))}
-              state={joining ? sendState : 'idle'}
-              disabled={busy && !joining}
-              full
-            />
-            <T v="caption" muted>
-              {tr.report.nearBody}
-            </T>
-          </Card>
-        ) : null}
+              <View style={styles.offer}>
+                <Button
+                  label={tr.report.gpsUse}
+                  small
+                  onPress={() => setPlace({ ...gps, source: 'gps', precision: 'exact' })}
+                />
+                <Button
+                  label={tr.report.gpsKeep}
+                  variant="tonal"
+                  small
+                  onPress={() => setOfferClosed(true)}
+                />
+              </View>
+            </Card>
+          ) : null}
 
-        <View style={{ gap: space.sm }}>
-          <T v="label" muted>
-            {tr.report.quickLabel} ({tr.common.optional})
+          <T v="h1" accessibilityRole="header">
+            {tr.report.whatQ}
           </T>
-          <View style={styles.quick}>
-            {tr.report.quick.map((q) => (
-              <Chip
-                key={q}
-                label={q}
-                on={details.includes(q)}
-                onPress={() =>
-                  setDetails((d) => (d.includes(q) ? d.filter((x) => x !== q) : [...d, q]))
-                }
-              />
-            ))}
+          <View style={styles.kinds} accessibilityRole="radiogroup">
+            {kinds.map((k) => {
+              const on = k.key === kind;
+              return (
+                <Press
+                  key={k.key}
+                  onPress={() => choose(k.key)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={`${k.label}. ${k.hint}`}
+                  style={[
+                    styles.kind,
+                    {
+                      backgroundColor: on ? c.tonal : c.surface,
+                      borderColor: on ? c.primary : c.surface,
+                    },
+                  ]}
+                >
+                  <View style={styles.kindTop}>
+                    <Icon name={k.icon} size={28} />
+                    {on ? <Icon name="checkCircleOn" size={24} color={c.primary} /> : null}
+                  </View>
+                  <T v="title">{k.label}</T>
+                  <T v="caption" muted>
+                    {k.hint}
+                  </T>
+                </Press>
+              );
+            })}
           </View>
-        </View>
-        <Field
-          label={tr.report.note}
-          value={note}
-          onChangeText={setNote}
-          placeholder={tr.report.notePlaceholder}
-          maxLength={NOTE_MAX}
-          icon="edit"
-        />
-        {guest ? (
-          contact ? (
-            <View style={{ gap: space.md }}>
-              <Field
-                label={tr.report.yourName}
-                value={name}
-                onChangeText={setName}
-                autoComplete="name"
-                icon="user"
+
+          {near ? (
+            <Card style={{ gap: space.md }}>
+              <View style={styles.near} accessibilityLiveRegion="polite">
+                <Thumb
+                  uri={near.photoUrl}
+                  size={64}
+                  icon={kind === 'overflow_bin' ? 'bin' : 'dump'}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T v="title">{own ? tr.report.nearMine : tr.report.nearTitle}</T>
+                  <T v="small">{statusSentence(tr, near.status, near.crewName)}</T>
+                  <T v="caption" muted>
+                    {[
+                      timeAgo(tr, near.createdAt),
+                      (near.siteReports ?? 1) > 1 && tr.detail.siteReports(near.siteReports ?? 1),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </T>
+                </View>
+              </View>
+              <Button
+                label={own ? tr.report.openMine : tr.report.meToo}
+                icon={own ? 'arrowRight' : 'userPlus'}
+                variant="tonal"
+                onPress={() => (own ? onFollow?.(reportIdOf(own)) : send(near.reportId))}
+                state={joining ? sendState : 'idle'}
+                disabled={busy && !joining}
+                full
               />
-              <Field
-                label={tr.report.yourPhone}
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                autoComplete="tel"
-                icon="phone"
-                help={tr.report.guestNote}
-              />
+              <T v="caption" muted>
+                {tr.report.nearBody}
+              </T>
+            </Card>
+          ) : null}
+
+          <View style={{ gap: space.sm }}>
+            <T v="label" muted>
+              {tr.report.quickLabel} ({tr.common.optional})
+            </T>
+            <View style={styles.quick}>
+              {tr.report.quick.map((q) => (
+                <Chip
+                  key={q}
+                  label={q}
+                  on={details.includes(q)}
+                  onPress={() =>
+                    setDetails((d) => (d.includes(q) ? d.filter((x) => x !== q) : [...d, q]))
+                  }
+                />
+              ))}
             </View>
-          ) : (
-            <Button
-              label={tr.report.contact}
-              icon="phone"
-              variant="tonal"
-              onPress={() => setContact(true)}
-              full
-            />
-          )
-        ) : null}
+          </View>
+          <Field
+            label={tr.report.note}
+            value={note}
+            onChangeText={setNote}
+            placeholder={tr.report.notePlaceholder}
+            maxLength={NOTE_MAX}
+            icon="edit"
+          />
+          {guest ? (
+            contact ? (
+              <View style={{ gap: space.md }}>
+                <Field
+                  label={tr.report.yourName}
+                  value={name}
+                  onChangeText={setName}
+                  autoComplete="name"
+                  icon="user"
+                />
+                <Field
+                  label={tr.report.yourPhone}
+                  value={phone}
+                  onChangeText={setPhone}
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                  icon="phone"
+                  help={tr.report.guestNote}
+                />
+              </View>
+            ) : (
+              <Button
+                label={tr.report.contact}
+                icon="phone"
+                variant="tonal"
+                onPress={() => setContact(true)}
+                full
+              />
+            )
+          ) : null}
+          {wide ? sending : null}
+        </View>
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { height: 64, flexDirection: 'row', alignItems: 'center' },
-  bigIcon: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  bar: { height: 64, flexDirection: 'row', alignItems: 'center', marginLeft: -10 },
+  sentActions: { flexDirection: 'row', gap: space.md },
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: 40 },
   camTop: {
     position: 'absolute',
     top: 0,
@@ -1020,10 +1037,10 @@ const styles = StyleSheet.create({
   },
   photoPlace: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row' },
   kinds: { flexDirection: 'row', gap: space.md },
-  kind: { flex: 1, minHeight: 128, padding: 14, gap: 2, borderRadius: radius.card, borderWidth: 2 },
+  kind: { flex: 1, minHeight: 112, padding: 14, gap: 2, borderRadius: radius.card, borderWidth: 2 },
   kindTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   near: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   sentRow: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
-  sentPhoto: { width: 96, height: 96, borderRadius: radius.card, backgroundColor: brand.forest },
+  sentPhoto: { width: 96, height: 96, borderRadius: radius.md, backgroundColor: brand.black },
 });

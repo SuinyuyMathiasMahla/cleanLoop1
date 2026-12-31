@@ -229,8 +229,8 @@ export function SayField({
 }: {
   title: string;
   body: string;
-  action: string;
-  onAction: () => void;
+  action?: string;
+  onAction?: () => void;
 }) {
   const { beside } = useGrid();
   return (
@@ -243,7 +243,7 @@ export function SayField({
           {body}
         </T>
       </View>
-      <Button label={action} variant="light" onPress={onAction} />
+      {action ? <Button label={action} variant="light" onPress={onAction} /> : null}
     </View>
   );
 }

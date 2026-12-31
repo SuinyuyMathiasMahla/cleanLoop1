@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Card, StepRing, stepOf } from '@/ui/blocks';
 import { Icon, IconName, T } from '@/ui/core';
+import { useGrid } from '@/ui/grid';
 import { useTheme } from '@/theme/theme';
 import { font, radius, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
@@ -64,7 +65,8 @@ export function ReportCard({ report, onPress }: { report: AnyReport; onPress?: (
 const STEP_ICON: IconName[] = ['send', 'crew', 'broom', 'check'];
 
 /**
- * A report as a thread: every step with its time, oldest first, and what was said or
+ * A report as a thread: every step with its time, oldest first, down a phone or across a wide
+ * page, and what was said or
  * photographed at that step. Steps still ahead stay faint; the next one says what happens.
  */
 export function StepThread({
@@ -84,49 +86,78 @@ export function StepThread({
   const c = useTheme();
   const at = stepOf(status);
   const rows = stepRows(tr, steps, status);
+  const { wide, gap } = useGrid();
   const ahead = (i: number) => (guest && i === 3 ? tr.guest.cleanedNext : tr.home.howSteps[i]);
+  const dot = (i: number) => {
+    const now = i === at;
+    const reached = rows[i].reached;
+    return (
+      <View
+        style={[
+          styles.dot,
+          styles.center,
+          reached
+            ? { backgroundColor: now ? c.primary : c.avatar }
+            : { borderWidth: 1.5, borderColor: c.line },
+        ]}
+      >
+        <Icon
+          name={STEP_ICON[i]}
+          size={18}
+          color={reached ? (now ? c.onPrimary : c.onAvatar) : c.muted}
+        />
+      </View>
+    );
+  };
+  const words = (i: number) => {
+    const row = rows[i];
+    const more = extra[row.key as keyof ReportSteps];
+    return (
+      <>
+        <T
+          v="label"
+          color={row.reached ? c.ink : c.muted}
+          style={[{ marginTop: 2 }, i === at && { fontFamily: font.bold }]}
+        >
+          {row.label}
+        </T>
+        <T v="small" muted>
+          {i === at + 1 ? ahead(i) : row.value}
+        </T>
+        {row.reached && more ? <View style={{ marginTop: 8 }}>{more}</View> : null}
+      </>
+    );
+  };
+  if (wide) {
+    return (
+      <View accessibilityRole="list" style={{ flexDirection: 'row', gap }}>
+        {rows.map((row, i) => (
+          <View key={row.key} style={{ flex: 1, gap: space.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap }}>
+              {dot(i)}
+              {i === rows.length - 1 ? null : (
+                <View style={[styles.across, { backgroundColor: i < at ? c.barDone : c.line }]} />
+              )}
+            </View>
+            <View style={{ gap: 2, paddingRight: space.md }}>{words(i)}</View>
+          </View>
+        ))}
+      </View>
+    );
+  }
   return (
     <View accessibilityRole="list">
       {rows.map((row, i) => {
-        const now = i === at;
         const last = i === rows.length - 1;
         return (
           <View key={row.key} style={styles.step}>
             <View style={{ alignItems: 'center' }}>
-              <View
-                style={[
-                  styles.dot,
-                  styles.center,
-                  row.reached
-                    ? { backgroundColor: now ? c.primary : c.avatar }
-                    : { borderWidth: 1.5, borderColor: c.line },
-                ]}
-              >
-                <Icon
-                  name={STEP_ICON[i]}
-                  size={18}
-                  color={row.reached ? (now ? c.onPrimary : c.onAvatar) : c.muted}
-                />
-              </View>
+              {dot(i)}
               {last ? null : (
                 <View style={[styles.line, { backgroundColor: i < at ? c.barDone : c.line }]} />
               )}
             </View>
-            <View style={{ flex: 1, paddingBottom: last ? 0 : space.xl, gap: 2 }}>
-              <T
-                v="label"
-                color={row.reached ? c.ink : c.muted}
-                style={[{ marginTop: 2 }, now && { fontFamily: font.bold }]}
-              >
-                {row.label}
-              </T>
-              <T v="small" muted>
-                {i === at + 1 ? ahead(i) : row.value}
-              </T>
-              {row.reached && extra[row.key as keyof ReportSteps] ? (
-                <View style={{ marginTop: 8 }}>{extra[row.key as keyof ReportSteps]}</View>
-              ) : null}
-            </View>
+            <View style={{ flex: 1, paddingBottom: last ? 0 : space.xl, gap: 2 }}>{words(i)}</View>
           </View>
         );
       })}
@@ -157,6 +188,7 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: 14 },
   dot: { width: 36, height: 36, borderRadius: 18 },
   line: { width: 2, flex: 1, marginVertical: 4, borderRadius: 1 },
+  across: { height: 2, flex: 1, borderRadius: 1 },
   said: {
     alignSelf: 'flex-start',
     paddingHorizontal: 14,

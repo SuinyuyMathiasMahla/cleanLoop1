@@ -12,6 +12,7 @@ import { Banner, Chip, Empty, Segmented, Skeleton } from '@/ui/blocks';
 import { Button, IconButton } from '@/ui/Button';
 import { Field } from '@/ui/Field';
 import { Menu } from '@/ui/Menu';
+import { Cells } from '@/ui/Columns';
 import { useGrid } from '@/ui/grid';
 import { Icon, Press, T } from '@/ui/core';
 import { radius, space } from '@/theme/tokens';
@@ -47,7 +48,7 @@ export default function ReportsScreen() {
   const router = useRouter();
   const tr = useT();
   const city = useCity();
-  const { gutter, gap, width, columns, beside } = useGrid();
+  const { gutter, width, columns, beside, rows } = useGrid();
   const params = useLocalSearchParams<{ scope?: string }>();
   const {
     publicReports,
@@ -112,7 +113,6 @@ export default function ReportsScreen() {
   const oneLine = width >= ONE_LINE;
   // Rows read best on a phone and photos fill a laptop, until the person chooses
   const shape: Layout = layout ?? (oneLine ? 'grid' : 'list');
-  const rows = width >= 1240 ? 3 : beside ? 2 : 1;
   const flip = () => {
     const next = shape === 'list' ? 'grid' : 'list';
     setLayout(next);
@@ -120,7 +120,6 @@ export default function ReportsScreen() {
   };
 
   const report = () => router.navigate('/(citizen)/tabs/report');
-  const cells = (cols: number) => ({ width: Math.floor((width - gap * (cols - 1)) / cols) });
 
   const search = searchable ? (
     <View style={oneLine && styles.search}>
@@ -179,13 +178,11 @@ export default function ReportsScreen() {
     );
   } else if (!loaded && source.length === 0) {
     list = (
-      <View style={[styles.cells, { gap }]}>
+      <Cells>
         {Array.from({ length: rows * 3 }, (_, i) => (
-          <View key={i} style={cells(rows)}>
-            <Skeleton height={92} r={24} />
-          </View>
+          <Skeleton key={i} height={92} r={24} />
         ))}
-      </View>
+      </Cells>
     );
   } else if (source.length === 0) {
     const [title, body] =
@@ -252,13 +249,11 @@ export default function ReportsScreen() {
         ) : shape === 'grid' ? (
           <Tiles reports={found} onOpen={open} columns={Math.max(2, columns)} />
         ) : (
-          <View style={[styles.cells, { gap }]}>
+          <Cells>
             {found.map((r) => (
-              <View key={reportIdOf(r)} style={cells(rows)}>
-                <ReportCard report={r} onPress={() => open(r)} />
-              </View>
+              <ReportCard key={reportIdOf(r)} report={r} onPress={() => open(r)} />
             ))}
-          </View>
+          </Cells>
         )}
         {more && found.length ? (
           <Button
@@ -334,5 +329,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  cells: { flexDirection: 'row', flexWrap: 'wrap' },
 });

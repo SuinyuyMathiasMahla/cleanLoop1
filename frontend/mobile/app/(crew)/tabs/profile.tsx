@@ -29,7 +29,9 @@ export default function CrewProfile() {
         headline:
           done === 0
             ? tr.profile.crewFreshHeadline
-            : [tr.profile.tasksDone(done), rate === null ? '' : tr.profile.onTime(`${rate}%`)],
+            : rate === null
+              ? tr.profile.tasksOnly(done)
+              : [tr.profile.tasksDone(done), tr.profile.onTime(`${rate}%`)],
         share: done ? tr.profile.crewShare(done, city.name) : undefined,
         sub: mine.length ? tr.crew.tasksSub(mine.length, mine.length - done) : tr.crew.profileFresh,
       }}

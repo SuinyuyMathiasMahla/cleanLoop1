@@ -1,10 +1,9 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import {
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
-  TextInput,
   View,
   ViewStyle,
   StyleProp,
@@ -14,10 +13,10 @@ import { useRouter } from 'expo-router';
 import { IconButton } from './Button';
 import { Press, T } from './core';
 import { RingMark, Wordmark } from './Logo';
-import { useKeyboardHeight } from './useKeyboardHeight';
-import { ThemeButton } from './Switchers';
+import { useFieldInView } from './useFieldInView';
+import { useGrid } from './grid';
 import { useTheme } from '@/theme/theme';
-import { maxContentWidth, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { initialsOf } from '@/utils/format';
@@ -42,36 +41,16 @@ export function Avatar({ onPress }: { onPress: () => void }) {
   );
 }
 
-/** Slim header for the main screens: logo, theme switch, avatar. */
-export function BrandHeader({
-  right,
-  onAvatar,
-}: {
-  right?: React.ReactNode;
-  onAvatar?: () => void;
-}) {
-  return (
-    <View style={styles.header}>
-      <View style={styles.brand}>
-        <RingMark size={30} />
-        <Wordmark size={23} />
-      </View>
-      <View style={styles.actions}>
-        {right}
-        <ThemeButton />
-        {onAvatar ? <Avatar onPress={onAvatar} /> : null}
-      </View>
-    </View>
-  );
-}
-
 /** Slim header for single-task screens: back chevron and a title. */
 export function BackHeader({
   title,
+  brand,
   right,
   onBack,
 }: {
   title?: string;
+  /** The logo in place of a title. */
+  brand?: boolean;
   right?: React.ReactNode;
   onBack?: () => void;
 }) {
@@ -79,13 +58,19 @@ export function BackHeader({
   const tr = useT();
   return (
     <View style={styles.header}>
-      <View style={styles.brand}>
+      <View style={[styles.brand, styles.back]}>
         <IconButton
           icon="chevronLeft"
           label={tr.common.back}
           variant="plain"
           onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
         />
+        {brand ? (
+          <>
+            <RingMark size={30} />
+            <Wordmark size={23} />
+          </>
+        ) : null}
         {title ? (
           <T v="title" numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
@@ -97,13 +82,9 @@ export function BackHeader({
   );
 }
 
-/** Room kept under the field being typed in, for its error line. */
-const UNDER_FIELD = 36;
-
 /**
- * The page frame: safe areas, a centred column on wide screens, pull to refresh and
- * room for the floating nav. Android no longer shrinks the page for the keyboard, so the
- * frame does, and brings the field being typed in above it.
+ * The page frame: safe areas, the shared margins, pull to refresh, room for the keyboard and
+ * a footer that stays in sight.
  */
 export function Screen({
   header,
@@ -111,45 +92,28 @@ export function Screen({
   scroll = true,
   refreshing,
   onRefresh,
-  withNav,
-  withBar,
   contentStyle,
   footer,
+  within,
 }: {
   header?: React.ReactNode;
   children: React.ReactNode;
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
-  withNav?: boolean;
-  /** Room for the bar above the tabs too, while a task is going on. */
-  withBar?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   footer?: React.ReactNode;
+  /** The width it has, when the page shares the screen with something else. */
+  within?: number;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const bottom = (withNav ? 112 : 24) + (withBar ? 74 : 0) + insets.bottom;
-  const keyboard = useKeyboardHeight(insets.bottom);
-  const scroller = useRef<ScrollView>(null);
-  const scrolled = useRef(0);
+  const { gutter, width } = useGrid();
+  const column = { width: within ?? width + gutter * 2, paddingHorizontal: gutter };
+  const { keyboard, scroll: inView } = useFieldInView(insets.bottom);
+  const bottom = 24 + insets.bottom;
 
-  function showField() {
-    // Never in a browser, which does this itself and cannot tell which field it is
-    if (!keyboard) return;
-    const field = TextInput.State.currentlyFocusedInput();
-    const page = scroller.current;
-    if (!field || !page) return;
-    page.getNativeScrollRef()?.measureInWindow((_x, top, _w, height) => {
-      field.measureInWindow((_fx, y, _fw, tall) => {
-        const over = y + tall + UNDER_FIELD - (top + height);
-        const move = over > 0 ? Math.min(over, y - top) : 0;
-        if (move > 0) page.scrollTo({ y: scrolled.current + move, animated: true });
-      });
-    });
-  }
-
-  const body = <View style={[styles.column, contentStyle]}>{children}</View>;
+  const body = <View style={[styles.column, column, contentStyle]}>{children}</View>;
   return (
     <View
       style={[
@@ -161,18 +125,12 @@ export function Screen({
         barStyle={c.scheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={c.bg}
       />
-      {header ? <View style={[styles.column, styles.headerWrap]}>{header}</View> : null}
+      {header ? <View style={[styles.column, column, styles.headerWrap]}>{header}</View> : null}
       {scroll ? (
         <ScrollView
-          ref={scroller}
-          onLayout={showField}
-          onScroll={(e) => {
-            scrolled.current = e.nativeEvent.contentOffset.y;
-          }}
-          scrollEventThrottle={32}
+          {...inView}
           contentContainerStyle={{ paddingBottom: bottom, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -190,7 +148,9 @@ export function Screen({
         <View style={{ flex: 1, paddingBottom: bottom }}>{body}</View>
       )}
       {footer ? (
-        <View style={[styles.column, { paddingBottom: insets.bottom + space.lg }]}>{footer}</View>
+        <View style={[styles.column, column, { paddingBottom: insets.bottom + space.lg }]}>
+          {footer}
+        </View>
       ) : null}
     </View>
   );
@@ -198,12 +158,7 @@ export function Screen({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  column: {
-    width: '100%',
-    maxWidth: maxContentWidth,
-    alignSelf: 'center',
-    paddingHorizontal: space.xl,
-  },
+  column: { alignSelf: 'center' },
   headerWrap: { zIndex: 10 },
   header: {
     height: 64,
@@ -213,6 +168,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  // The arrow itself, not the room around it, lines up with the page's margin
+  back: { marginLeft: -10 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   avatar: {
     width: 44,

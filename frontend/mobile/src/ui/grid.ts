@@ -28,5 +28,9 @@ export function useGrid() {
     column: Math.floor((width - gap * (columns - 1)) / columns),
     /** Words and a picture fit next to each other. */
     beside: width >= 640,
+    /** Two parts of a page fit next to each other. */
+    wide: width >= 900,
+    /** How many cards made of a small picture and words fit in a row. */
+    rows: width >= 1240 ? 3 : width >= 640 ? 2 : 1,
   };
 }
