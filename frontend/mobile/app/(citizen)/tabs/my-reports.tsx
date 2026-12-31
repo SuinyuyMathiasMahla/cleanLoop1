@@ -1,19 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Tiles } from '@/components/home';
 import { OutboxCard } from '@/components/OutboxCard';
-import { cardPhoto, ReportCard } from '@/components/reports';
+import { ReportCard } from '@/components/reports';
 import { useReportStore } from '@/store/reportStore';
-import { BrandHeader, Screen } from '@/ui/Screen';
+import { Avatar } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { ThemeButton } from '@/ui/Switchers';
 import { Banner, Chip, Empty, Segmented, Skeleton } from '@/ui/blocks';
 import { Button, IconButton } from '@/ui/Button';
 import { Field } from '@/ui/Field';
 import { Menu } from '@/ui/Menu';
+import { useGrid } from '@/ui/grid';
 import { Icon, Press, T } from '@/ui/core';
-import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
 import { useCity } from '@/store/cityStore';
-import { timeAgo, typeLabel, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import {
   AnyReport,
   isCleaned,
@@ -33,18 +36,26 @@ const SORTS: LibrarySort[] = ['updated', 'newest', 'oldest', 'place'];
 const SEARCH_FROM = 6;
 const LAYOUT_KEY = 'cl-reports-layout';
 
-/** Reports as a library: find one by place or code, filter, sort, list or photos. */
+/** Room for the title, the search and the switch on one line. */
+const ONE_LINE = 900;
+
+/**
+ * Reports as a library. The field says whose reports these are and finds one by place or code;
+ * one row of tools narrows and orders them; the rest of the page is the reports.
+ */
 export default function ReportsScreen() {
   const router = useRouter();
   const tr = useT();
   const city = useCity();
-  const c = useTheme();
+  const { gutter, gap, width, columns, beside } = useGrid();
   const params = useLocalSearchParams<{ scope?: string }>();
   const {
     publicReports,
     publicNextKey,
     myReports,
     myNextKey,
+    myLoaded,
+    publicLoaded,
     isLoading,
     error,
     fetchPublicReports,
@@ -55,14 +66,16 @@ export default function ReportsScreen() {
   const [scope, setScope] = useState<Scope>(params.scope === 'community' ? 'community' : 'mine');
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [sort, setSort] = useState<LibrarySort>('updated');
-  const [layout, setLayout] = useState<Layout>('list');
+  const [layout, setLayout] = useState<Layout | null>(null);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (params.scope === 'community') setScope('community');
   }, [params.scope]);
   useEffect(() => {
-    readSetting(LAYOUT_KEY).then((v) => v === 'grid' && setLayout('grid'));
+    readSetting(LAYOUT_KEY).then((v) => {
+      if (v === 'grid' || v === 'list') setLayout(v);
+    });
   }, []);
 
   const load = useCallback(() => {
@@ -86,6 +99,7 @@ export default function ReportsScreen() {
     moving: source.filter((r) => !isCleaned(r)).length,
     cleaned: source.filter(isCleaned).length,
   };
+  const loaded = scope === 'mine' ? myLoaded : publicLoaded;
   const more = !!(scope === 'mine' ? myNextKey : publicNextKey);
   const loadMore = scope === 'mine' ? loadMoreMyReports : loadMorePublicReports;
   const open = (r: AnyReport) => router.navigate(`/(citizen)/report/${reportIdOf(r)}`);
@@ -94,226 +108,231 @@ export default function ReportsScreen() {
     setFilter('all');
     setQuery('');
   };
+  const searchable = source.length >= SEARCH_FROM || more || !!query;
+  const oneLine = width >= ONE_LINE;
+  // Rows read best on a phone and photos fill a laptop, until the person chooses
+  const shape: Layout = layout ?? (oneLine ? 'grid' : 'list');
+  const rows = width >= 1240 ? 3 : beside ? 2 : 1;
   const flip = () => {
-    const next = layout === 'list' ? 'grid' : 'list';
+    const next = shape === 'list' ? 'grid' : 'list';
     setLayout(next);
     writeSetting(LAYOUT_KEY, next);
   };
 
-  return (
-    <Screen
-      withNav
-      header={<BrandHeader onAvatar={() => router.navigate('/(citizen)/tabs/profile')} />}
-      refreshing={isLoading}
-      onRefresh={load}
-    >
+  const report = () => router.navigate('/(citizen)/tabs/report');
+  const cells = (cols: number) => ({ width: Math.floor((width - gap * (cols - 1)) / cols) });
+
+  const search = searchable ? (
+    <View style={oneLine && styles.search}>
+      <Field
+        label={tr.reports.search}
+        icon="search"
+        value={query}
+        onChangeText={setQuery}
+        autoCorrect={false}
+        returnKeyType="search"
+      />
+    </View>
+  ) : null;
+
+  // Beside the filters where they fit, else beside the title, so no filter is cut off
+  const tools = source.length ? (
+    <View style={styles.tools}>
+      <Menu
+        label={tr.reports.sort}
+        value={sort}
+        onChange={setSort}
+        options={SORTS.map((key) => ({ key, label: tr.reports.sorts[key] }))}
+      >
+        {(show) => (
+          <Press
+            onPress={show}
+            accessibilityRole="button"
+            accessibilityLabel={`${tr.reports.sort}, ${tr.reports.sorts[sort]}`}
+            style={[styles.sort, beside && { paddingHorizontal: 14 }]}
+          >
+            <Icon name="sort" size={22} />
+            {beside ? <T v="label">{tr.reports.sorts[sort]}</T> : null}
+          </Press>
+        )}
+      </Menu>
+      <IconButton
+        icon={shape === 'list' ? 'grid' : 'list'}
+        label={shape === 'list' ? tr.reports.asGrid : tr.reports.asList}
+        variant="plain"
+        onPress={flip}
+      />
+    </View>
+  ) : null;
+
+  let list: React.ReactNode;
+  if (source.length === 0 && error) {
+    list = (
+      <Empty
+        icon="offline"
+        beside={beside}
+        title={tr.home.unreachable}
+        body={tr.reports.unreachable}
+        action={tr.common.retry}
+        onAction={load}
+      />
+    );
+  } else if (!loaded && source.length === 0) {
+    list = (
+      <View style={[styles.cells, { gap }]}>
+        {Array.from({ length: rows * 3 }, (_, i) => (
+          <View key={i} style={cells(rows)}>
+            <Skeleton height={92} r={24} />
+          </View>
+        ))}
+      </View>
+    );
+  } else if (source.length === 0) {
+    const [title, body] =
+      scope === 'mine'
+        ? [tr.reports.emptyTitle, tr.reports.emptyBody]
+        : tr.home.feedEmpty(city.name).all;
+    list = (
+      <Empty
+        scene={scope === 'mine' ? 'reports' : 'city'}
+        beside={beside}
+        title={title}
+        body={body}
+        action={scope === 'mine' ? tr.home.first : tr.home.report}
+        actionIcon="camera"
+        onAction={report}
+        secondary={
+          scope === 'mine'
+            ? { label: tr.reports.seeCity(city.name), onPress: () => pickScope('community') }
+            : undefined
+        }
+      />
+    );
+  } else {
+    list = (
       <View style={{ gap: space.lg }}>
-        <T v="h1" accessibilityRole="header">
-          {tr.reports.title}
-        </T>
-        <OutboxCard kind="citizen" />
-        <Segmented
-          label={tr.reports.title}
-          value={scope}
-          onChange={pickScope}
-          options={[
-            { key: 'mine', label: tr.reports.mine, icon: 'user' },
-            { key: 'community', label: city.name, icon: 'city' },
-          ]}
-        />
+        <View style={[styles.tools, beside && { gap: gutter }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityLabel={tr.reports.filterLabel}
+            style={{ flex: 1, marginHorizontal: -gutter }}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: gutter }}
+          >
+            {FILTERS.map((f) => (
+              <Chip
+                key={f}
+                label={tr.reports.filters[f]}
+                // With older reports still to load, a count would be of this page only
+                count={more ? undefined : counts[f]}
+                on={f === filter}
+                onPress={() => setFilter(f)}
+              />
+            ))}
+          </ScrollView>
+          {beside ? tools : null}
+        </View>
 
-        {error ? <Banner icon="offline" text={tr.common.slow} onPress={load} /> : null}
-
-        {isLoading && source.length === 0 ? (
-          <View style={{ gap: space.md }}>
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} height={92} r={24} />
+        {found.length === 0 ? (
+          <Empty
+            icon="search"
+            beside={beside}
+            title={tr.reports.noMatch}
+            body={tr.reports.noMatchBody}
+            action={more ? tr.reports.older : tr.reports.clear}
+            onAction={
+              more
+                ? loadMore
+                : () => {
+                    setQuery('');
+                    setFilter('all');
+                  }
+            }
+          />
+        ) : shape === 'grid' ? (
+          <Tiles reports={found} onOpen={open} columns={Math.max(2, columns)} />
+        ) : (
+          <View style={[styles.cells, { gap }]}>
+            {found.map((r) => (
+              <View key={reportIdOf(r)} style={cells(rows)}>
+                <ReportCard report={r} onPress={() => open(r)} />
+              </View>
             ))}
           </View>
-        ) : source.length === 0 ? (
-          scope === 'mine' ? (
-            <Empty
-              scene="reports"
-              title={tr.reports.emptyTitle}
-              body={tr.reports.emptyBody}
-              action={tr.home.first}
-              actionIcon="camera"
-              onAction={() => router.navigate('/(citizen)/tabs/report')}
-              secondary={{
-                label: tr.reports.seeCity(city.name),
-                onPress: () => pickScope('community'),
-              }}
-            />
-          ) : (
-            <Empty
-              scene="city"
-              title={tr.home.feedEmpty(city.name).all[0]}
-              body={tr.home.feedEmpty(city.name).all[1]}
-              action={tr.home.report}
-              actionIcon="camera"
-              onAction={() => router.navigate('/(citizen)/tabs/report')}
-            />
-          )
-        ) : (
-          <>
-            {source.length >= SEARCH_FROM || more || query ? (
-              <Field
-                label={tr.reports.search}
-                icon="search"
-                value={query}
-                onChangeText={setQuery}
-                autoCorrect={false}
-                returnKeyType="search"
-              />
-            ) : null}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              accessibilityLabel={tr.reports.filterLabel}
-              style={{ marginHorizontal: -space.xl }}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl }}
-            >
-              {FILTERS.map((f) => (
-                <Chip
-                  key={f}
-                  label={tr.reports.filters[f]}
-                  count={counts[f]}
-                  on={f === filter}
-                  onPress={() => setFilter(f)}
-                />
-              ))}
-            </ScrollView>
-            <View style={styles.tools}>
-              <Menu
-                label={tr.reports.sort}
-                value={sort}
-                onChange={setSort}
-                options={SORTS.map((key) => ({ key, label: tr.reports.sorts[key] }))}
-              >
-                {(show) => (
-                  <Press
-                    onPress={show}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${tr.reports.sort}, ${tr.reports.sorts[sort]}`}
-                    style={styles.sort}
-                  >
-                    <Icon name="sort" size={20} />
-                    <T v="label">{tr.reports.sorts[sort]}</T>
-                  </Press>
-                )}
-              </Menu>
-              <IconButton
-                icon={layout === 'list' ? 'grid' : 'list'}
-                label={layout === 'list' ? tr.reports.asGrid : tr.reports.asList}
-                variant="plain"
-                onPress={flip}
-              />
-            </View>
-
-            {found.length === 0 ? (
-              <Empty
-                icon="search"
-                title={tr.reports.noMatch}
-                body={tr.reports.noMatchBody}
-                action={more ? tr.reports.older : tr.reports.clear}
-                onAction={
-                  more
-                    ? loadMore
-                    : () => {
-                        setQuery('');
-                        setFilter('all');
-                      }
-                }
-              />
-            ) : layout === 'grid' ? (
-              <Grid reports={found} onOpen={open} />
-            ) : (
-              <View style={{ gap: space.md }}>
-                {found.map((r) => (
-                  <ReportCard key={reportIdOf(r)} report={r} onPress={() => open(r)} />
-                ))}
-              </View>
-            )}
-            {more && found.length ? (
-              <Button
-                label={tr.common.seeAll}
-                variant="tonal"
-                onPress={loadMore}
-                state={isLoading ? 'loading' : 'idle'}
-                style={{ backgroundColor: c.surface }}
-                full
-              />
-            ) : null}
-          </>
         )}
+        {more && found.length ? (
+          <Button
+            label={tr.home.more}
+            variant="tonal"
+            onPress={loadMore}
+            state={isLoading ? 'loading' : 'idle'}
+            style={{ alignSelf: beside ? 'center' : 'stretch' }}
+          />
+        ) : null}
       </View>
-    </Screen>
-  );
-}
+    );
+  }
 
-/** Square photos with their words below, so the photo itself stays clear. */
-function Grid({ reports, onOpen }: { reports: AnyReport[]; onOpen: (r: AnyReport) => void }) {
-  const tr = useT();
-  const c = useTheme();
-  const { width } = useWindowDimensions();
-  const cols = width >= 700 ? 3 : 2;
   return (
-    <View style={styles.grid}>
-      {reports.map((r) => {
-        const uri = cardPhoto(r);
-        const place = r.address || typeLabel(tr, r.type);
-        const status = tr.status[(r.status ?? 'pending') as 'pending'];
-        return (
-          <Press
-            key={reportIdOf(r)}
-            onPress={() => onOpen(r)}
-            accessibilityRole="button"
-            accessibilityLabel={`${place}, ${status}`}
-            style={{ width: `${100 / cols - 2}%`, borderRadius: radius.card }}
-          >
-            <View style={[styles.tile, { backgroundColor: c.surface2 }]}>
-              {uri ? (
-                <Image source={{ uri }} style={StyleSheet.absoluteFill} />
-              ) : (
-                <Icon name="bin" size={36} color={c.muted} />
-              )}
-            </View>
-            <View style={{ paddingHorizontal: 4, paddingTop: 8, paddingBottom: 6 }}>
-              <T v="label" numberOfLines={1}>
-                {place}
+    <FieldPage
+      withNav
+      refreshing={isLoading}
+      onRefresh={load}
+      actions={
+        <>
+          <ThemeButton />
+          <Avatar onPress={() => router.navigate('/(citizen)/tabs/profile')} />
+        </>
+      }
+      field={
+        <View style={{ gap: space.lg }}>
+          <View style={beside ? styles.headBeside : { gap: space.lg }}>
+            <View style={[styles.title, beside && { flex: 1 }]}>
+              <T v="h1" accessibilityRole="header" style={{ flex: 1 }}>
+                {scope === 'mine' ? tr.reports.title : tr.home.feed(city.name)}
               </T>
-              <T v="caption" muted numberOfLines={1}>
-                {status} · {timeAgo(tr, r.completedAt ?? r.updatedAt ?? r.createdAt)}
-              </T>
+              {beside ? null : tools}
             </View>
-          </Press>
-        );
-      })}
-    </View>
+            {oneLine ? search : null}
+            <View style={beside && styles.scope}>
+              <Segmented
+                label={tr.reports.whose}
+                value={scope}
+                onChange={pickScope}
+                options={[
+                  { key: 'mine', label: tr.reports.mine, icon: 'user' },
+                  { key: 'community', label: city.name, icon: 'city' },
+                ]}
+              />
+            </View>
+          </View>
+          {oneLine ? null : search}
+        </View>
+      }
+    >
+      <OutboxCard kind="citizen" />
+      {error && source.length ? (
+        <Banner icon="offline" text={tr.common.slow} onPress={load} />
+      ) : null}
+      {list}
+    </FieldPage>
   );
 }
 
 const styles = StyleSheet.create({
-  tools: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: -space.sm,
-  },
+  headBeside: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  scope: { width: 280 },
+  search: { width: 320 },
+  title: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  tools: { flexDirection: 'row', alignItems: 'center' },
   sort: {
+    minWidth: 44,
     height: 44,
-    paddingRight: 14,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
   },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, justifyContent: 'space-between' },
-  tile: {
-    aspectRatio: 1,
-    borderRadius: radius.card,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  cells: { flexDirection: 'row', flexWrap: 'wrap' },
 });

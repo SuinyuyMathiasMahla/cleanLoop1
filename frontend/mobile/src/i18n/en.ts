@@ -224,6 +224,8 @@ export const en = {
   reports: {
     title: 'Your reports',
     mine: 'Mine',
+    whose: 'Whose reports',
+    unreachable: 'Reports appear here once you are online.',
     count: (n: number) => plural(n, 'report', 'reports'),
     emptyTitle: 'No reports yet',
     emptyBody: 'Each report you send gets a card here, with its photo and the step it has reached.',

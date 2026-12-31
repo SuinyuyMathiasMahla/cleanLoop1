@@ -336,18 +336,21 @@ export function NeighbourFeed({
   );
 }
 
-/** Reports on the page's columns. */
-function Tiles({
+/** Reports on the page's columns, or on as many as asked for. */
+export function Tiles({
   reports,
   onOpen,
+  columns,
   children,
 }: {
   reports: AnyReport[];
+  columns?: number;
   onOpen?: (r: AnyReport) => void;
   /** Takes the room a short row leaves. */
   children?: React.ReactNode;
 }) {
-  const { column, gap } = useGrid();
+  const { width, column: usual, gap } = useGrid();
+  const column = columns ? Math.floor((width - gap * (columns - 1)) / columns) : usual;
   return (
     <View style={[styles.tiles, { gap }]}>
       {reports.map((r) => (
@@ -623,7 +626,7 @@ const styles = StyleSheet.create({
   track: { maxWidth: 480, marginTop: space.lg },
   center: { alignItems: 'center', justifyContent: 'center' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap' },
-  tile: { padding: TILE_PAD, borderRadius: radius.card },
+  tile: { padding: TILE_PAD, borderRadius: radius.card, alignSelf: 'stretch' },
   noPhoto: { borderRadius: radius.md },
   tileWords: { gap: 4, paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm },
   tileStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -316,9 +316,27 @@ export function Empty({
   beside?: boolean;
 }) {
   const c = useTheme();
+  const wide = !!beside;
+  // With room beside, the buttons are as wide as their words; in a narrow card they fill it
+  const actions =
+    (action && onAction) || secondary ? (
+      <View style={[{ gap: space.sm, marginTop: space.lg }, wide && styles.emptyActions]}>
+        {action && onAction ? (
+          <Button label={action} icon={actionIcon} onPress={onAction} full={!wide} />
+        ) : null}
+        {secondary ? (
+          <Button
+            label={secondary.label}
+            onPress={secondary.onPress}
+            variant="tonal"
+            full={!wide}
+          />
+        ) : null}
+      </View>
+    ) : null;
   return (
     <Card style={scene ? styles.emptyScene : undefined}>
-      {scene && beside ? (
+      {scene && wide ? (
         <View style={styles.emptyBeside}>
           <View style={{ width: '40%' }}>
             <Scene name={scene} />
@@ -332,6 +350,7 @@ export function Empty({
                 {body}
               </T>
             ) : null}
+            {actions}
           </View>
         </View>
       ) : scene ? (
@@ -366,28 +385,11 @@ export function Empty({
                 {body}
               </T>
             ) : null}
+            {wide ? actions : null}
           </View>
         </View>
       )}
-      {action && onAction ? (
-        <Button
-          label={action}
-          icon={actionIcon}
-          onPress={onAction}
-          variant="primary"
-          full
-          style={{ marginTop: space.lg }}
-        />
-      ) : null}
-      {secondary ? (
-        <Button
-          label={secondary.label}
-          onPress={secondary.onPress}
-          variant="tonal"
-          full
-          style={{ marginTop: space.sm }}
-        />
-      ) : null}
+      {wide ? null : actions}
     </Card>
   );
 }
@@ -733,6 +735,7 @@ const styles = StyleSheet.create({
   count: { right: 10, backgroundColor: brand.white },
   emptyScene: { padding: 12 },
   emptyBeside: { flexDirection: 'row', alignItems: 'center', gap: 28 },
+  emptyActions: { flexDirection: 'row', flexWrap: 'wrap' },
   emptyWords: {
     alignItems: 'center',
     gap: 6,

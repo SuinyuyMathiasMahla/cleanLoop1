@@ -236,6 +236,8 @@ export const fr: Dict = {
   reports: {
     title: 'Vos signalements',
     mine: 'Les miens',
+    whose: 'Quels signalements',
+    unreachable: 'Les signalements s’afficheront dès que le réseau revient.',
     count: (n: number) => plural(n, 'signalement', 'signalements'),
     emptyTitle: 'Aucun signalement',
     emptyBody: 'Chaque signalement envoyé aura sa carte ici, avec sa photo et l’étape atteinte.',

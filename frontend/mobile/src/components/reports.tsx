@@ -46,7 +46,7 @@ export function ReportCard({ report, onPress }: { report: AnyReport; onPress?: (
         <Thumb uri={cardPhoto(report)} size={54} round />
       </StepRing>
       <View style={{ flex: 1, gap: 2 }}>
-        <T v="title" numberOfLines={1}>
+        <T v="title" numberOfLines={2}>
           {place}
         </T>
         <T v="small" numberOfLines={1}>
@@ -146,7 +146,14 @@ export function Said({ children }: { children: string }) {
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', gap: 14, alignItems: 'center', padding: 12, paddingRight: 14 },
+  row: {
+    flexDirection: 'row',
+    gap: 14,
+    alignItems: 'center',
+    padding: 12,
+    paddingRight: 14,
+    flexGrow: 1,
+  },
   step: { flexDirection: 'row', gap: 14 },
   dot: { width: 36, height: 36, borderRadius: 18 },
   line: { width: 2, flex: 1, marginVertical: 4, borderRadius: 1 },
