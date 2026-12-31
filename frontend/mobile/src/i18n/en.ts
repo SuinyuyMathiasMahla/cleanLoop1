@@ -109,6 +109,8 @@ export const en = {
       'You get an alert, and can see the before and after photos.',
     ],
     first: 'Send your first report',
+    joinTitle: 'Follow every report you send',
+    joinBody: 'With an account you see each step, and get an alert when the place is clean.',
     quietTitle: 'No cleanups nearby yet',
     quietBody: 'Your report could be the first one crews clean here.',
     feedEmptyGuest: (city: string) => `Cleanups in ${city} will appear here as crews finish them.`,

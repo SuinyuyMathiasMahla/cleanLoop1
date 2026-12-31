@@ -22,6 +22,26 @@ import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { initialsOf } from '@/utils/format';
 
+/** The person's initials, opening their profile. */
+export function Avatar({ onPress }: { onPress: () => void }) {
+  const c = useTheme();
+  const tr = useT();
+  const user = useAuthStore((s) => s.user);
+  if (!user) return null;
+  return (
+    <Press
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={tr.common.profile}
+      style={[styles.avatar, { backgroundColor: c.avatar }]}
+    >
+      <T v="title" color={c.onAvatar}>
+        {initialsOf(user.name)}
+      </T>
+    </Press>
+  );
+}
+
 /** Slim header for the main screens: logo, theme switch, avatar. */
 export function BrandHeader({
   right,
@@ -30,9 +50,6 @@ export function BrandHeader({
   right?: React.ReactNode;
   onAvatar?: () => void;
 }) {
-  const c = useTheme();
-  const tr = useT();
-  const user = useAuthStore((s) => s.user);
   return (
     <View style={styles.header}>
       <View style={styles.brand}>
@@ -42,18 +59,7 @@ export function BrandHeader({
       <View style={styles.actions}>
         {right}
         <ThemeButton />
-        {user && onAvatar ? (
-          <Press
-            onPress={onAvatar}
-            accessibilityRole="button"
-            accessibilityLabel={tr.common.profile}
-            style={[styles.avatar, { backgroundColor: c.avatar }]}
-          >
-            <T v="title" color={c.onAvatar}>
-              {initialsOf(user.name)}
-            </T>
-          </Press>
-        ) : null}
+        {onAvatar ? <Avatar onPress={onAvatar} /> : null}
       </View>
     </View>
   );

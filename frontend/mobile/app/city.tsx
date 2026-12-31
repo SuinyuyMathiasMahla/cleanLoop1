@@ -9,6 +9,7 @@ import { Icon, Press, T, haptic } from '@/ui/core';
 import { RingMark, Wordmark } from '@/ui/Logo';
 import { LangButton, ThemeButton } from '@/ui/Switchers';
 import { CityPicture } from '@/components/CityPicture';
+import { gutterFor, ROOMY } from '@/ui/grid';
 import { useCityStore } from '@/store/cityStore';
 import { useLangStore, useT } from '@/i18n';
 import { useTheme } from '@/theme/theme';
@@ -24,8 +25,6 @@ type Search =
 
 /** From this width, and wider than tall, the question and the cities stand side by side. */
 const SIDE_BY_SIDE = 700;
-/** From this width up there is room for pictures side by side. */
-const ROOMY = 520;
 /** The question's part of the screen: of its width side by side, else at least of its height. */
 const FIELD = { width: 0.42, height: 0.5, roomyHeight: 0.42 };
 /** Up to this many cities are known by their pictures; more are read down a list of names. */
@@ -33,12 +32,6 @@ const PICTURES = 2;
 /** The widest a line of text and a city card get. */
 const MEASURE = 420;
 const CARD = 440;
-
-/** The margin every edge on the page lines up with. */
-function gutterFor(width: number) {
-  if (width < ROOMY) return space.xl;
-  return width < 1000 ? 40 : Math.min(88, Math.round(width * 0.045));
-}
 
 /**
  * The first screen of a new install: which city the person is in, found from the phone's
@@ -288,7 +281,7 @@ function CityCard({
       accessibilityLabel={`${city.name}, ${sub}${on ? `, ${tr.city.on}` : ''}`}
     >
       <View style={picture ? styles.picture : styles.thumb}>
-        <CityPicture city={city} clear credit={picture} />
+        <CityPicture city={city} credit={picture} />
       </View>
       <View style={[styles.caption, picture && styles.captionBelow]}>
         <View style={{ flex: 1, gap: 2 }}>

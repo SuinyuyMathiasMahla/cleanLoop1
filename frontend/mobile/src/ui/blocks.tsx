@@ -302,6 +302,7 @@ export function Empty({
   secondary,
   icon,
   scene,
+  beside,
 }: {
   title: string;
   body?: string;
@@ -311,11 +312,29 @@ export function Empty({
   secondary?: { label: string; onPress: () => void };
   icon?: IconName;
   scene?: SceneName;
+  /** The scene next to the words, where there is the width for both. */
+  beside?: boolean;
 }) {
   const c = useTheme();
   return (
     <Card style={scene ? styles.emptyScene : undefined}>
-      {scene ? (
+      {scene && beside ? (
+        <View style={styles.emptyBeside}>
+          <View style={{ width: '40%' }}>
+            <Scene name={scene} />
+          </View>
+          <View style={{ flex: 1, gap: 6 }}>
+            <T v="h2" accessibilityRole="header">
+              {title}
+            </T>
+            {body ? (
+              <T v="body" muted style={{ maxWidth: 400 }}>
+                {body}
+              </T>
+            ) : null}
+          </View>
+        </View>
+      ) : scene ? (
         <>
           <Scene name={scene} />
           <View style={styles.emptyWords}>
@@ -713,6 +732,7 @@ const styles = StyleSheet.create({
   wide: { width: '100%' },
   count: { right: 10, backgroundColor: brand.white },
   emptyScene: { padding: 12 },
+  emptyBeside: { flexDirection: 'row', alignItems: 'center', gap: 28 },
   emptyWords: {
     alignItems: 'center',
     gap: 6,
