@@ -177,11 +177,16 @@ test.describe('citizen', () => {
     await page.getByRole('textbox', { name: 'Search a place or code' }).fill('nowhere');
     await expect(page.getByRole('heading', { name: 'No report matches' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear the search' }).click();
-    // A laptop starts with photos; the list is one tap away, and back
+    // A phone starts with a list and a laptop with photos, until the person chooses
+    await page.setViewportSize({ width: 412, height: 915 });
+    await expect(page.getByRole('button', { name: 'Show as photos' })).toBeVisible();
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.getByRole('button', { name: 'Show as a list' }).click();
     await expect(waiting).toBeVisible();
     await page.getByRole('button', { name: 'Show as photos' }).click();
     await expect(waiting).toBeVisible();
+    await page.setViewportSize({ width: 412, height: 915 });
+    await expect(page.getByRole('button', { name: 'Show as a list' })).toBeVisible();
   });
 
   test('Alerts opens the report a thread is about and marks it read', async ({ page }) => {
@@ -215,6 +220,7 @@ test.describe('citizen with no reports', () => {
     const onSite = page
       .getByText('The crew has arrived and is cleaning up.')
       .filter({ visible: true });
+    await page.setViewportSize({ width: 1366, height: 900 });
     await expect(onSite).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(onSite).toHaveCount(0);
