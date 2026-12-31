@@ -208,7 +208,10 @@ test.describe('citizen with no reports', () => {
     await signInMobile(page, 'citizen@preview.test');
     await expect(page.getByRole('heading', { name: 'How a report travels' })).toBeVisible();
     // A laptop has the width for all four steps; a phone opens them one at a time
-    const onSite = page.getByText('The crew has arrived and is cleaning up.');
+    // The guest's Home, hidden behind this one, has the same words
+    const onSite = page
+      .getByText('The crew has arrived and is cleaning up.')
+      .filter({ visible: true });
     await expect(onSite).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(onSite).toHaveCount(0);
