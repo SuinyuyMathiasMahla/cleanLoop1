@@ -132,7 +132,7 @@ export function DashboardPage() {
           aria-label={tr.board.wards}
         >
           <Chip
-            label={tr.board.allBuea}
+            label={tr.board.allWards}
             on={!ward}
             count={reports.length}
             onClick={() => setWard(null)}
