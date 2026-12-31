@@ -6,7 +6,7 @@ import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Confirm, Modal } from '../components/common/Modal';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
-import { Avatar, Banner, NumberTile, Page, PageHead } from '../ui/blocks';
+import { Avatar, Banner, Page, PageHead } from '../ui/blocks';
 import { Icon, useShake } from '../ui/core';
 import { ago, Dict, useT } from '../i18n';
 
@@ -213,43 +213,32 @@ export function CrewPage() {
   const openTasks = crew.reduce((n, c) => n + (c.activeTasks ?? 0), 0);
 
   return (
-    <Page>
-      <PageHead
-        title={tr.crew.title}
-        sub={tr.crew.sub(total || crew.length)}
-        actions={
-          <Button
-            size="sm"
-            icon="userPlus"
-            onClick={() => {
-              clearError();
-              setAdding(true);
-            }}
-          >
-            {tr.crew.add}
-          </Button>
-        }
-      />
-
+    <Page
+      head={
+        <PageHead
+          title={tr.crew.title}
+          sub={[
+            tr.crew.sub(total || crew.length),
+            crew.length && tr.crew.now(activeCount, openTasks),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          actions={
+            <Button
+              size="sm"
+              icon="userPlus"
+              onClick={() => {
+                clearError();
+                setAdding(true);
+              }}
+            >
+              {tr.crew.add}
+            </Button>
+          }
+        />
+      }
+    >
       {error && crew.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
-
-      {(isLoading || crew.length > 0) && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <NumberTile label={tr.crew.members} value={total || crew.length} loading={isLoading} />
-          <NumberTile label={tr.status.active} value={activeCount} loading={isLoading} />
-          <NumberTile
-            label={tr.status.inactive}
-            value={Math.max(0, crew.length - activeCount)}
-            loading={isLoading}
-          />
-          <NumberTile
-            label={tr.crew.openTasks}
-            value={openTasks}
-            loading={isLoading}
-            strong={openTasks > 0}
-          />
-        </div>
-      )}
 
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -301,7 +290,9 @@ export function CrewPage() {
                   >
                     {m.activeTasks ?? 0}
                   </p>
-                  <p className="mt-1 text-xs font-semibold text-muted">{tr.crew.tasksOpen}</p>
+                  <p className="mt-1 text-xs font-semibold text-muted">
+                    {tr.crew.tasksOpen(m.activeTasks ?? 0)}
+                  </p>
                 </div>
                 <div className="flex gap-1">
                   <IconButton

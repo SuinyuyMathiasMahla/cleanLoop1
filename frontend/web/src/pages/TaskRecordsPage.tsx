@@ -6,7 +6,7 @@ import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
-import { Avatar, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Icon, shortId } from '../ui/core';
 import { fmtDateTime, typeLabel, useT } from '../i18n';
 import { fetchAll } from '../utils/paging';
@@ -111,31 +111,26 @@ export function TaskRecordsPage() {
   const filtered = !!(search || status);
 
   return (
-    <Page>
-      <PageHead
-        title={tr.records.title}
-        sub={tr.records.sub}
-        actions={
-          <Button
-            variant="tonal"
-            size="sm"
-            icon="refresh"
-            isLoading={loading}
-            onClick={() => void load()}
-          >
-            {tr.common.refresh}
-          </Button>
-        }
-      />
-
-      {(loading || tasks.length > 0) && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <NumberTile label={tr.records.tasks} value={tasks.length} loading={loading} />
-          <NumberTile label={tr.records.linked} value={linkedCount} loading={loading} />
-          <NumberTile label={tr.records.completed} value={completed} loading={loading} strong />
-        </div>
-      )}
-
+    <Page
+      head={
+        <PageHead
+          title={tr.records.title}
+          headline={tasks.length ? tr.records.doneOf(completed, tasks.length) : undefined}
+          sub={tasks.length ? tr.records.linkedTo(linkedCount) : tr.records.sub}
+          actions={
+            <Button
+              variant="tonal"
+              size="sm"
+              icon="refresh"
+              isLoading={loading}
+              onClick={() => void load()}
+            >
+              {tr.common.refresh}
+            </Button>
+          }
+        />
+      }
+    >
       <section aria-label={tr.records.activity} className="space-y-4">
         {(loading || tasks.length > 0) && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -292,7 +287,7 @@ export function TaskRecordsPage() {
                       <span className="text-xs text-muted">{tr.records.noCompanions}</span>
                     )}
                   </Td>
-                  <Td className="whitespace-nowrap text-xs !align-top">
+                  <Td className="text-xs !align-top sm:whitespace-nowrap">
                     <p className="flex items-center gap-1.5">
                       <Icon name="calendar" size={16} className="text-muted" />
                       {fmtDateTime(tr, t.scheduledAt)}

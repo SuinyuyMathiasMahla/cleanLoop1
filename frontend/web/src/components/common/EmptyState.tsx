@@ -19,7 +19,9 @@ export function EmptyState({ title, description, icon = 'box', action }: Props) 
       </div>
       <h3 className="h2">{title}</h3>
       {description && (
-        <p className="mt-2 max-w-sm text-base leading-relaxed text-muted">{description}</p>
+        <p className="mt-2 max-w-md text-balance text-base leading-relaxed text-muted">
+          {description}
+        </p>
       )}
       {action && <div className="mt-6">{action}</div>}
     </div>

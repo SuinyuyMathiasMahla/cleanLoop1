@@ -4,14 +4,13 @@ import { useAuthStore } from '../store/authStore';
 import { Button, ButtonState, IconButton } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Banner } from '../ui/blocks';
-import { Icon, IconName, useShake } from '../ui/core';
+import { Icon, useShake } from '../ui/core';
 import { RingMark, Wordmark } from '../ui/Logo';
 import { LangSwitch, ThemeSwitch } from '../ui/Switchers';
 import { useT } from '../i18n';
 import fako from '../assets/fako.jpg';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const STEPS: IconName[] = ['camera', 'crew', 'checkCircle'];
 
 export function LoginPage() {
   const tr = useT();
@@ -56,107 +55,99 @@ export function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-screen overflow-x-clip bg-bg lg:grid-cols-[1.05fr_1fr]">
-      <aside
-        className="relative flex min-h-[260px] flex-col justify-between overflow-hidden bg-forest bg-cover bg-center p-6 text-white sm:p-10 lg:min-h-screen lg:p-12"
-        style={{
-          backgroundImage: `linear-gradient(rgba(12,24,16,.55), rgba(12,24,16,.78)), url(${fako})`,
-        }}
-      >
-        <div className="flex items-center gap-3">
-          <RingMark size={36} className="text-white" />
-          <Wordmark size={24} />
-        </div>
-        <div className="max-w-lg">
-          <h2 className="text-[36px] font-extrabold leading-[1.02] tracking-display sm:text-[48px]">
-            {tr.login.hero}
-          </h2>
-          <ol className="mt-8 hidden space-y-4 lg:block">
-            {tr.login.steps.map((s, i) => (
-              <li key={i} className="flex items-start gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/12 backdrop-blur">
-                  <Icon name={STEPS[i]} size={22} />
-                </span>
-                <div>
-                  <p className="text-base font-bold">{s.title}</p>
-                  <p className="text-sm text-white/75">{s.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <p className="hidden text-xs text-white/55 lg:block">{tr.login.credit}</p>
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-bg md:grid md:grid-cols-[0.8fr_1fr]">
+      {/* The city on its own: names and words stand beside the picture, never on it. */}
+      <aside className="relative hidden bg-forest md:block">
+        <img src={fako} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <p className="absolute bottom-4 left-4 rounded-full bg-white px-3 py-1 text-xs text-black">
+          {tr.login.credit}
+        </p>
       </aside>
 
-      <main className="flex flex-col px-5 py-6 sm:px-10">
-        <div className="flex justify-end gap-2">
-          <LangSwitch />
-          <ThemeSwitch />
-        </div>
-        <div className="flex flex-1 items-center justify-center py-10">
+      <main className="flex flex-1 flex-col">
+        <header className="flex h-16 items-center gap-2 px-5 max-md:field sm:px-10">
+          <div className="flex items-center gap-2 md:hidden">
+            <RingMark size={26} />
+            <Wordmark size={21} />
+          </div>
+          <div className="ml-auto flex gap-2">
+            <LangSwitch />
+            <ThemeSwitch />
+          </div>
+        </header>
+        <div className="flex flex-1 flex-col md:justify-center md:px-8 md:pb-16">
           <form
             onSubmit={submit}
             noValidate
-            className={`w-full max-w-sm ${shakeClass}`}
+            className={`w-full md:mx-auto md:max-w-md ${shakeClass}`}
             onAnimationEnd={onAnimationEnd}
           >
-            <h1 className="text-[40px] font-extrabold leading-[1.02] tracking-display">
-              {tr.login.title}
-            </h1>
-            <p className="mt-3 text-base text-muted">{tr.login.sub}</p>
-
-            {error && (
-              <div className="mt-6">
-                <Banner tone="error">{error}</Banner>
+            <div className="rounded-b-hero px-5 pb-8 pt-4 max-md:field sm:px-10 md:p-0">
+              <div className="mx-auto w-full max-w-md md:mx-0">
+                <div className="mb-8 hidden items-center gap-3 md:flex">
+                  <RingMark size={36} />
+                  <Wordmark size={26} />
+                </div>
+                <h1 className="text-[36px] font-extrabold leading-[1.02] tracking-display md:text-[44px]">
+                  {tr.login.title}
+                </h1>
+                <p className="mt-3 text-base text-muted">{tr.login.sub}</p>
               </div>
-            )}
-
-            <div className="mt-8 space-y-5">
-              <Input
-                label={tr.login.email}
-                type="email"
-                icon="mail"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                error={errs.email}
-                showError={tried}
-                autoComplete="email"
-                autoFocus
-                required
-              />
-              <Input
-                label={tr.login.password}
-                type={show ? 'text' : 'password'}
-                icon="lock"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                error={errs.password}
-                showError={tried}
-                autoComplete="current-password"
-                required
-                right={
-                  <IconButton
-                    icon={show ? 'eyeOff' : 'eye'}
-                    label={show ? tr.common.hide : tr.common.show}
-                    size="sm"
-                    onClick={() => setShow(!show)}
-                  />
-                }
-              />
-              <Button
-                type="submit"
-                size="lg"
-                full
-                state={state === 'idle' && isLoading ? 'loading' : state}
-              >
-                {tr.login.submit}
-              </Button>
             </div>
+            <div className="mx-auto w-full max-w-md px-5 sm:px-0">
+              {error && (
+                <div className="mt-6">
+                  <Banner tone="error">{error}</Banner>
+                </div>
+              )}
 
-            <p className="mt-8 flex items-start gap-2 text-sm text-muted">
-              <Icon name="shield" size={18} className="mt-0.5" />
-              {tr.login.note}
-            </p>
+              <div className="mt-8 space-y-5">
+                <Input
+                  label={tr.login.email}
+                  type="email"
+                  icon="mail"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  error={errs.email}
+                  showError={tried}
+                  autoComplete="email"
+                  autoFocus
+                  required
+                />
+                <Input
+                  label={tr.login.password}
+                  type={show ? 'text' : 'password'}
+                  icon="lock"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  error={errs.password}
+                  showError={tried}
+                  autoComplete="current-password"
+                  required
+                  right={
+                    <IconButton
+                      icon={show ? 'eyeOff' : 'eye'}
+                      label={show ? tr.common.hide : tr.common.show}
+                      size="sm"
+                      onClick={() => setShow(!show)}
+                    />
+                  }
+                />
+                <Button
+                  type="submit"
+                  size="lg"
+                  full
+                  state={state === 'idle' && isLoading ? 'loading' : state}
+                >
+                  {tr.login.submit}
+                </Button>
+              </div>
+
+              <p className="mt-8 flex items-start gap-2 text-sm text-muted">
+                <Icon name="shield" size={18} className="mt-0.5" />
+                {tr.login.note}
+              </p>
+            </div>
           </form>
         </div>
       </main>

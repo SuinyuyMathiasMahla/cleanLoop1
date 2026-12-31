@@ -2,40 +2,51 @@ import React from 'react';
 import clsx from 'clsx';
 import { Icon, IconName, Tip } from './core';
 
-/** The top of every page: a small overline, a heavy title, one line, and the actions. */
+/**
+ * What the forest field at the top of a page says: its title, one line and the actions. A page
+ * whose point is a figure gives a `headline`, and the title steps back above it.
+ */
 export function PageHead({
-  overline,
   title,
+  headline,
   sub,
   actions,
+  children,
 }: {
-  overline?: string;
   title: string;
+  headline?: React.ReactNode;
   sub?: React.ReactNode;
   actions?: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        {overline && <p className="eyebrow mb-2">{overline}</p>}
-        <h1 className="h1">{title}</h1>
-        {sub && <p className="mt-2 text-base text-muted">{sub}</p>}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className={headline ? 'text-lg font-bold text-muted' : 'h1'}>{title}</h1>
+          {headline && (
+            <p className="mt-2 text-balance text-[32px] font-extrabold leading-[1.05] tracking-display sm:text-[44px]">
+              {headline}
+            </p>
+          )}
+          {sub && <p className="mt-2 max-w-xl text-base text-muted">{sub}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {children}
     </div>
   );
 }
 
-export function Page({ children, className }: { children: React.ReactNode; className?: string }) {
+/** A page: its head on the forest field, which meets the rail and the bar, and the rest below. */
+export function Page({ head, children }: { head: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div
-      className={clsx(
-        'mx-auto w-full max-w-[1400px] space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8',
-        className,
-      )}
-    >
-      {children}
-    </div>
+    <>
+      <div className="field rounded-b-hero">
+        <div className="column-page pb-7 pt-3 sm:pb-8">{head}</div>
+      </div>
+      <div className="column-page space-y-6 py-6 lg:py-8">{children}</div>
+    </>
   );
 }
 
@@ -112,62 +123,6 @@ export function Banner({
       <span className="min-w-0 flex-1">{children}</span>
       {action}
     </div>
-  );
-}
-
-/** A big number with its label. On phones it is one slim line, so figures never push the list down. */
-export function NumberTile({
-  value,
-  label,
-  hint,
-  loading,
-  tip,
-  strong,
-}: {
-  value: React.ReactNode;
-  label: string;
-  hint?: string;
-  loading?: boolean;
-  tip?: string;
-  strong?: boolean;
-}) {
-  const body = (
-    <div
-      className={clsx(
-        'flex h-full items-center justify-between gap-3 rounded-field px-5 py-3 sm:block sm:rounded-card sm:p-5',
-        strong ? 'bg-hero text-hero-on' : 'bg-surface',
-      )}
-    >
-      <p className={clsx('text-sm font-semibold', strong ? 'text-white/80' : 'text-muted')}>
-        {label}
-      </p>
-      {loading ? (
-        <div className="skeleton h-7 w-12 sm:mt-3 sm:h-10 sm:w-16" />
-      ) : (
-        <p className="text-2xl font-extrabold sm:mt-2 sm:text-[40px] leading-none tracking-display tabular-nums">
-          {value}
-        </p>
-      )}
-      {hint && (
-        <p
-          className={clsx(
-            'hidden text-xs sm:mt-2 sm:block',
-            strong ? 'text-white/70' : 'text-muted',
-          )}
-        >
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-  return tip ? (
-    <Tip label={tip} className="block w-full">
-      <div className="w-full" tabIndex={0}>
-        {body}
-      </div>
-    </Tip>
-  ) : (
-    body
   );
 }
 

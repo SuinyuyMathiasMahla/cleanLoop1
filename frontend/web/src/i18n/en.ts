@@ -73,15 +73,6 @@ export const en = {
   recipients: { all_citizens: 'Citizens', all_crew: 'Crew', all_users: 'Everyone' },
   map: { open: 'Open report', legend: 'Map key' },
   login: {
-    hero: 'Every report, followed until the street is clean.',
-    steps: [
-      { title: 'Citizens send a photo', text: 'Reports arrive with the place pinned.' },
-      { title: 'You send a crew', text: 'The nearest crew is suggested for each report.' },
-      {
-        title: 'Crews clean and prove it',
-        text: 'An after photo closes the loop and the citizen is told.',
-      },
-    ],
     credit: 'Photo: Mount Cameroon, Baker landry, CC BY 4.0',
     title: 'Sign in',
     sub: 'Manage reports, crews and announcements.',
@@ -106,15 +97,11 @@ export const en = {
     title: 'Today',
     subWaiting: (c: number) => `${n(c, 'report is', 'reports are')} waiting for a crew.`,
     subClear: 'Every report has a crew. Nothing is waiting.',
-    subFresh: 'No reports yet. They appear here the moment citizens send one.',
     newTask: 'New task',
     wards: 'Filter by ward',
     allWards: 'All areas',
-    cleanedAll: 'Reports cleaned',
-    cleanedIn: (w: string) => `Reports cleaned in ${w}`,
     heroOf: (done: number, total: number) =>
       `${done} of ${n(total, 'report', 'reports')} are clean.`,
-    heroFreshOver: 'How a report travels',
     heroFreshTitle: 'Ready for the first report',
     heroFresh: 'Each report moves through four steps, from a citizen’s photo to a clean street.',
     stepTip: {
@@ -300,12 +287,11 @@ export const en = {
     starts: (d: string) => `Starts ${d}`,
   },
   records: {
+    doneOf: (done: number, all: number) => `${done} of ${n(all, 'task', 'tasks')} done`,
+    linkedTo: (c: number) => `${n(c, 'report', 'reports')} linked to them`,
     title: 'Task records',
     sub: 'Each cleanup with its reports, timing and the people who went.',
     errLoad: 'Task records did not load.',
-    tasks: 'Tasks',
-    linked: 'Linked reports',
-    completed: 'Completed tasks',
     activity: 'Cleanup activity',
     shown: (c: number) => `${n(c, 'task', 'tasks')} shown`,
     search: 'Search reports, people, tasks',
@@ -335,12 +321,12 @@ export const en = {
     clear: 'Clear the search',
   },
   crew: {
+    now: (active: number, open: number) =>
+      `${active} active · ${n(open, 'open task', 'open tasks')}`,
     title: 'Crew',
     sub: (c: number) => n(c, 'crew member', 'crew members'),
     add: 'Add crew member',
-    members: 'Crew members',
-    openTasks: 'Open tasks',
-    tasksOpen: 'open tasks',
+    tasksOpen: (c: number): string => (c === 1 ? 'open task' : 'open tasks'),
     lastSeen: (when: string) => `Last signed in ${when.charAt(0).toLowerCase()}${when.slice(1)}`,
     never: 'Has not signed in yet',
     noBase: 'No base set',
@@ -392,6 +378,8 @@ export const en = {
     deBody: (name: string) => `${name} will no longer be able to sign in to CleanLoop.`,
   },
   stats: {
+    finished: (c: number) => n(c, 'task finished', 'tasks finished'),
+    resolvedLine: (c: number) => n(c, 'report resolved', 'reports resolved'),
     title: 'Crew statistics',
     sub: 'Finished work per crew member, month by month.',
     prevMonth: 'Previous month',

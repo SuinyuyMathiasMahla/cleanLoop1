@@ -63,7 +63,6 @@ export function DashboardPage() {
   const total = shown.length;
   const cleaned = byStatus('resolved').length;
   const waiting = byStatus('pending').length;
-  const cleanedPct = total ? Math.round((cleaned / total) * 100) : 0;
 
   const open = (r: Report) => {
     setSelectedReport(r);
@@ -73,45 +72,113 @@ export function DashboardPage() {
   const fresh = !isLoading && !error && reports.length === 0;
 
   return (
-    <Page>
-      <PageHead
-        overline={fmtDate(tr, new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}
-        title={tr.board.title}
-        sub={
-          isLoading
-            ? tr.common.loading
-            : error && reports.length === 0
-              ? tr.common.loadFailed
-              : fresh
-                ? tr.board.subFresh
-                : waiting
-                  ? tr.board.subWaiting(waiting)
-                  : tr.board.subClear
-        }
-        actions={
-          <>
-            <Tip label={tr.common.updated(ago(tr, updated))}>
-              <Button
-                variant="tonal"
-                size="sm"
-                icon="refresh"
-                isLoading={isLoading}
-                onClick={() => void load()}
+    <Page
+      head={
+        <PageHead
+          title={tr.board.title}
+          headline={
+            fresh
+              ? tr.board.heroFreshTitle
+              : isLoading || !total
+                ? undefined
+                : tr.board.heroOf(cleaned, total)
+          }
+          sub={
+            isLoading
+              ? tr.common.loading
+              : error && reports.length === 0
+                ? tr.common.loadFailed
+                : fresh
+                  ? tr.board.heroFresh
+                  : waiting
+                    ? tr.board.subWaiting(waiting)
+                    : tr.board.subClear
+          }
+          actions={
+            <>
+              <Tip label={tr.common.updated(ago(tr, updated))}>
+                <Button
+                  variant="tonal"
+                  size="sm"
+                  icon="refresh"
+                  isLoading={isLoading}
+                  onClick={() => void load()}
+                >
+                  {tr.common.refresh}
+                </Button>
+              </Tip>
+              <Link
+                to="/tasks?new=1"
+                className="press inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-on"
               >
-                {tr.common.refresh}
-              </Button>
-            </Tip>
-            <Link
-              to="/tasks?new=1"
-              className="press inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-on"
+                <Icon name="plus" size={18} />
+                {tr.board.newTask}
+              </Link>
+            </>
+          }
+        >
+          {wards.length > 0 && (
+            <div
+              className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+              role="group"
+              aria-label={tr.board.wards}
             >
-              <Icon name="plus" size={18} />
-              {tr.board.newTask}
-            </Link>
-          </>
-        }
-      />
-
+              <Chip
+                label={tr.board.allWards}
+                on={!ward}
+                count={reports.length}
+                onClick={() => setWard(null)}
+                icon="city"
+              />
+              {wards.map((w) => (
+                <Chip
+                  key={w}
+                  label={w}
+                  on={ward === w}
+                  count={reports.filter((r) => r.ward === w).length}
+                  onClick={() => setWard(w)}
+                />
+              ))}
+            </div>
+          )}
+          {error && reports.length === 0 ? null : (
+            <ol className="grid gap-x-6 gap-y-1 sm:grid-cols-4">
+              {COLUMNS.map((s, i) => {
+                const count = byStatus(s).length;
+                return (
+                  <li key={s}>
+                    <Tip label={tr.board.stepTip[s]} show={!fresh} className="w-full">
+                      <a
+                        href={`#col-${s}`}
+                        className="press flex w-full items-center justify-between gap-3 rounded-field py-2 sm:block sm:py-0"
+                      >
+                        <Bar
+                          value={fresh || !total ? 0 : (count / total) * 100}
+                          tone="light"
+                          className="hidden sm:mb-3 sm:block"
+                        />
+                        <span className="text-sm font-semibold text-muted">
+                          {i + 1}. {tr.status[s]}
+                        </span>
+                        {fresh ? (
+                          <span className="max-w-[60%] text-right text-sm sm:mt-1 sm:block sm:max-w-none sm:text-left">
+                            {tr.board.stepTip[s]}
+                          </span>
+                        ) : (
+                          <span className="text-2xl font-extrabold leading-none tabular-nums sm:mt-1 sm:block sm:text-[32px]">
+                            {isLoading ? '–' : count}
+                          </span>
+                        )}
+                      </a>
+                    </Tip>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </PageHead>
+      }
+    >
       {error && (
         <Banner
           tone="error"
@@ -123,87 +190,6 @@ export function DashboardPage() {
         >
           {tr.common.error}
         </Banner>
-      )}
-
-      {wards.length > 0 && (
-        <div
-          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
-          role="group"
-          aria-label={tr.board.wards}
-        >
-          <Chip
-            label={tr.board.allWards}
-            on={!ward}
-            count={reports.length}
-            onClick={() => setWard(null)}
-            icon="city"
-          />
-          {wards.map((w) => (
-            <Chip
-              key={w}
-              label={w}
-              on={ward === w}
-              count={reports.filter((r) => r.ward === w).length}
-              onClick={() => setWard(w)}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Hero: the one number that matters, then the four steps. */}
-      {!(error && reports.length === 0) && (
-        <section className="overflow-hidden rounded-hero bg-hero p-6 text-hero-on sm:p-8">
-          <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-end">
-            {fresh ? (
-              // A fresh council: how a report will travel, instead of a row of zeros.
-              <div>
-                <p className="text-sm font-semibold text-white/75">{tr.board.heroFreshOver}</p>
-                <p className="mt-2 text-[40px] font-extrabold leading-[1.02] tracking-display sm:text-[48px]">
-                  {tr.board.heroFreshTitle}
-                </p>
-                <p className="mt-3 text-base text-white/80">{tr.board.heroFresh}</p>
-              </div>
-            ) : (
-              <div>
-                <p className="text-sm font-semibold text-white/75">
-                  {ward ? tr.board.cleanedIn(ward) : tr.board.cleanedAll}
-                </p>
-                {isLoading ? (
-                  <div className="mt-3 h-16 w-40 animate-pulse rounded-field bg-white/15" />
-                ) : (
-                  <p className="mt-2 text-[64px] font-extrabold leading-none tracking-display tabular-nums sm:text-[80px]">
-                    {`${cleanedPct}%`}
-                  </p>
-                )}
-                <p className="mt-3 text-base text-white/80">{tr.board.heroOf(cleaned, total)}</p>
-                <Bar value={cleanedPct} tone="light" className="mt-5 max-w-sm" />
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {COLUMNS.map((s, i) => (
-                <Tip key={s} label={tr.board.stepTip[s]} className="block h-full">
-                  <a
-                    href={`#col-${s}`}
-                    className="press flex h-full w-full flex-col justify-between rounded-card bg-white/10 p-4 text-left hover:bg-white/15"
-                  >
-                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/70">
-                      {i + 1}. {tr.status[s]}
-                    </p>
-                    {fresh ? (
-                      <p className="mt-2 text-sm leading-snug text-white/85">
-                        {tr.board.stepTip[s]}
-                      </p>
-                    ) : (
-                      <p className="mt-2 text-[32px] font-extrabold leading-none tabular-nums">
-                        {isLoading ? '–' : byStatus(s).length}
-                      </p>
-                    )}
-                  </a>
-                </Tip>
-              ))}
-            </div>
-          </div>
-        </section>
       )}
 
       {fresh ? (
@@ -224,19 +210,19 @@ export function DashboardPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-x-4 gap-y-8 md:grid-cols-2 xl:grid-cols-4">
           {COLUMNS.map((s) => {
             const items = byStatus(s);
             return (
               <section
                 key={s}
                 id={`col-${s}`}
-                className="flex flex-col rounded-card bg-surface p-3"
+                className="flex min-w-0 flex-col"
                 aria-label={tr.status[s]}
               >
-                <div className="flex items-center justify-between px-2 pb-3 pt-1">
+                <div className="flex items-center justify-between pb-3 pl-1">
                   <h2 className="text-base font-bold">{tr.status[s]}</h2>
-                  <span className="rounded-full bg-bg px-2.5 py-0.5 text-sm font-bold tabular-nums">
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-sm font-bold tabular-nums">
                     {items.length}
                   </span>
                 </div>
@@ -246,7 +232,7 @@ export function DashboardPage() {
                       <div key={i} className="skeleton h-[76px] rounded-field" />
                     ))
                   ) : items.length === 0 ? (
-                    <p className="px-2 py-6 text-center text-sm text-muted">
+                    <p className="rounded-field bg-surface px-4 py-6 text-sm text-muted">
                       {tr.board.colEmpty[s]}
                     </p>
                   ) : (
@@ -255,7 +241,7 @@ export function DashboardPage() {
                         key={r.reportId}
                         type="button"
                         onClick={() => open(r)}
-                        className="press flex w-full items-center gap-3 rounded-field bg-bg p-2.5 text-left"
+                        className="press flex w-full items-center gap-3 rounded-field bg-surface p-2.5 text-left"
                       >
                         {r.photoUrl ? (
                           <img
@@ -265,7 +251,7 @@ export function DashboardPage() {
                             className="h-14 w-14 shrink-0 rounded-[12px] object-cover"
                           />
                         ) : (
-                          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[12px] bg-surface2">
+                          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[12px] bg-bg">
                             <ReportTypeIcon type={r.type} size={22} />
                           </span>
                         )}
@@ -290,7 +276,7 @@ export function DashboardPage() {
                 {items.length > PER_COLUMN && (
                   <Link
                     to="/reports"
-                    className="press mt-2 rounded-full py-2 text-center text-sm font-semibold hover:bg-bg"
+                    className="press mt-2 rounded-full py-2 text-center text-sm font-semibold hover:bg-surface"
                   >
                     {tr.board.more(items.length - PER_COLUMN)}
                   </Link>

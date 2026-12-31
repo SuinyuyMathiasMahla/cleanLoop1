@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 /* Theme variables as RGB triples, so Tailwind can add opacity. */
-:root {
+:root,
+.canvas {
   --bg: 255 255 255;
   --ink: 0 0 0;
   --muted: 74 90 79;
@@ -16,7 +17,8 @@
   --on-hero: 255 255 255;
   color-scheme: light;
 }
-.dark {
+.dark,
+.dark .canvas {
   --bg: 0 0 0;
   --ink: 255 255 255;
   --muted: 169 184 173;
@@ -29,7 +31,6 @@
   --on-hero: 255 255 255;
   color-scheme: dark;
 }
-
 @layer base {
   * {
     box-sizing: border-box;
@@ -48,6 +49,28 @@
 }
 
 @layer components {
+  /* The forest field at the top of a page: the same parts, in its own palette. A menu opened
+   from it takes `canvas` to go back to the page's colours. */
+  .field,
+  .dark .field {
+    --bg: 30 53 39;
+    --ink: 255 255 255;
+    --muted: 198 210 193;
+    --surface: 48 74 58;
+    --surface2: 59 86 69;
+    --line: 74 100 83;
+    --primary: 255 255 255;
+    --on-primary: 0 0 0;
+    color-scheme: dark;
+    @apply bg-bg text-ink;
+  }
+  .canvas {
+    @apply text-ink;
+  }
+  /* One shared margin for the bar, the field and the page under it. */
+  .column-page {
+    @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8;
+  }
   /* Press feedback: spring scale and a light state layer on everything tappable. */
   .press {
     @apply relative transition-transform duration-300 ease-spring active:scale-[0.97];
@@ -76,10 +99,11 @@
   }
   /* Floating label: rests inside the field, floats into the outline on focus or value. */
   .field-label {
-    @apply pointer-events-none absolute left-4 top-7 -translate-y-1/2 rounded bg-bg px-1 text-base text-muted transition-all duration-200 ease-effects;
+    @apply pointer-events-none absolute left-4 top-7 max-w-[calc(100%-2rem)] -translate-y-1/2 truncate rounded bg-bg px-1 text-base text-muted transition-all duration-200 ease-effects;
   }
   .field-label.with-icon {
     left: 2.75rem;
+    max-width: calc(100% - 3.75rem);
   }
   .peer:focus ~ .field-label,
   .peer:not(:placeholder-shown) ~ .field-label,

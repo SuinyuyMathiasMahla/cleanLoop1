@@ -243,17 +243,19 @@ export function TasksPage() {
   const crewOthers = active.filter((c) => c.crewId !== crewTask?.crewLeadId);
 
   return (
-    <Page>
-      <PageHead
-        title={tr.tasks.title}
-        sub={tr.tasks.sub(tasks.length)}
-        actions={
-          <Button size="sm" icon="plus" onClick={openCreate}>
-            {tr.tasks.create}
-          </Button>
-        }
-      />
-
+    <Page
+      head={
+        <PageHead
+          title={tr.tasks.title}
+          sub={tr.tasks.sub(tasks.length)}
+          actions={
+            <Button size="sm" icon="plus" onClick={openCreate}>
+              {tr.tasks.create}
+            </Button>
+          }
+        />
+      }
+    >
       {error && tasks.length > 0 && <Banner tone="error">{tr.common.error}</Banner>}
 
       {(isLoading || tasks.length > 0) && (

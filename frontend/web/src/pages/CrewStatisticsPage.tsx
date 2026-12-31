@@ -4,7 +4,7 @@ import { crewApi, tasksApi } from '../services/api';
 import { Button, IconButton } from '../components/common/Button';
 import { EmptyState, LoadError } from '../components/common/EmptyState';
 import { TableSkeleton } from '../components/common/LoadingSpinner';
-import { Avatar, Banner, Bar, NumberTile, Page, PageHead, Table, Td } from '../ui/blocks';
+import { Avatar, Banner, Bar, Page, PageHead, Table, Td } from '../ui/blocks';
 import { Tip } from '../ui/core';
 import { fmtDate, useT } from '../i18n';
 import { crewRows, CrewLike, monthKey, shiftMonth, TaskLike } from '../utils/crewStats';
@@ -93,55 +93,64 @@ export function CrewStatisticsPage() {
   });
 
   return (
-    <Page>
-      <PageHead
-        title={tr.stats.title}
-        sub={tr.stats.sub}
-        actions={
-          <>
-            <div className="flex items-center gap-1 rounded-full bg-surface p-1">
-              <IconButton
-                icon="chevronLeft"
-                label={tr.stats.prevMonth}
+    <Page
+      head={
+        <PageHead
+          title={tr.stats.title}
+          headline={!loading && completed ? tr.stats.finished(completed) : undefined}
+          sub={
+            !loading && completed
+              ? [tr.stats.resolvedLine(resolved), rate === null ? '' : tr.board.onTime(rate)]
+                  .filter(Boolean)
+                  .join(' · ')
+              : tr.stats.sub
+          }
+          actions={
+            <>
+              <div className="flex items-center gap-1 rounded-full bg-surface p-1">
+                <IconButton
+                  icon="chevronLeft"
+                  label={tr.stats.prevMonth}
+                  size="sm"
+                  onClick={() => setMonth((m) => shiftMonth(m, -1))}
+                />
+                <span className="min-w-[132px] text-center text-sm font-bold capitalize">
+                  {monthLabel}
+                </span>
+                <IconButton
+                  icon="chevronRight"
+                  label={tr.stats.nextMonth}
+                  size="sm"
+                  disabled={month >= thisMonth}
+                  onClick={() => setMonth((m) => shiftMonth(m, 1))}
+                />
+              </div>
+              <Button
+                variant="tonal"
                 size="sm"
-                onClick={() => setMonth((m) => shiftMonth(m, -1))}
-              />
-              <span className="min-w-[132px] text-center text-sm font-bold capitalize">
-                {monthLabel}
-              </span>
-              <IconButton
-                icon="chevronRight"
-                label={tr.stats.nextMonth}
-                size="sm"
-                disabled={month >= thisMonth}
-                onClick={() => setMonth((m) => shiftMonth(m, 1))}
-              />
-            </div>
-            <Button
-              variant="tonal"
-              size="sm"
-              icon="refresh"
-              isLoading={loading}
-              onClick={() => void load()}
-            >
-              {tr.common.refresh}
-            </Button>
-            <Tip
-              show={!canDownload}
-              label={tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))}
-            >
-              <ExportMenu
-                variant="primary"
-                build={build}
-                onError={setExportError}
-                locked={!canDownload}
-                disabled={rows.length === 0}
-              />
-            </Tip>
-          </>
-        }
-      />
-
+                icon="refresh"
+                isLoading={loading}
+                onClick={() => void load()}
+              >
+                {tr.common.refresh}
+              </Button>
+              <Tip
+                show={!canDownload}
+                label={tr.stats.lockedTip(fmtDate(tr, release, { day: 'numeric', month: 'long' }))}
+              >
+                <ExportMenu
+                  variant="primary"
+                  build={build}
+                  onError={setExportError}
+                  locked={!canDownload}
+                  disabled={rows.length === 0}
+                />
+              </Tip>
+            </>
+          }
+        />
+      }
+    >
       {exportError && <Banner tone="error">{exportError}</Banner>}
       {!canDownload && (
         <Banner tone="warn">
@@ -150,20 +159,6 @@ export function CrewStatisticsPage() {
             fmtDate(tr, release, { day: 'numeric', month: 'long', year: 'numeric' }),
           )}
         </Banner>
-      )}
-
-      {(loading || completed > 0) && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <NumberTile label={tr.stats.completed} value={completed} loading={loading} strong />
-          <NumberTile label={tr.stats.resolved} value={resolved} loading={loading} />
-          <NumberTile
-            label={tr.stats.onTime}
-            value={rate === null ? '–' : `${rate}%`}
-            loading={loading}
-            tip={tr.stats.rateTip}
-            hint={rate === null ? tr.stats.noneYet : undefined}
-          />
-        </div>
       )}
 
       <section aria-label={monthLabel} className="space-y-3">
