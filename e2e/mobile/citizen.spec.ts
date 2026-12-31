@@ -48,9 +48,9 @@ test.describe('citizen', () => {
     await expect(page.getByRole('heading', { name: 'Your reports, 2 on the way' })).toBeVisible();
   });
 
-  test('My reports loads the next page with See all', async ({ page }) => {
+  test('My reports loads the next page with Show more', async ({ page }) => {
     // Force a page size of 2 (the app asks for 20) so the three seeded reports span two
-    // pages and the "See all" request with `lastKey` is exercised.
+    // pages and the "Show more" request with `lastKey` is exercised.
     await page.route('**/reports/mine?*', (route) => {
       const url = new URL(route.request().url());
       url.searchParams.set('limit', '2');
@@ -66,10 +66,10 @@ test.describe('citizen', () => {
     await expect(third).toHaveCount(0);
 
     const next = page.waitForRequest((r) => /\/reports\/mine\?.*lastKey=/.test(r.url()));
-    await page.getByRole('button', { name: 'See all' }).click();
+    await page.getByRole('button', { name: 'Show more' }).click();
     await next;
     await expect(third).toBeVisible();
-    await expect(page.getByRole('button', { name: 'See all' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
   });
 
   test('creates a report with a photo', async ({ page }) => {
@@ -177,6 +177,9 @@ test.describe('citizen', () => {
     await page.getByRole('textbox', { name: 'Search a place or code' }).fill('nowhere');
     await expect(page.getByRole('heading', { name: 'No report matches' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear the search' }).click();
+    // A laptop starts with photos; the list is one tap away, and back
+    await page.getByRole('button', { name: 'Show as a list' }).click();
+    await expect(waiting).toBeVisible();
     await page.getByRole('button', { name: 'Show as photos' }).click();
     await expect(waiting).toBeVisible();
   });
