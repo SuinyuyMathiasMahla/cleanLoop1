@@ -1,3 +1,4 @@
+import type { City } from '@/utils/areas';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -235,6 +236,11 @@ export interface Report {
 /** Asking whether a place is known must never hold up a report. */
 const NEARBY_TIMEOUT_MS = 4000;
 
+/** The cities served; asked before anyone has an account. */
+export const citiesApi = {
+  list: () => api.get<{ cities: City[] }>('/cities'),
+};
+
 export const reportsApi = {
   /** The open report a new one here would be grouped with, or null. */
   getNearby: (type: ReportPayload['type'], lat: number, lng: number) =>
@@ -247,10 +253,17 @@ export const reportsApi = {
 
   submit: (payload: ReportPayload) => api.post<{ report: Report }>('/reports', payload),
 
-  getPublic: (limit = 50, lastKey?: string, status?: string, authenticated = false) => {
+  getPublic: (
+    limit = 50,
+    lastKey?: string,
+    status?: string,
+    authenticated = false,
+    city?: string | null,
+  ) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (lastKey) params.set('lastKey', lastKey);
     if (status) params.set('status', status);
+    if (city) params.set('city', city);
     const path = authenticated ? '/reports/public/authenticated' : '/reports/public';
     return api.get<{ reports: Report[]; nextKey?: string | null }>(`${path}?${params}`);
   },

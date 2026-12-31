@@ -10,6 +10,7 @@ import { ReportCard } from '@/components/reports';
 import { NextTaskCard, WorkCard } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { useT } from '@/i18n';
 import { SitesMap } from '@/ui/TileMap';
 import { isOpen, sortBySchedule, taskIdOf } from '@/utils/tasks';
@@ -21,6 +22,7 @@ type St = (typeof STATUSES)[number];
 export default function CrewHome() {
   const router = useRouter();
   const tr = useT();
+  const city = useCity();
   const c = useTheme();
   const { allReports, fetchAllReports } = useReportStore();
   const { tasks: mine, isLoading: loading, loaded, error, fetchTasks } = useTaskStore();
@@ -149,7 +151,7 @@ export default function CrewHome() {
           </View>
 
           <View style={{ gap: space.md }}>
-            <SectionHead title={tr.crew.cityReports} />
+            <SectionHead title={tr.crew.cityReports(city.name)} />
             {allReports.length > 0 ? (
               <ScrollView
                 horizontal
@@ -170,7 +172,7 @@ export default function CrewHome() {
             ) : null}
             {list.length === 0 ? (
               <T v="small" muted>
-                {allReports.length ? tr.crew.noReports : tr.crew.noReportsCity}
+                {allReports.length ? tr.crew.noReports : tr.crew.noReportsCity(city.name)}
               </T>
             ) : (
               list.map((r) => <ReportCard key={reportIdOf(r)} report={r} />)

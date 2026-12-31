@@ -62,7 +62,6 @@ export default function CitizenHome() {
       <View style={{ gap: space.xl }}>
         {newcomer ? (
           <HeroCard
-            place="Buea"
             title={tr.home.hero}
             sub={tr.home.heroSub}
             action={tr.home.report}

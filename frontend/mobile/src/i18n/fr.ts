@@ -2,6 +2,9 @@ import type { Dict } from './en';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n <= 1 ? one : many}`;
 
+/** "de Buea", but "d’Ebonda". */
+const de = (name: string) => (/^[aeiouyàâéèêëîïôûù]/i.test(name) ? `d’${name}` : `de ${name}`);
+
 export const fr: Dict = {
   locale: 'fr-FR',
   common: {
@@ -83,21 +86,21 @@ export const fr: Dict = {
       'Vos signalements s’afficheront avec le réseau. Vous pouvez déjà signaler : l’envoi se fera plus tard.',
     allDone: 'Rien en attente',
     allDoneBody: (place: string, when: string) => `${place}\u00a0: nettoyé ${when}.`,
-    feed: 'Dans Buea',
+    feed: (city: string) => `Autour ${de(city)}`,
     feedCount: (n: number, ward: string) =>
       `${n} ${n === 1 ? 'lieu nettoyé' : 'lieux nettoyés'} à ${ward} cette semaine`,
     filterLabel: 'Filtrer les signalements',
     filters: { all: 'Tous', near: 'Près de vous', moving: 'En cours', cleaned: 'Nettoyés' },
     more: 'Voir plus',
-    feedEmpty: {
+    feedEmpty: (city: string) => ({
       all: [
-        'Buea attend son premier signalement',
+        `${city} attend son premier signalement`,
         'Les photos des signalements et des nettoyages apparaîtront ici.',
       ],
       near: ['Rien près de vous', 'Les signalements de votre quartier habituel apparaîtront ici.'],
-      moving: ['Rien en cours', 'Tous les signalements de Buea ont été nettoyés.'],
+      moving: ['Rien en cours', `Tous les signalements ${de(city)} ont été nettoyés.`],
       cleaned: ['Aucun nettoyage', 'Les photos avant et après apparaîtront ici.'],
-    },
+    }),
     showAll: 'Tout afficher',
     near: 'Nettoyé près de vous',
     before: 'Avant',
@@ -112,7 +115,8 @@ export const fr: Dict = {
     first: 'Envoyer un signalement',
     quietTitle: 'Aucun nettoyage près de vous',
     quietBody: 'Votre signalement pourrait être le premier nettoyé ici.',
-    feedEmptyGuest: 'Les nettoyages de Buea apparaîtront ici dès qu’ils sont finis.',
+    feedEmptyGuest: (city: string) =>
+      `Les nettoyages ${de(city)} apparaîtront ici dès qu’ils sont finis.`,
   },
   report: {
     title: 'Signaler des déchets',
@@ -177,10 +181,36 @@ export const fr: Dict = {
     sameClosed:
       'Ce signalement vient d’être clos. Envoyez votre photo pour signaler ce que vous voyez.',
   },
+  city: {
+    title: 'Choisissez votre ville',
+    changeTitle: 'Choisissez une autre ville',
+    body: 'Vous voyez les signalements, les équipes et les annonces de la ville choisie. Vous pouvez en changer à tout moment.',
+    change: 'Changer de ville',
+    label: 'Ville',
+    locate: 'Utiliser ma position',
+    looking: 'Recherche de votre ville',
+    found: (city: string) => `Vous êtes à ${city}`,
+    goOn: (city: string) => `Continuer à ${city}`,
+    orPick: 'Ou choisissez-la ici',
+    orOther: 'Ou choisissez une autre ville',
+    outside: 'Pas encore là où vous êtes',
+    outsideBody: (city: string, km: number) =>
+      `CleanLoop ne couvre pas votre zone. La ville la plus proche est ${city}, à ${km} km. Vous pouvez quand même choisir une ville et regarder.`,
+    denied: 'La position est désactivée pour CleanLoop. Choisissez votre ville ci-dessous.',
+    failed:
+      'Votre téléphone n’a pas trouvé sa position. Réessayez, ou choisissez votre ville ci-dessous.',
+    away: (km: number) => `à\u00a0${km}\u00a0km`,
+    on: 'votre ville actuelle',
+    search: 'Chercher une ville',
+    noMatch: (typed: string) => `Aucune ville nommée « ${typed} »`,
+    noMatchBody:
+      'Vérifiez l’orthographe. Une ville apparaît ici dès qu’une organisation y rejoint CleanLoop.',
+    showAll: 'Voir toutes les villes',
+  },
   place: {
     title: 'Où sont les déchets ?',
     area: 'Quartier',
-    areaPlaceholder: 'Par exemple : Molyko',
+    areaPlaceholder: (area: string) => `Par exemple : ${area}`,
     noArea: (typed: string) =>
       `Aucun quartier « ${typed} ». Déplacez plutôt la carte jusqu’au lieu.`,
     mapLabel: 'Carte. Déplacez-la pour placer l’épingle sur les déchets.',
@@ -201,11 +231,10 @@ export const fr: Dict = {
   reports: {
     title: 'Vos signalements',
     mine: 'Les miens',
-    community: 'Buea',
     count: (n: number) => plural(n, 'signalement', 'signalements'),
     emptyTitle: 'Aucun signalement',
     emptyBody: 'Chaque signalement envoyé aura sa carte ici, avec sa photo et l’étape atteinte.',
-    seeCity: 'Voir les signalements de Buea',
+    seeCity: (city: string) => `Voir les signalements ${de(city)}`,
     reported: (when: string) => `Signalé ${when}`,
     cleanedIn: (d: string) => `Nettoyé en ${d}`,
     proof: 'Voir les photos du nettoyage',
@@ -270,7 +299,6 @@ export const fr: Dict = {
   alerts: {
     title: 'Vos alertes',
     readAll: 'Tout lire',
-    city: 'Mairie de Buea',
     emptyTitle: 'Aucune alerte',
     emptyCitizen: 'Vous serez prévenu ici quand une équipe prend ou nettoie un signalement.',
     emptyCrew: 'Vous serez prévenu ici quand une nouvelle tâche vous est confiée.',
@@ -308,7 +336,8 @@ export const fr: Dict = {
     crewSince: 'Membre d’équipe',
     reports: (n: number) => plural(n, 'signalement,', 'signalements,'),
     cleaned: (n: number) => `${n} ${n <= 1 ? 'nettoyé' : 'nettoyés'}`,
-    onTheirWay: (n: number) => `Encore ${n} en cours. Merci de garder Buea propre.`,
+    onTheirWay: (n: number, city: string) =>
+      `Encore ${n} en cours. Merci de garder ${city} propre.`,
     newHere: 'Nouveau sur CleanLoop',
     freshHeadline: ['Votre impact', 'commence ici'] as [string, string],
     none: 'Signalez une fois et cette carte compte chaque signalement envoyé et chaque rue nettoyée.',
@@ -322,11 +351,9 @@ export const fr: Dict = {
     help: 'Aide',
     how: 'Le parcours d’un signalement',
     privacy: 'Vos photos et la vie privée',
-    privacyBody:
-      'Votre photo et le lieu sont partagés avec la mairie et l’équipe qui nettoie. Les signalements nettoyés apparaissent dans le fil de Buea sans votre nom, votre numéro ni votre e-mail.',
-    council: 'Contacter la mairie de Buea',
-    councilBody:
-      'Passez aux bureaux de la mairie à Buea Town ou parlez au chef d’équipe sur place.',
+    privacyBody: (city: string, organisation: string) =>
+      `Votre photo et le lieu sont partagés avec le service qui répond aux signalements (${organisation}) et l’équipe qui nettoie. Les signalements nettoyés apparaissent dans le fil ${de(city)} sans votre nom, votre numéro ni votre e-mail.`,
+    contact: (organisation: string) => `Contact : ${organisation}`,
     edit: 'Modifier vos informations',
     phoneHint: 'L’équipe peut appeler ce numéro si elle ne trouve pas les déchets.',
     adminMade:
@@ -342,9 +369,9 @@ export const fr: Dict = {
     deleteBody:
       'Votre connexion, votre profil et vos alertes sont supprimés. Vos signalements restent, sans votre nom, pour que la mairie puisse les nettoyer. Cette action est définitive.',
     deleteConfirm: 'Supprimer mon compte',
-    version: 'CleanLoop pour Buea',
+    version: (city: string) => `CleanLoop pour ${city}`,
     nameNeeded: 'Entrez votre nom',
-    phoneBad: 'Entrez un numéro avec l’indicatif, par exemple +237 6XX XXX XXX',
+    phoneBad: (example: string) => `Entrez un numéro avec l’indicatif, par exemple ${example}`,
     crewFreshHeadline: ['Votre bilan', 'commence avec une tâche'] as [string, string],
     tasksDone: (n: number) => plural(n, 'tâche faite,', 'tâches faites,'),
     onTime: (n: string) => `${n} à l’heure`,
@@ -352,11 +379,11 @@ export const fr: Dict = {
     typical: 'Délai habituel jusqu’au nettoyage',
     areas: 'Où vous signalez',
     shareImpact: 'Partager votre impact',
-    shareText: (sent: number, cleaned: number) =>
-      `J’ai envoyé ${plural(sent, 'signalement', 'signalements')} avec CleanLoop à Buea, et ${plural(cleaned, 'lieu est', 'lieux sont')} à nouveau propres.`,
+    shareText: (sent: number, cleaned: number, city: string) =>
+      `J’ai envoyé ${plural(sent, 'signalement', 'signalements')} avec CleanLoop à ${city}, et ${plural(cleaned, 'lieu est', 'lieux sont')} à nouveau propres.`,
     account: 'Compte',
-    crewShare: (n: number) =>
-      `Notre équipe a terminé ${plural(n, 'nettoyage', 'nettoyages')} à Buea avec CleanLoop.`,
+    crewShare: (n: number, city: string) =>
+      `Notre équipe a terminé ${plural(n, 'nettoyage', 'nettoyages')} à ${city} avec CleanLoop.`,
   },
   auth: {
     welcome: 'Connexion',
@@ -366,7 +393,7 @@ export const fr: Dict = {
     confirm: 'Confirmer le mot de passe',
     name: 'Nom complet',
     phone: 'Téléphone',
-    phoneHelp: 'Avec l’indicatif, par exemple +237 6XX XXX XXX',
+    phoneHelp: (example: string) => `Avec l’indicatif, par exemple ${example}`,
     passwordHelp: 'Au moins 8 caractères',
     show: 'Afficher le mot de passe',
     hide: 'Masquer le mot de passe',
@@ -399,7 +426,7 @@ export const fr: Dict = {
     errPassword: 'Entrez votre mot de passe',
     errName: 'Entrez votre nom complet',
     errPhone: 'Entrez votre numéro',
-    errPhoneBad: 'Ajoutez l’indicatif, par exemple +237 6XX XXX XXX',
+    errPhoneBad: (example: string) => `Ajoutez l’indicatif, par exemple ${example}`,
     errShort: 'Au moins 8 caractères',
     errMatch: 'Les mots de passe ne correspondent pas',
     errCode: 'Entrez les 6 chiffres',
@@ -417,12 +444,12 @@ export const fr: Dict = {
     another: 'Suivre un autre signalement',
     codeNeeded: 'Entrez votre code',
     updated: (t: string) => `Mis à jour ${t}`,
-    message: {
+    message: (city: string): Record<string, string> => ({
       pending: 'La mairie a votre signalement. Il attend une équipe.',
       assigned: 'Une équipe a reçu votre signalement.',
       in_progress: 'L’équipe nettoie le lieu en ce moment.',
-      resolved: 'Nettoyé. Merci de garder Buea propre.',
-    },
+      resolved: `Nettoyé. Merci de garder ${city} propre.`,
+    }),
     mine: 'Vos signalements sur ce téléphone',
     forget: 'Retirer de ce téléphone',
     cleanedNext: 'Revenez ici avec votre code pour savoir quand c’est propre.',
@@ -436,8 +463,8 @@ export const fr: Dict = {
     recordFreshBody:
       'Chaque tâche terminée ce mois-ci apparaît ici, avec ses photos et ses horaires.',
     profileFresh: 'Vos tâches terminées et votre ponctualité apparaîtront ici.',
-    noReportsCity:
-      'Aucun signalement à Buea pour l’instant. Ils apparaissent ici dès que des citoyens en envoient.',
+    noReportsCity: (city: string) =>
+      `Aucun signalement à ${city} pour l’instant. Ils apparaissent ici dès que des citoyens en envoient.`,
     caughtUp: 'Tout est à jour.',
     waitingSub: 'Ouvrez une tâche, nettoyez le lieu et ajoutez des photos pour finir.',
     caughtUpSub: 'Le nouveau travail apparaît ici et dans vos alertes.',
@@ -451,7 +478,7 @@ export const fr: Dict = {
     map: 'Vos lieux',
     mapCount: (n: number) => plural(n, 'lieu à nettoyer', 'lieux à nettoyer'),
     mapEmpty: 'Les lieux de vos tâches apparaîtront ici.',
-    cityReports: 'Signalements à Buea',
+    cityReports: (city: string) => `Signalements à ${city}`,
     noReports: 'Aucun signalement ici.',
     tasksTitle: 'Vos tâches',
     tasksSub: (all: number, open: number) =>

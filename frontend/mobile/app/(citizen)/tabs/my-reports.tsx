@@ -12,6 +12,7 @@ import { Menu } from '@/ui/Menu';
 import { Icon, Press, T } from '@/ui/core';
 import { useTheme } from '@/theme/theme';
 import { radius, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { timeAgo, typeLabel, useT } from '@/i18n';
 import {
   AnyReport,
@@ -36,6 +37,7 @@ const LAYOUT_KEY = 'cl-reports-layout';
 export default function ReportsScreen() {
   const router = useRouter();
   const tr = useT();
+  const city = useCity();
   const c = useTheme();
   const params = useLocalSearchParams<{ scope?: string }>();
   const {
@@ -116,7 +118,7 @@ export default function ReportsScreen() {
           onChange={pickScope}
           options={[
             { key: 'mine', label: tr.reports.mine, icon: 'user' },
-            { key: 'community', label: tr.reports.community, icon: 'city' },
+            { key: 'community', label: city.name, icon: 'city' },
           ]}
         />
 
@@ -137,13 +139,16 @@ export default function ReportsScreen() {
               action={tr.home.first}
               actionIcon="camera"
               onAction={() => router.navigate('/(citizen)/tabs/report')}
-              secondary={{ label: tr.reports.seeCity, onPress: () => pickScope('community') }}
+              secondary={{
+                label: tr.reports.seeCity(city.name),
+                onPress: () => pickScope('community'),
+              }}
             />
           ) : (
             <Empty
               scene="city"
-              title={tr.home.feedEmpty.all[0]}
-              body={tr.home.feedEmpty.all[1]}
+              title={tr.home.feedEmpty(city.name).all[0]}
+              body={tr.home.feedEmpty(city.name).all[1]}
               action={tr.home.report}
               actionIcon="camera"
               onAction={() => router.navigate('/(citizen)/tabs/report')}

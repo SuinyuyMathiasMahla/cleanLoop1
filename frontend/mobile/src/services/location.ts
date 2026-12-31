@@ -39,6 +39,39 @@ export async function getCurrentLocation(): Promise<LocationResult> {
   return { latitude, longitude, address };
 }
 
+/**
+ * Where the person is, near enough to tell their city, asking for permission when needed. A
+ * position the phone already has is used first: it costs no wait and no battery.
+ */
+export async function findPosition(
+  maxSeconds: number,
+  knownMinutes: number,
+): Promise<{ latitude: number; longitude: number } | 'denied' | 'failed'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (!(await requestLocationPermission())) return 'denied';
+    const known = await Location.getLastKnownPositionAsync({
+      maxAge: knownMinutes * 60_000,
+    }).catch(() => null);
+    const tooLong = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), maxSeconds * 1000);
+    });
+    const position =
+      known ??
+      (await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }),
+        tooLong,
+      ]));
+    if (!position) return 'failed';
+    const { latitude, longitude } = position.coords;
+    return { latitude, longitude };
+  } catch {
+    return 'failed';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The position when the phone can give one now, without asking the person for anything. */
 export async function getLocationIfAllowed(): Promise<LocationResult | null> {
   try {

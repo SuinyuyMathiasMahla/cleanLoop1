@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useCityStore } from '@/store/cityStore';
 import { reportsApi, uploadToS3 } from '@/services/api';
 import { photoToSend } from '@/services/photos';
 import { useAuthStore } from '@/store/authStore';
@@ -86,6 +87,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   error: null,
 
   fetchPublicReports: async (status, append = false) => {
+    const { cityId } = useCityStore.getState();
     set({ isLoading: true, error: null });
     try {
       const selectedStatus = append ? get().publicStatus : status;
@@ -94,7 +96,10 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         append ? (get().publicNextKey ?? undefined) : undefined,
         selectedStatus,
         !!useAuthStore.getState().user,
+        cityId,
       );
+      // Another city was chosen while this one loaded
+      if (cityId !== useCityStore.getState().cityId) return;
       set((state) => ({
         publicReports: append
           ? [...state.publicReports, ...(response.data.reports ?? [])]
@@ -209,3 +214,10 @@ export const useReportStore = create<ReportStore>((set, get) => ({
 
   clearError: () => set({ error: null }),
 }));
+
+// The feed belongs to one city: choosing another empties it and asks again
+useCityStore.subscribe(({ cityId }, before) => {
+  if (cityId === before.cityId) return;
+  useReportStore.setState({ publicReports: [], publicNextKey: null, publicLoaded: false });
+  if (cityId) useReportStore.getState().fetchPublicReports();
+});

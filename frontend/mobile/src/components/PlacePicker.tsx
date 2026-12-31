@@ -8,10 +8,10 @@ import { Field, useShake } from '@/ui/Field';
 import { T } from '@/ui/core';
 import { TileMap } from '@/ui/TileMap';
 import { space } from '@/theme/tokens';
+import { useCity, useCityStore } from '@/store/cityStore';
 import { useT } from '@/i18n';
 import type { Place } from '@/services/location';
 import map from '@/config/map.json';
-import { areas } from '@/config/areas.json';
 import { Area, areaAt, findAreas } from '@/utils/areas';
 import type { Point } from '@/utils/mapMath';
 
@@ -34,14 +34,17 @@ export function PlacePicker({
   onDone: (place: Place) => void;
 }) {
   const tr = useT();
+  const city = useCity();
+  // The pin may end up in another city than the one chosen
+  const allAreas = useCityStore((s) => s.cities).flatMap((one) => one.areas);
   const insets = useSafeAreaInsets();
   const height = useWindowDimensions().height - insets.top - insets.bottom;
   const { style: shakeStyle, shake } = useShake();
   const exact = start?.precision === 'exact';
-  const [center, setCenter] = useState<Point>(start ?? map.center);
+  const [center, setCenter] = useState<Point>(start ?? city);
   const [zoom, setZoom] = useState(start ? map.zoom.area : map.zoom.start);
   const [area, setArea] = useState<Area | undefined>(
-    () => start?.area ?? (start ? areaAt(areas, start, map.areaNameKm) : undefined),
+    () => start?.area ?? (start ? areaAt(allAreas, start, map.areaNameKm) : undefined),
   );
   const [typed, setTyped] = useState(area?.name ?? '');
   // The pin was put somewhere on purpose, not left in the middle of an area
@@ -52,7 +55,7 @@ export function PlacePicker({
   const [tried, setTried] = useState(false);
   const [error, setError] = useState('');
 
-  const found = findAreas(areas, typed === area?.name ? '' : typed);
+  const found = findAreas(city.areas, typed === area?.name ? '' : typed);
   const noLandmark = landmark.trim().length < map.landmarkMin;
 
   function pick(next: Area) {
@@ -82,7 +85,7 @@ export function PlacePicker({
     }
     const spot = precision === 'area' ? area! : center;
     // The pin may have left the area picked first
-    const near = precision === 'area' ? area : areaAt(areas, center, map.areaNameKm);
+    const near = precision === 'area' ? area : areaAt(allAreas, center, map.areaNameKm);
     onDone({
       latitude: spot.latitude,
       longitude: spot.longitude,
@@ -117,7 +120,7 @@ export function PlacePicker({
           label={tr.place.area}
           value={typed}
           onChangeText={setTyped}
-          placeholder={tr.place.areaPlaceholder}
+          placeholder={tr.place.areaPlaceholder(city.areas[0]?.name ?? city.name)}
           autoCorrect={false}
           selectTextOnFocus
           returnKeyType="search"

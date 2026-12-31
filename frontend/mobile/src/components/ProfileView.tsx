@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { BackHeader, Screen } from '@/ui/Screen';
@@ -12,6 +12,7 @@ import { LangRow, ThemeRow } from '@/ui/Switchers';
 import { HowCard } from './home';
 import { useTheme } from '@/theme/theme';
 import { brand, font, radius, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { useLangStore, useT } from '@/i18n';
 import { initialsOf } from '@/utils/format';
 import { shareText } from '@/utils/links';
@@ -36,11 +37,13 @@ export function ProfileView({
   impact: Impact;
 }) {
   const tr = useT();
+  const city = useCity();
+  const router = useRouter();
   const c = useTheme();
   const { user, logout, isLoading, updateUser } = useAuthStore();
   const [phone, setPhone] = useState('');
   const [sheet, setSheet] = useState<
-    'edit' | 'how' | 'privacy' | 'council' | 'out' | 'delete' | null
+    'edit' | 'how' | 'privacy' | 'contact' | 'out' | 'delete' | null
   >(null);
   const [alerts, setAlerts] = useState<AlertPrefs>({ community: true, tasks: true });
   const [copied, setCopied] = useState(false);
@@ -119,7 +122,7 @@ export function ProfileView({
   const nameErr = nameDraft.trim() ? undefined : tr.profile.nameNeeded;
   const phoneErr =
     phoneDraft.trim() && !/^\+?[\d\s\-()]{8,20}$/.test(phoneDraft.trim())
-      ? tr.profile.phoneBad
+      ? tr.profile.phoneBad(city.phoneExample)
       : undefined;
 
   function openEdit() {
@@ -223,6 +226,12 @@ export function ProfileView({
         <Group title={tr.profile.app}>
           <LangRow />
           <ThemeRow />
+          <Row
+            icon="pin"
+            label={tr.city.label}
+            value={city.name}
+            onPress={() => router.navigate('/city')}
+          />
         </Group>
 
         <Group title={tr.profile.alerts}>
@@ -251,7 +260,11 @@ export function ProfileView({
             <Row icon="info" label={tr.profile.how} onPress={() => setSheet('how')} />
           ) : null}
           <Row icon="shield" label={tr.profile.privacy} onPress={() => setSheet('privacy')} />
-          <Row icon="city" label={tr.profile.council} onPress={() => setSheet('council')} />
+          <Row
+            icon="city"
+            label={tr.profile.contact(city.organisation)}
+            onPress={() => setSheet('contact')}
+          />
         </Group>
 
         <Group title={tr.profile.account}>
@@ -275,7 +288,7 @@ export function ProfileView({
           ) : null}
         </Group>
         <T v="caption" muted center>
-          {tr.profile.version}
+          {tr.profile.version(city.name)}
         </T>
       </View>
 
@@ -308,10 +321,14 @@ export function ProfileView({
         <HowCard />
       </Sheet>
       <Sheet open={sheet === 'privacy'} onClose={() => setSheet(null)} title={tr.profile.privacy}>
-        <T v="body">{tr.profile.privacyBody}</T>
+        <T v="body">{tr.profile.privacyBody(city.name, city.organisation)}</T>
       </Sheet>
-      <Sheet open={sheet === 'council'} onClose={() => setSheet(null)} title={tr.profile.council}>
-        <T v="body">{tr.profile.councilBody}</T>
+      <Sheet
+        open={sheet === 'contact'}
+        onClose={() => setSheet(null)}
+        title={tr.profile.contact(city.organisation)}
+      >
+        <T v="body">{city.contact}</T>
       </Sheet>
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title={tr.profile.deleteQ}>
         <View style={{ gap: space.md }}>

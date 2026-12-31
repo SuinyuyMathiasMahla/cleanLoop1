@@ -12,6 +12,7 @@ import { Icon, IconName, T } from '@/ui/core';
 import { cardPhoto, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
 import { brand, font, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { dayLabel, formatTime, timeAgo, useT } from '@/i18n';
 import { alertId, AlertThread, alertThreads } from '@/utils/alerts';
 import { AnyReport, afterPhoto, isCleaned, reportIdOf } from '@/utils/reports';
@@ -36,6 +37,7 @@ type Filter = 'all' | 'unread' | 'report' | 'task' | 'city';
 export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
   const router = useRouter();
   const tr = useT();
+  const { organisation } = useCity();
   const c = useTheme();
   const { height } = useWindowDimensions();
   const {
@@ -198,7 +200,7 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
         )}
       </View>
 
-      <Sheet open={sheet === 'city'} onClose={() => setSheet(null)} title={tr.alerts.city}>
+      <Sheet open={sheet === 'city'} onClose={() => setSheet(null)} title={organisation}>
         <ScrollView
           style={{ maxHeight: height * 0.6 }}
           contentContainerStyle={{ gap: space.md }}
@@ -243,12 +245,13 @@ function ThreadCard({
   onPress: () => void;
 }) {
   const tr = useT();
+  const { organisation } = useCity();
   const c = useTheme();
   const latest = thread.items[0];
   const fresh = thread.unread > 0;
   const name =
     thread.kind === 'city'
-      ? tr.alerts.city
+      ? organisation
       : (report?.address ?? task?.addresses?.[0] ?? task?.title ?? latest.title);
   // Good news gets its picture, until it has been seen
   const after = report && fresh && isCleaned(report) ? afterPhoto(report) : undefined;

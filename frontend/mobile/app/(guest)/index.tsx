@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useCity } from '@/store/cityStore';
 import { useReportStore } from '@/store/reportStore';
 import { Screen } from '@/ui/Screen';
 import { Button } from '@/ui/Button';
@@ -17,6 +18,7 @@ import { isCleaned, newestFirst } from '@/utils/reports';
 export default function GuestLanding() {
   const router = useRouter();
   const tr = useT();
+  const city = useCity();
   const { width } = useWindowDimensions();
   const { publicReports, fetchPublicReports, isLoading, error } = useReportStore();
 
@@ -52,7 +54,6 @@ export default function GuestLanding() {
     >
       <View style={{ gap: space.xl }}>
         <HeroCard
-          place="Buea"
           title={tr.guest.hero}
           sub={tr.guest.heroSub}
           action={tr.home.report}
@@ -84,7 +85,7 @@ export default function GuestLanding() {
           <CleanedFeed
             reports={feed}
             emptyTitle={tr.home.quietTitle}
-            emptyBody={tr.home.feedEmptyGuest}
+            emptyBody={tr.home.feedEmptyGuest(city.name)}
           />
         )}
         <HowCard />

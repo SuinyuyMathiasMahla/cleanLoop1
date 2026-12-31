@@ -1,16 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Image,
-  ImageBackground,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Button, IconButton } from '@/ui/Button';
 import { BeforeAfter, Card, Chip, Empty, SectionHead, StepRing, Tracker } from '@/ui/blocks';
 import { Icon, IconName, Press, T } from '@/ui/core';
 import { cardPhoto, Thumb } from './reports';
+import { CityPicture } from './CityPicture';
+import { useCity } from '@/store/cityStore';
 import { useTheme } from '@/theme/theme';
 import { brand, font, maxContentWidth, radius, space } from '@/theme/tokens';
 import { timeAgo, typeLabel, useT } from '@/i18n';
@@ -26,41 +22,38 @@ import {
   wardOf,
 } from '@/utils/reports';
 
-// Metro bundles images through require; there is no typed import for them here.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const FAKO = require('../../assets/images/fako.jpg');
-
-/** The Mount Cameroon card with the one action that matters: report waste. */
+/** The card with the city's own picture and the one action that matters: report waste. */
 export function HeroCard({
-  place,
   title,
   sub,
   action,
   onAction,
   secondary,
 }: {
-  place: string;
   title: string;
   sub: string;
   action: string;
   onAction: () => void;
   secondary?: { label: string; onPress: () => void };
 }) {
+  const tr = useT();
+  const router = useRouter();
+  const city = useCity();
   return (
-    <ImageBackground
-      source={FAKO}
-      resizeMode="cover"
-      style={styles.hero}
-      imageStyle={{ borderRadius: radius.hero, width: '100%', height: '100%' }}
-      accessibilityLabel="Mount Cameroon seen from Buea"
-    >
-      <View style={styles.heroShade} />
-      <View style={styles.chip}>
+    <View style={styles.hero}>
+      <CityPicture city={city} />
+      <Press
+        onPress={() => router.navigate('/city')}
+        style={styles.chip}
+        accessibilityRole="button"
+        accessibilityLabel={`${city.name}, ${tr.city.change}`}
+      >
         <Icon name="pin" size={18} color={brand.black} />
         <T v="label" color={brand.black} numberOfLines={1}>
-          {place}
+          {city.name}
         </T>
-      </View>
+        <Icon name="chevronDown" size={18} color={brand.black} />
+      </Press>
       <View style={styles.heroBody}>
         <T v="display" color={brand.white} accessibilityRole="header">
           {title}
@@ -91,13 +84,14 @@ export function HeroCard({
           ) : null}
         </View>
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 
 /** The way in to reporting for people who already know the app: one strip, one tap. */
 export function ReportStrip({ onPress }: { onPress: () => void }) {
   const tr = useT();
+  const city = useCity();
   return (
     <Press
       onPress={onPress}
@@ -106,11 +100,7 @@ export function ReportStrip({ onPress }: { onPress: () => void }) {
       accessibilityLabel={tr.home.report}
       style={styles.strip}
     >
-      {/* On phones a picture's 100% leaves out the card's padding, so a layer without any holds it */}
-      <View style={styles.stripPhoto}>
-        <Image source={FAKO} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-      </View>
-      <View style={[styles.stripPhoto, { backgroundColor: 'rgba(12,24,16,0.5)' }]} />
+      <CityPicture city={city} shade={0.5} />
       <T v="h2" color={brand.white} style={{ flex: 1 }}>
         {tr.home.hero}
       </T>
@@ -236,11 +226,12 @@ export function NeighbourFeed({
     setFilter(f);
     setShown(FIRST_POSTS);
   };
-  const [emptyTitle, emptyBody] = tr.home.feedEmpty[filter];
+  const city = useCity();
+  const [emptyTitle, emptyBody] = tr.home.feedEmpty(city.name)[filter];
   return (
     <View style={{ gap: space.md }}>
       <View style={{ gap: 4 }}>
-        <SectionHead title={tr.home.feed} />
+        <SectionHead title={tr.home.feed(city.name)} />
         {ward && week > 0 ? (
           <T v="small" muted>
             {tr.home.feedCount(week, ward)}
@@ -492,23 +483,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: brand.forest,
   },
-  heroShade: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(12,24,16,0.42)',
-    borderRadius: radius.hero,
-  },
   chip: {
     position: 'absolute',
     top: 16,
     left: 16,
-    height: 34,
-    paddingLeft: 10,
-    paddingRight: 14,
-    borderRadius: 17,
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
     backgroundColor: brand.white,
     flexDirection: 'row',
     alignItems: 'center',
@@ -528,13 +509,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingLeft: 20,
     paddingRight: 14,
-  },
-  stripPhoto: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
   stripKey: {
     height: 52,

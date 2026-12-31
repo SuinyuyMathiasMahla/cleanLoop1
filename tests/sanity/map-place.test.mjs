@@ -7,13 +7,14 @@ import { URL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { ACCOUNTS, client, signIn, startStandIn } from '../smoke/support.mjs';
 import { fitTo, tilesFor, toPlace, toWorld } from '../../frontend/mobile/src/utils/mapMath.ts';
-import { areaAt, findAreas } from '../../frontend/mobile/src/utils/areas.ts';
+import { areaAt, byDistance, cityAt, findAreas } from '../../frontend/mobile/src/utils/areas.ts';
 
 const config = async (name) =>
   JSON.parse(
     await readFile(new URL(`../../frontend/mobile/src/config/${name}.json`, import.meta.url)),
   );
-const { areas } = await config('areas');
+const { cities } = await config('cities');
+const { areas } = cities[0];
 const map = await config('map');
 const MOLYKO = areas.find((a) => a.name === 'Molyko');
 
@@ -86,6 +87,35 @@ test('areas are found by any part of their name, and by the spot', () => {
   assert.equal(areaAt(areas, { latitude: 4.05, longitude: 9.7 }, 2), undefined);
   assert.equal(new Set(areas.map((a) => a.name)).size, areas.length);
   assert.ok(map.zoom.area >= map.zoom.exact, 'picking an area is close enough for a pin');
+});
+
+test('the city is the nearest one that reaches the spot', () => {
+  const [buea] = cities;
+  const next = { name: 'Next', latitude: 4.0103, longitude: 9.2071, radiusKm: 6 };
+  const both = [buea, next];
+  assert.equal(cityAt(both, MOLYKO), buea);
+  assert.equal(cityAt(both, { latitude: 4.02, longitude: 9.2 }), next);
+  const douala = { latitude: 4.05, longitude: 9.7 };
+  assert.equal(cityAt(both, douala), undefined, 'too far from both');
+  assert.equal(byDistance(both, douala)[0].area, buea, 'still names the closest');
+  for (const area of areas) assert.equal(cityAt(both, area), buea, area.name);
+});
+
+test('the app ships with the cities the API serves', async () => {
+  const served = JSON.parse(
+    await readFile(new URL('../../backend/config/cities.json', import.meta.url)),
+  );
+  assert.deepEqual(cities, served.cities);
+});
+
+test('the feed holds one city, and refuses an unknown one', async () => {
+  const all = await citizen.get('/cities');
+  const ids = all.body.cities.map((c) => c.id);
+  assert.ok(ids.length > 1, 'the preview has a second city');
+  const feed = async (id) => (await citizen.get(`/reports/public?limit=100&city=${id}`)).body;
+  assert.ok((await feed(ids[0])).reports.length > 0);
+  assert.deepEqual((await feed(ids[1])).reports, []);
+  assert.equal((await citizen.get('/reports/public?city=nowhere')).status, 400);
 });
 
 test('a pin counts like a position from the phone', async () => {
