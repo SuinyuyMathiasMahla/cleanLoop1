@@ -207,8 +207,13 @@ test.describe('citizen with no reports', () => {
     await request.post(`${API}/__reset?data=first-login`);
     await signInMobile(page, 'citizen@preview.test');
     await expect(page.getByRole('heading', { name: 'How a report travels' })).toBeVisible();
+    // A laptop has the width for all four steps; a phone opens them one at a time
+    const onSite = page.getByText('The crew has arrived and is cleaning up.');
+    await expect(onSite).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(onSite).toHaveCount(0);
     await page.getByRole('button', { name: 'Step 3 of 4, On site' }).click();
-    await expect(page.getByText('The crew has arrived and is cleaning up.')).toBeVisible();
+    await expect(onSite).toBeVisible();
     await expect(page.getByRole('button', { name: /^Behind Bonduma junction/ })).toBeVisible();
   });
 
