@@ -88,6 +88,22 @@ export const dark: Palette = {
   shadow: 'rgba(0,0,0,0.5)',
 };
 
+/** What stands on a forest field, in light and dark alike: white leads, sage follows. */
+export const field: Palette = {
+  ...dark,
+  bg: brand.forest,
+  muted: '#C6D2C1',
+  surface: '#304A3A',
+  surface2: '#3B5645',
+  line: '#4A6453',
+  primary: brand.white,
+  tonal: 'rgba(255,255,255,0.16)',
+  barOff: '#46604F',
+  barDone: brand.white,
+  avatar: brand.sage,
+  onAvatar: brand.black,
+};
+
 export const radius = { sm: 12, md: 16, card: 24, hero: 32, pill: 999 } as const;
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
 

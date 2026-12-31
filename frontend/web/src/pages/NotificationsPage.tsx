@@ -113,9 +113,7 @@ export function NotificationsPage() {
     r ? ((tr.recipients as Record<string, string>)[r] ?? r) : '—';
 
   return (
-    <Page>
-      <PageHead title={tr.notify.title} sub={tr.notify.sub} />
-
+    <Page head={<PageHead title={tr.notify.title} sub={tr.notify.sub} />}>
       <div className="grid gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-2">
           <Card>

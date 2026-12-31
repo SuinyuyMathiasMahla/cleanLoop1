@@ -11,9 +11,13 @@ export const createReportBody = body({
   lng: coordinate.optional(),
   latitude: coordinate.optional(),
   longitude: coordinate.optional(),
+  locationSource: z.enum(['gps', 'manual']).optional(),
+  locationPrecision: z.enum(['exact', 'area']).optional(),
   description: text(2000).optional(),
   guestName: text(120).nullable().optional(),
   guestPhone: text(40).nullable().optional(),
+  photoKeys: z.array(text(500)).max(20).optional(),
+  // From app versions that send one photo
   photoKey: text(500).nullable().optional(),
   clientKey: z
     .string()
@@ -27,6 +31,7 @@ const instant = z.string().datetime({ offset: true });
 export const listReportsQuery = query({
   status: text(40).optional(),
   ward: text(120).optional(),
+  city: text(40).optional(),
   type: text(40).optional(),
   search: text(120).optional(),
   dateFrom: instant.optional(),
@@ -51,6 +56,12 @@ export const setStatusBody = body({
   reason: text(2000).optional(),
   siteId: text(100).optional(),
 });
+
+export const placeReportBody = body({
+  lat: coordinate.optional(),
+  lng: coordinate.optional(),
+});
+
 export const profileBody = body({
   name: text(200).optional(),
   phone: text(40).optional(),

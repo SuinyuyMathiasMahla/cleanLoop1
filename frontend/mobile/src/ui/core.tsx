@@ -39,6 +39,9 @@ export function Icon({
 
 // ---------- Text ----------
 
+// Keeps one word from ending up alone on a paragraph's last line; phones break lines themselves
+const WHOLE_LINES = Platform.select({ web: { textWrapStyle: 'pretty' } as TextStyle });
+
 export function T({
   v = 'body',
   color,
@@ -63,6 +66,7 @@ export function T({
         { color: color ?? (muted ? c.muted : c.ink) },
         v === 'overline' && { textTransform: 'uppercase' },
         center && { textAlign: 'center' },
+        WHOLE_LINES,
         style,
       ]}
     />

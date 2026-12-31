@@ -2,11 +2,13 @@ import React, { useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ProfileView } from '@/components/ProfileView';
 import { useTaskStore } from '@/store/taskStore';
+import { useCity } from '@/store/cityStore';
 import { useT } from '@/i18n';
 import { onTimeRate } from '@/utils/tasks';
 
 export default function CrewProfile() {
   const tr = useT();
+  const city = useCity();
   const { tasks: mine, fetchTasks } = useTaskStore();
 
   useFocusEffect(
@@ -27,8 +29,10 @@ export default function CrewProfile() {
         headline:
           done === 0
             ? tr.profile.crewFreshHeadline
-            : [tr.profile.tasksDone(done), rate === null ? '' : tr.profile.onTime(`${rate}%`)],
-        share: done ? tr.profile.crewShare(done) : undefined,
+            : rate === null
+              ? tr.profile.tasksOnly(done)
+              : [tr.profile.tasksDone(done), tr.profile.onTime(`${rate}%`)],
+        share: done ? tr.profile.crewShare(done, city.name) : undefined,
         sub: mine.length ? tr.crew.tasksSub(mine.length, mine.length - done) : tr.crew.profileFresh,
       }}
     />

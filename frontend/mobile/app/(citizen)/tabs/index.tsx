@@ -1,13 +1,13 @@
 import React, { useCallback, useMemo } from 'react';
-import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { BrandHeader, Screen } from '@/ui/Screen';
-import { Banner, Empty, SectionHead, Skeleton } from '@/ui/blocks';
-import { FollowedReports, HeroCard, HowCard, NeighbourFeed, ReportStrip } from '@/components/home';
+import { Avatar } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { ThemeButton } from '@/ui/Switchers';
+import { Banner, Skeleton } from '@/ui/blocks';
+import { AskField, FollowField, HowCard, NeighbourFeed, SayField } from '@/components/home';
 import { OutboxCard } from '@/components/OutboxCard';
 import { useReportStore } from '@/store/reportStore';
 import { timeAgo, typeLabel, useT } from '@/i18n';
-import { space } from '@/theme/tokens';
 import {
   AnyReport,
   followedReports,
@@ -17,7 +17,10 @@ import {
   reportIdOf,
 } from '@/utils/reports';
 
-/** Home answers three things in order: report, what happened to mine, what is around me. */
+/**
+ * Home leads with what happened to the person's own reports, or with the way to send the first,
+ * then shows what is around them. The camera key in the tab bar is always there to report.
+ */
 export default function CitizenHome() {
   const router = useRouter();
   const tr = useT();
@@ -52,78 +55,63 @@ export default function CitizenHome() {
   const open = (r: AnyReport) => router.navigate(`/(citizen)/report/${reportIdOf(r)}`);
   const seeMine = () => router.navigate('/(citizen)/tabs/my-reports');
 
+  let field: React.ReactNode;
+  if (newcomer) {
+    field = <AskField title={tr.home.hero} sub={tr.home.heroSub} onReport={report} />;
+  } else if (followed.length) {
+    const title =
+      moving > 1
+        ? tr.home.yoursMany(moving)
+        : followed.length > 1
+          ? tr.reports.title
+          : tr.home.yours;
+    field = <FollowField title={title} reports={followed} onOpen={open} onSeeAll={seeMine} />;
+  } else if (myLoaded) {
+    field = (
+      <SayField
+        title={tr.home.allDone}
+        body={tr.home.allDoneBody(
+          latest.address || typeLabel(tr, latest.type),
+          timeAgo(tr, latest.completedAt ?? latest.updatedAt),
+        )}
+        action={tr.reports.title}
+        onAction={seeMine}
+      />
+    );
+  } else if (error) {
+    field = (
+      <SayField
+        title={tr.home.unreachable}
+        body={tr.home.unreachableBody}
+        action={tr.common.retry}
+        onAction={load}
+      />
+    );
+  } else {
+    field = <Skeleton height={220} r={24} />;
+  }
+
   return (
-    <Screen
+    <FieldPage
       withNav
-      header={<BrandHeader onAvatar={() => router.navigate('/(citizen)/tabs/profile')} />}
       refreshing={isLoading}
       onRefresh={load}
+      actions={
+        <>
+          <ThemeButton />
+          <Avatar onPress={() => router.navigate('/(citizen)/tabs/profile')} />
+        </>
+      }
+      field={field}
     >
-      <View style={{ gap: space.xl }}>
-        {newcomer ? (
-          <HeroCard
-            place="Buea"
-            title={tr.home.hero}
-            sub={tr.home.heroSub}
-            action={tr.home.report}
-            onAction={report}
-          />
-        ) : (
-          <ReportStrip onPress={report} />
-        )}
-
-        <OutboxCard kind="citizen" />
-
-        {error && !myLoaded && !publicLoaded ? (
-          <Empty
-            icon="offline"
-            title={tr.home.unreachable}
-            body={tr.home.unreachableBody}
-            action={tr.common.retry}
-            onAction={load}
-          />
-        ) : error ? (
-          <Banner icon="offline" text={tr.common.slow} onPress={load} />
-        ) : null}
-
-        {newcomer ? (
-          <HowCard />
-        ) : myLoaded ? (
-          <View style={{ gap: space.md }}>
-            <SectionHead
-              title={
-                moving > 1
-                  ? tr.home.yoursMany(moving)
-                  : followed.length > 1
-                    ? tr.reports.title
-                    : tr.home.yours
-              }
-              action={tr.common.seeAll}
-              onAction={seeMine}
-            />
-            {followed.length ? (
-              <FollowedReports reports={followed} onOpen={open} />
-            ) : (
-              <Empty
-                scene="clean"
-                title={tr.home.allDone}
-                body={tr.home.allDoneBody(
-                  latest.address || typeLabel(tr, latest.type),
-                  timeAgo(tr, latest.completedAt ?? latest.updatedAt),
-                )}
-              />
-            )}
-          </View>
-        ) : !error ? (
-          <Skeleton height={210} r={24} />
-        ) : null}
-
-        {publicLoaded ? (
-          <NeighbourFeed reports={publicReports} followed={followed} ward={ward} onOpen={open} />
-        ) : !error ? (
-          <Skeleton height={300} r={24} />
-        ) : null}
-      </View>
-    </Screen>
+      <OutboxCard kind="citizen" />
+      {error && myLoaded ? <Banner icon="offline" text={tr.common.slow} onPress={load} /> : null}
+      {newcomer || (error && !publicLoaded) ? <HowCard page /> : null}
+      {publicLoaded ? (
+        <NeighbourFeed reports={publicReports} followed={followed} ward={ward} onOpen={open} />
+      ) : !error ? (
+        <Skeleton height={300} r={24} />
+      ) : null}
+    </FieldPage>
   );
 }

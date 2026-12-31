@@ -24,6 +24,14 @@ function pinIcon(status: string) {
   });
 }
 
+/** The street map itself, the same on every map of the portal. */
+export const BaseMap = () => (
+  <TileLayer
+    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  />
+);
+
 interface Props {
   reports: Report[];
   onViewReport?: (report: Report) => void;
@@ -42,10 +50,7 @@ export function ReportMap({ reports, onViewReport }: Props) {
       style={{ height: '100%', width: '100%' }}
       scrollWheelZoom={false}
     >
-      <TileLayer
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-      />
+      <BaseMap />
       {placed.map((report) => (
         <Marker
           key={report.reportId}

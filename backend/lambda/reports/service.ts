@@ -10,11 +10,12 @@ import {
 import { checkUploadedImage, getPresignedGetUrl, IMAGE_EXTENSIONS } from '../shared/s3';
 import { sendTaskAssignmentEmail } from '../shared/emails';
 import { notifyUsers } from '../shared/notifications';
-import { geocodeBueaLocation, reverseGeocode } from '../shared/geocoding';
+import { geocodePlace, reverseGeocode } from '../shared/geocoding';
 import { clampPageLimit, decodeCursor, encodeCursor } from '../shared/paging';
 import * as repo from './repository';
 import type { Item } from './repository';
 import * as rules from './rules';
+import { cityAt, servedCities } from './cities';
 import { isClosedStatus, taskMemberIds } from '../tasks/rules';
 
 const s3 = new S3Client({});
@@ -66,7 +67,7 @@ async function alertAdminsForManualAssignment(report: Item, distanceKm?: number)
   const now = new Date();
   const isFirstAlert = await repo.markManualAlert(
     report.reportId,
-    rules.manualAlertReason(distanceKm),
+    rules.manualAlertReason(distanceKm, rules.isAreaOnly(report)),
     now.toISOString(),
     new Date(now.getTime() - rules.MANUAL_ALERT_COOLDOWN_MS).toISOString(),
   );
@@ -97,7 +98,7 @@ async function crewCandidate(profile: Item): Promise<rules.CrewCandidate | null>
   if (stored) return { userId: profile.userId, name: profile.name, ...stored };
   if (!profile.locationText) return null;
 
-  const coordinates = await geocodeBueaLocation(profile.locationText);
+  const coordinates = await geocodePlace(profile.locationText);
   if (!coordinates) return null;
   await repo
     .cacheCrewLocation(profile.userId, coordinates.lat, coordinates.lng, new Date().toISOString())
@@ -131,7 +132,7 @@ async function notifyAutoAssignment(
 /** Best effort: a failure here never undoes the report. */
 async function autoAssignReport(report: Item): Promise<void> {
   try {
-    if (!rules.hasCoordinates(report)) {
+    if (!rules.hasCoordinates(report) || rules.isAreaOnly(report)) {
       await alertAdminsForManualAssignment(report);
       return;
     }
@@ -239,8 +240,8 @@ const groupingLimits = () =>
   rules.groupingLimits(process.env.GROUP_RADIUS_METRES, process.env.GROUP_WINDOW_HOURS);
 
 /** The open report a new one repeats, if there is one. */
-async function siteFor(fields: { type: string; lat?: unknown; lng?: unknown }) {
-  if (!rules.hasCoordinates(fields)) return undefined;
+async function siteFor(fields: { type: string; lat?: unknown; lng?: unknown } & rules.HowPlaced) {
+  if (!rules.hasCoordinates(fields) || rules.isAreaOnly(fields)) return undefined;
   const now = new Date();
   const limits = groupingLimits();
   const open = await repo.listOpenReportsSince(rules.groupingSince(now, limits));
@@ -289,6 +290,9 @@ export async function findNearby(query: { type?: string; lat?: string; lng?: str
 export async function createReport(caller: Caller | null, body: Record<string, any>) {
   const fields = rules.parseNewReport(body);
   if ('error' in fields) throw badRequest(fields.error);
+  const howPlaced = rules.parseHowPlaced(body, fields);
+  if ('error' in howPlaced) throw badRequest(howPlaced.error);
+  const placed = { ...fields, ...howPlaced };
 
   const userId = caller?.userId ?? null;
   const reportId = body.clientKey
@@ -298,13 +302,18 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     const already = await repo.getReport(reportId);
     if (already) return { report: rules.createdView(already, await siteOf(already)) };
   }
-  if (body.photoKey !== undefined && body.photoKey !== null) {
-    const problem =
-      rules.checkPhotoKeyOwner(body.photoKey, userId) ??
-      (await checkUploadedImage(MEDIA_BUCKET, body.photoKey));
-    if (problem) throw badRequest(problem);
-  }
-  const site = body.sameAs ? await namedSite(body.sameAs, fields) : await siteFor(fields);
+  const photos = rules.parsePhotoKeys(
+    body,
+    userId,
+    rules.maxReportPhotos(process.env.MAX_REPORT_PHOTOS),
+  );
+  if ('error' in photos) throw badRequest(photos.error);
+  const problems = await Promise.all(
+    photos.keys.map((key) => checkUploadedImage(MEDIA_BUCKET, key)),
+  );
+  const problem = problems.find(Boolean);
+  if (problem) throw badRequest(problem);
+  const site = body.sameAs ? await namedSite(body.sameAs, placed) : await siteFor(placed);
   if (site && body.sameAs && userId) {
     const own = await ownReportOf(site, userId);
     if (own) return { report: rules.createdView(own, own === site ? undefined : site) };
@@ -326,7 +335,9 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     address: fields.address,
     lat: fields.lat,
     lng: fields.lng,
-    photoKey: body.photoKey ?? null,
+    ...howPlaced,
+    photoKey: photos.keys[0] ?? null,
+    photoKeys: photos.keys,
     description: body.description ?? '',
     // Left out for guests: a null here would break the write, since SubmitterIndex keys on it
     submittedBy: caller?.userId,
@@ -350,8 +361,15 @@ export async function createReport(caller: Caller | null, body: Record<string, a
     return { report: rules.createdView(stored, await siteOf(stored)) };
   }
 
-  // Awaited: work left running after the response is frozen with the function. Automatic
-  // assignment starts from this event, and the sweep every minute covers a lost one.
+  await announceReport(report);
+  return { report: rules.createdView(report) };
+}
+
+/**
+ * Starts grouping and automatic assignment. Awaited: work left running after the response is
+ * frozen with the function. The sweep every minute covers a lost event.
+ */
+async function announceReport({ reportId, ward, type }: Item) {
   await eb
     .send(
       new PutEventsCommand({
@@ -359,19 +377,13 @@ export async function createReport(caller: Caller | null, body: Record<string, a
           {
             Source: 'cleanloop.reports',
             DetailType: 'ReportCreated',
-            Detail: JSON.stringify({
-              reportId: report.reportId,
-              ward: report.ward,
-              type: report.type,
-              status: 'pending',
-            }),
+            Detail: JSON.stringify({ reportId, ward, type, status: 'pending' }),
             EventBusName: `cleanloop-events-${STAGE}`,
           },
         ],
       }),
     )
     .catch((e) => console.error('EventBridge error:', e));
-  return { report: rules.createdView(report) };
 }
 
 // ── Listing and reading ────────────────────────────────────────────────────
@@ -386,15 +398,16 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
     reports.map(async (stored) => {
       const site = await siteOf(stored);
       const report = site ? rules.withSiteProgress(stored, site) : stored;
-      // Someone who only said "me too" sees the photo of the report they joined
-      const photoKey = report.photoKey ?? site?.photoKey;
+      // Someone who only said "me too" sees the photos of the report they joined
+      const own = rules.photoKeysOf(report);
+      const photoKeys = own.length || !site ? own : rules.photoKeysOf(site);
       const showReporter = rules.seesReporterDetails(report, viewer);
-      const [author, task, photoUrl] = await Promise.all([
+      const [author, task, photoUrls] = await Promise.all([
         showReporter && report.submittedBy
           ? repo.getUser(report.submittedBy)
           : Promise.resolve(undefined),
         report.assignedTaskId ? repo.getTask(report.assignedTaskId) : Promise.resolve(undefined),
-        photoKey ? getPresignedGetUrl(MEDIA_BUCKET, photoKey) : Promise.resolve(null),
+        Promise.all(photoKeys.map((key) => getPresignedGetUrl(MEDIA_BUCKET, key))),
       ]);
       const evidencePhotoUrls = task?.evidencePhotoKeys
         ? await Promise.all(
@@ -417,7 +430,8 @@ async function enrichReports(reports: Item[], viewer: rules.Viewer = {}) {
           ? { assignedCrewName: crewLead ?? null, ...rules.sitePriority(site ?? stored) }
           : {}),
         ...(showReporter ? { submitterName: rules.displayName(author, report) } : {}),
-        photoUrl,
+        photoUrl: photoUrls[0] ?? null,
+        photoUrls,
         evidencePhotoUrls,
         completedAt: task?.completedAt ?? report.completedAt ?? null,
         updatedAt: report.updatedAt ?? report.createdAt,
@@ -436,6 +450,7 @@ async function pageOf(page: repo.Page, caller: Caller | null) {
 interface ListQuery {
   status?: string;
   ward?: string;
+  city?: string;
   type?: string;
   search?: string;
   dateFrom?: string;
@@ -483,10 +498,30 @@ export async function listMyReports(caller: Caller | null, query: ListQuery) {
   return pageOf(page, caller);
 }
 
-/** GET /reports/public: the community feed, newest first, by status or all of it. */
-export async function listPublicReports(caller: Caller | null, query: ListQuery) {
+/**
+ * GET /reports/public: the community feed, newest first, by status or all of it, and of one
+ * city. Cities are named by ID and never by a point and a distance, which would let anyone
+ * work out the exact positions the feed rounds off.
+ */
+export async function listPublicReports(
+  caller: Caller | null,
+  query: ListQuery,
+  cities = servedCities,
+) {
   const page = { limit: clampPageLimit(query.limit, 50), startKey: startKeyFrom(query.lastKey) };
   const status = rules.isReportStatus(query.status) ? query.status : null;
+  if (query.city && !cities.some((city) => city.id === query.city)) {
+    throw badRequest('Unknown city');
+  }
+  // With a single city every report is its own, and the plain page is the cheaper read
+  if (query.city && cities.length > 1) {
+    const found = await repo.findReports(
+      { status: status ?? undefined },
+      (report) => cityAt(cities, report.lat, report.lng)?.id === query.city,
+      page,
+    );
+    return pageOf(found, caller);
+  }
   const result = status
     ? await repo.listReportsByStatus(status, page)
     : await repo.listAllReports(page);
@@ -550,9 +585,12 @@ export async function getReportStatus(idOrCode: string | undefined) {
 
 // ── Changing reports ───────────────────────────────────────────────────────
 
-async function deletePhoto(report: Item) {
-  if (!report.photoKey) return;
-  await s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key: report.photoKey }));
+async function deletePhotos(report: Item) {
+  await Promise.all(
+    rules
+      .photoKeysOf(report)
+      .map((Key) => s3.send(new DeleteObjectCommand({ Bucket: MEDIA_BUCKET, Key }))),
+  );
 }
 
 /** Deleting a site deletes the reports grouped with it; the portal says so first. */
@@ -560,7 +598,7 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   if (!caller?.isAdmin) throw forbidden('Admin only');
   const report = await loadReport(reportId);
   const repeats = await repo.getReports(rules.repeatIdsOf(report));
-  await Promise.all([report, ...repeats].map(deletePhoto));
+  await Promise.all([report, ...repeats].map(deletePhotos));
   // The site goes last, so a failure half way can be tried again
   await Promise.all(repeats.map((repeat) => repo.deleteReport(repeat.reportId)));
   if (rules.isRepeat(report)) await repo.deleteRepeat(report);
@@ -568,7 +606,7 @@ export async function deleteReport(caller: Caller | null, reportId: string | und
   return {
     reportId: report.reportId,
     deleted: true,
-    imageDeleted: !!report.photoKey,
+    imageDeleted: rules.photoKeysOf(report).length > 0,
     repeatsDeleted: repeats.length,
   };
 }
@@ -626,6 +664,27 @@ async function tellCrewOfMerge(task: Item, site: Item) {
       reportId: site.reportId,
     },
   );
+}
+
+/** PATCH /reports/{reportId}: puts a report that gives only its area on the map (admin). */
+export async function placeReport(
+  caller: Caller | null,
+  reportId: string | undefined,
+  body: { lat?: unknown; lng?: unknown },
+) {
+  if (!caller?.isAdmin) throw forbidden('Admin only');
+  const point = rules.parsePoint(body);
+  if (!point) throw badRequest('lat and lng are required');
+  const report = await loadReport(reportId);
+  if (!rules.isAreaOnly(report)) throw new ServiceError(409, 'This report already has its spot');
+  // The area's centre may lie in another ward than the spot
+  const ward = (await wardFor(point.lat, point.lng)) ?? report.ward;
+  const now = new Date().toISOString();
+  if (!(await repo.placeReport(report.reportId, { ...point, ward }, caller.userId, now))) {
+    throw changedMeanwhile();
+  }
+  if (report.status === 'pending') await announceReport({ ...report, ward });
+  return { reportId, ...point, locationPrecision: 'exact' };
 }
 
 /**

@@ -12,6 +12,7 @@
     "outDir": "dist",
     "rootDir": ".",
     "esModuleInterop": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true
   },
   "exclude": ["node_modules", "dist", "lambda/**"]

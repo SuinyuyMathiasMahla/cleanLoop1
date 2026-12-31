@@ -54,6 +54,11 @@ export class ComputeStack extends cdk.Stack {
       `cleanloop/${stage}/google-geocoding-api-key`,
     );
 
+    // The town places are looked up in, until each organisation has its own
+    const serviceArea = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../config/service-area.json'), 'utf8'),
+    ) as { name: string; regionCode: string; languageCode: string };
+
     const commonEnv = {
       REPORTS_TABLE: reportsTable.tableName,
       USERS_TABLE: usersTable.tableName,
@@ -66,6 +71,9 @@ export class ComputeStack extends cdk.Stack {
       SES_FROM_EMAIL: sesFromEmail,
       STAGE: stage,
       GEOCODING_SECRET_NAME: geocodingKey.secretName,
+      GEOCODING_AREA: serviceArea.name,
+      GEOCODING_REGION: serviceArea.regionCode,
+      GEOCODING_LANGUAGE: serviceArea.languageCode,
       MAX_AUTO_ASSIGN_DISTANCE_KM: process.env.MAX_AUTO_ASSIGN_DISTANCE_KM ?? '25',
     };
 
@@ -83,6 +91,11 @@ export class ComputeStack extends cdk.Stack {
       fs.readFileSync(path.join(__dirname, '../../config/grouping.json'), 'utf8'),
     ) as { radiusMetres: number; windowHours: number; mergeRadiusMetres: number };
 
+    // The app keeps the same number in frontend/mobile/src/config/photos.json
+    const photos = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../../config/photos.json'), 'utf8'),
+    ) as { maxPerReport: number };
+
     // -- Reports Handler -------------------------------------------------------
     this.reportsHandler = new lambdaNodejs.NodejsFunction(this, 'ReportsHandler', {
       functionName: `cleanloop-reports-${stage}`,
@@ -94,6 +107,7 @@ export class ComputeStack extends cdk.Stack {
         GROUP_RADIUS_METRES: String(grouping.radiusMetres),
         GROUP_WINDOW_HOURS: String(grouping.windowHours),
         MERGE_RADIUS_METRES: String(grouping.mergeRadiusMetres),
+        MAX_REPORT_PHOTOS: String(photos.maxPerReport),
       },
       timeout: cdk.Duration.seconds(29),
       memorySize: 256,

@@ -26,6 +26,19 @@ test('the public report feed answers without signing in', async () => {
   assert.ok('nextKey' in res.body);
 });
 
+test('the cities served are listed before anyone signs in', async () => {
+  const res = await client(standIn.base).get('/cities');
+  assert.equal(res.status, 200);
+  assert.ok(res.body.cities.length > 0);
+  for (const city of res.body.cities) {
+    for (const key of ['id', 'name', 'latitude', 'longitude', 'radiusKm', 'phoneExample']) {
+      assert.ok(city[key], `${city.id} has ${key}`);
+    }
+    for (const words of [city.organisation, city.contact]) assert.ok(words.en && words.fr);
+    assert.ok(city.areas.length > 0);
+  }
+});
+
 test('signed-in routes refuse a call with no token', async () => {
   const guest = client(standIn.base);
   for (const route of ['/reports', '/tasks', '/notifications', '/profile']) {

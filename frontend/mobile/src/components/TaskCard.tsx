@@ -5,9 +5,10 @@ import type { Task } from '@/services/api';
 import { Card } from '@/ui/blocks';
 import { Button } from '@/ui/Button';
 import { Icon, Press, T } from '@/ui/core';
+import { useGrid } from '@/ui/grid';
 import { useCurrentTask } from '@/store/taskStore';
 import { useTheme } from '@/theme/theme';
-import { brand, font, radius } from '@/theme/tokens';
+import { brand, font, radius, space } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
 import { isOpen, isOverdue, taskIdOf } from '@/utils/tasks';
 
@@ -80,7 +81,7 @@ export function TaskCard({ task, onPress }: { task: Task; onPress: () => void })
       ]
         .filter(Boolean)
         .join(', ')}
-      style={{ gap: 8 }}
+      style={{ gap: 8, flexGrow: 1 }}
     >
       <View style={styles.top}>
         <View style={[styles.meta, { flexWrap: 'wrap', flexShrink: 1 }]}>
@@ -118,111 +119,139 @@ export function TaskCard({ task, onPress }: { task: Task; onPress: () => void })
   );
 }
 
-/** The one task to do now, with a photo of the site and one key. */
-export function NextTaskCard({
+/** The one task to do now: what it is, where and when, its site, and the page's one key. */
+export function NextTaskField({
+  title,
+  more,
+  onMore,
   task,
   photo,
   onPress,
 }: {
+  title: string;
+  more?: string;
+  onMore?: () => void;
   task: Task;
   photo?: string | null;
   onPress: () => void;
 }) {
   const tr = useT();
   const c = useTheme();
+  const { width, beside } = useGrid();
+  const side = beside ? Math.min(400, Math.round(width * 0.36)) : 104;
+  const go = (
+    <Button
+      label={task.status === 'in_progress' ? tr.crew.continue : tr.crew.open}
+      icon="arrowRight"
+      variant="light"
+      onPress={onPress}
+      full={!beside}
+      style={{ marginTop: beside ? space.lg : 0 }}
+    />
+  );
   return (
-    <View style={[styles.next, { backgroundColor: c.hero }]}>
-      {photo ? <Image source={{ uri: photo }} style={styles.nextPhoto} /> : null}
-      <View style={{ padding: 18, gap: 6 }}>
-        <T v="small" color={brand.sage}>
-          {isOverdue(task) ? tr.crew.overdue : formatDate(tr, task.scheduledAt)} ·{' '}
-          {formatTime(tr, task.scheduledAt)}
-          {task.priority === 'urgent' || task.priority === 'high'
-            ? ` · ${tr.crew.priority[task.priority]}`
-            : ''}
+    <View style={{ gap: beside ? space.xl : space.lg }}>
+      <View style={[styles.top, { gap: space.lg, minHeight: 44 }]}>
+        <T v="title" muted accessibilityRole="header" style={{ flex: 1 }}>
+          {title}
         </T>
-        <T v="h2" color={c.onHero}>
-          {task.title}
-        </T>
-        {task.addresses?.[0] ? (
-          <View style={styles.meta}>
-            <Icon name="pin" size={18} color={c.onHero} />
-            <T v="body" color={c.onHero} style={{ flex: 1 }}>
-              {task.addresses[0]}
+        {more ? (
+          <Press onPress={onMore} accessibilityRole="link" style={styles.link}>
+            <T v="label" style={{ textDecorationLine: 'underline' }}>
+              {more}
             </T>
-          </View>
+          </Press>
         ) : null}
-        <Button
-          label={task.status === 'in_progress' ? tr.crew.continue : tr.crew.open}
-          icon="arrowRight"
-          variant="light"
-          onPress={onPress}
-          style={{ marginTop: 10 }}
-          full
-        />
       </View>
+      <View style={styles.nextRow}>
+        <View style={{ flex: 1, gap: space.sm, alignItems: 'flex-start' }}>
+          <T v={beside ? 'display' : 'h1'}>{task.title}</T>
+          <T v="body" muted>
+            {[
+              task.addresses?.[0],
+              `${isOverdue(task) ? tr.crew.overdue : formatDate(tr, task.scheduledAt)}, ${formatTime(tr, task.scheduledAt)}`,
+              task.priority === 'urgent' || task.priority === 'high'
+                ? tr.crew.priority[task.priority]
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </T>
+          {beside ? go : null}
+        </View>
+        {photo ? (
+          <Image
+            source={{ uri: photo }}
+            accessible={false}
+            style={{
+              width: side,
+              height: beside ? side / 1.5 : side,
+              borderRadius: beside ? radius.card : radius.md,
+              backgroundColor: c.surface2,
+            }}
+          />
+        ) : null}
+      </View>
+      {beside ? null : go}
     </View>
   );
 }
 
 /** How much of the work given is done: one line, one bar, and what is left. */
-export function WorkCard({
+export function WorkDone({
   label,
   done,
   all,
   rate,
-  strong,
-  onPress,
+  large,
 }: {
-  label: string;
+  label?: string;
   done: number;
   all: number;
   /** Share finished on time, already null while there are too few to say. */
   rate?: number | null;
-  strong?: boolean;
-  onPress?: () => void;
+  /** As the headline of a page's field. */
+  large?: boolean;
 }) {
   const tr = useT();
   const c = useTheme();
-  const fg = strong ? c.onHero : c.ink;
-  const soft = strong ? c.onHero : c.muted;
+  const { beside } = useGrid();
   const headline = done === all ? tr.crew.allDone(all) : tr.crew.doneOf(done, all);
   const rest = [
     done < all ? tr.crew.stillOpen(all - done) : '',
     rate == null ? '' : tr.crew.rate(rate),
   ].filter(Boolean);
   return (
-    <Card
-      tone={strong ? 'hero' : 'surface'}
-      onPress={onPress}
-      accessibilityLabel={[label, headline, ...rest].join('. ')}
-      style={{ gap: 12 }}
+    <View
+      accessible
+      accessibilityLabel={[label, headline, ...rest].filter(Boolean).join('. ')}
+      style={{ gap: large ? space.lg : space.md, maxWidth: large ? 560 : undefined }}
     >
-      <View style={styles.top}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <T v="small" color={soft}>
+      <View style={{ gap: 2 }}>
+        {label ? (
+          <T v="small" muted>
             {label}
           </T>
-          <T v={strong ? 'h1' : 'h2'} color={fg}>
-            {headline}
-          </T>
-        </View>
-        {onPress ? <Icon name="chevronRight" size={20} color={c.muted} /> : null}
+        ) : null}
+        <T v={large ? (beside ? 'display' : 'h1') : 'h2'}>{headline}</T>
       </View>
-      <View style={[styles.track, { backgroundColor: strong ? 'rgba(255,255,255,0.18)' : c.line }]}>
+      <View style={[styles.track, { backgroundColor: large ? c.barOff : c.line }]}>
         <View
           style={[
             styles.fill,
-            { width: `${(done / all) * 100}%`, backgroundColor: strong ? brand.sage : c.primary },
+            {
+              width: `${(done / all) * 100}%`,
+              backgroundColor: large ? brand.sage : c.primary,
+            },
           ]}
         />
       </View>
       {rest.length ? (
-        <T v="small" color={soft}>
+        <T v="small" muted>
           {rest.join(' · ')}
         </T>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
@@ -257,8 +286,8 @@ export function NowBar() {
 const styles = StyleSheet.create({
   track: { height: 8, borderRadius: 4, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 4 },
-  next: { borderRadius: radius.card, overflow: 'hidden' },
-  nextPhoto: { width: '100%', height: 150, backgroundColor: brand.forest },
+  nextRow: { flexDirection: 'row', alignItems: 'center', gap: space.xl },
+  link: { minHeight: 44, justifyContent: 'center' },
   now: {
     width: 332,
     maxWidth: '94%',

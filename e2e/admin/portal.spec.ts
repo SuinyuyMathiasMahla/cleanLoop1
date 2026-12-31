@@ -12,7 +12,7 @@ test.describe('admin portal', () => {
   });
 
   test('board shows the report counts for each step', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Today in Buea' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today', exact: true })).toBeVisible();
     await expect(page.getByText('3 reports are waiting for a crew.')).toBeVisible();
     await expect(page.getByRole('link', { name: '1. Waiting 3' })).toBeVisible();
     await expect(page.getByRole('link', { name: '2. Crew assigned 1' })).toBeVisible();
@@ -51,6 +51,17 @@ test.describe('admin portal', () => {
     // The Board counts every report, whatever the Reports page is filtered to.
     await nav(page, 'Board').click();
     await expect(page.getByText('2 of 7 reports are clean.')).toBeVisible();
+  });
+
+  test('report details show every photo that was sent', async ({ page }) => {
+    await nav(page, /^Reports/).click();
+    const row = page.getByRole('row', { name: /#R-001/ });
+    await row.getByRole('button', { name: 'Open report' }).click();
+    const photo = page.getByRole('dialog').getByRole('img', { name: /^Photo of the report at/ });
+    const first = await photo.getAttribute('src');
+    await expect(page.getByRole('button', { name: /^Show photo \d of 3$/ })).toHaveCount(3);
+    await page.getByRole('button', { name: 'Show photo 2 of 3' }).click();
+    await expect(photo).not.toHaveAttribute('src', first!);
   });
 
   test('report details show the submitter and no raw coordinates', async ({ page }) => {

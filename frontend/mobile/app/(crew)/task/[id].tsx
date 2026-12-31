@@ -20,17 +20,23 @@ import {
   Report,
   Task,
 } from '@/services/api';
+import { photoToSend } from '@/services/photos';
 import { useAuthStore } from '@/store/authStore';
 import { useTaskStore } from '@/store/taskStore';
-import { BackHeader, Screen } from '@/ui/Screen';
+import { BackHeader } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { Cells, WithPicture } from '@/ui/Columns';
+import { useGrid } from '@/ui/grid';
+import { SayField } from '@/components/home';
 import { Button, IconButton } from '@/ui/Button';
-import { Banner, Card, Skeleton } from '@/ui/blocks';
+import { Banner, Card, PhotoRow, Skeleton } from '@/ui/blocks';
 import { Icon, IconName, Press, T, haptic } from '@/ui/core';
 import { TaskStatusTag } from '@/components/TaskCard';
 import { useTheme } from '@/theme/theme';
 import { brand, font, radius, space } from '@/theme/tokens';
 import { formatDate, formatTime, useT } from '@/i18n';
 import { openInMaps } from '@/utils/links';
+import { reportPhotos } from '@/utils/reports';
 import { isNotStarted } from '@/utils/tasks';
 import { Said } from '@/components/reports';
 
@@ -42,6 +48,7 @@ export default function TaskDetail() {
   const tr = useT();
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const { beside, wide } = useGrid();
   const userId = useAuthStore((s) => s.user?.userId);
   const [task, setTask] = useState<Task | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
@@ -119,7 +126,7 @@ export default function TaskDetail() {
   const companions = (task?.crewRoster ?? []).filter((m) => !m.isLead);
   const lead = (task?.crewRoster ?? []).find((m) => m.isLead);
   const started = !!task && !isNotStarted(task);
-  const sitePhotos = reports.filter((r) => r.photoUrl);
+  const sitePhotos = reports.flatMap(reportPhotos);
   const site = reports.find((r) => r.lat != null && Number.isFinite(Number(r.lat)));
   const marked = companions.every((m) => typeof attendance[m.userId] === 'boolean');
   const missing = !started
@@ -145,12 +152,13 @@ export default function TaskDetail() {
     try {
       const shot = await cam.current.takePictureAsync({ quality: 0.8 });
       if (!shot?.uri) return;
+      const { uri, contentType } = await photoToSend(shot.uri);
       const { data } = await tasksApi.getEvidenceUploadUrl(
         taskId,
-        'image/jpeg',
-        `evidence_${Date.now()}.jpg`,
+        contentType,
+        `evidence_${Date.now()}.${contentType === 'image/png' ? 'png' : 'jpg'}`,
       );
-      await uploadToS3(data.url, shot.uri, 'image/jpeg');
+      await uploadToS3(data.url, uri, contentType);
       setPhotos((list) =>
         list.some((p) => p.key === data.key)
           ? list
@@ -235,15 +243,15 @@ export default function TaskDetail() {
   }
 
   return (
-    <Screen
+    <FieldPage
       header={<BackHeader />}
       refreshing={refreshing}
       onRefresh={refresh}
       footer={
         canAct && isLead ? (
-          <View style={{ gap: space.sm, paddingTop: space.md }}>
+          <View style={beside ? styles.footBeside : { gap: space.sm }}>
             {missing ? (
-              <T v="small" muted center>
+              <T v="small" muted center={!beside}>
                 {missing}
               </T>
             ) : null}
@@ -254,7 +262,7 @@ export default function TaskDetail() {
                 onPress={finish}
                 state={finishState}
                 disabled={uploaded.length === 0}
-                full
+                full={!beside}
               />
             ) : (
               <Button
@@ -262,71 +270,73 @@ export default function TaskDetail() {
                 icon="play"
                 onPress={start}
                 state={starting ? 'loading' : 'idle'}
-                full
+                full={!beside}
               />
             )}
           </View>
         ) : undefined
       }
-    >
-      {loading ? (
-        <View style={{ gap: space.lg }}>
-          <Skeleton height={200} r={24} />
-          <Skeleton height={40} width="60%" />
-          <Skeleton height={120} r={24} />
-        </View>
-      ) : !task ? (
-        <Banner icon="danger" text={notice || tr.crew.notFound} onPress={refresh} />
-      ) : (
-        <View style={{ gap: space.xl }}>
-          {sitePhotos.length ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ marginHorizontal: -space.xl }}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl, flexGrow: 1 }}
-            >
-              {sitePhotos.map((r) => (
-                <Image
-                  key={r.reportId}
-                  source={{ uri: r.photoUrl! }}
-                  style={[
-                    styles.site,
-                    { backgroundColor: c.surface2 },
-                    sitePhotos.length > 1 ? { width: 260 } : { flex: 1 },
-                  ]}
-                  accessibilityLabel={tr.crew.citizenPhotos}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
-
-          <View style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <TaskStatusTag task={task} />
-              <T v="small" muted>
-                {task.dueAt
-                  ? tr.crew.due(
-                      formatDate(tr, task.dueAt, {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      }),
-                    )
-                  : `${formatDate(tr, task.scheduledAt)} · ${formatTime(tr, task.scheduledAt)}`}
-              </T>
-            </View>
-            <T v="h1" accessibilityRole="header">
-              {task.title}
-            </T>
-            {task.description && !task.addresses?.includes(task.description) ? (
-              <T v="body" muted>
-                {task.description}
-              </T>
-            ) : null}
-            {task.notes ? <Said>{task.notes}</Said> : null}
+      field={
+        loading ? (
+          <View style={{ gap: space.lg }}>
+            <Skeleton height={40} width="60%" />
+            <Skeleton height={200} r={24} />
           </View>
-
+        ) : !task ? (
+          <SayField
+            title={tr.crew.missing}
+            body={notice || tr.crew.notFound}
+            action={tr.common.retry}
+            onAction={refresh}
+          />
+        ) : (
+          <WithPicture
+            picture={
+              sitePhotos.length
+                ? (width) => (
+                    <PhotoRow
+                      uris={sitePhotos}
+                      label={tr.crew.citizenPhotos}
+                      height={beside ? 280 : 200}
+                      within={beside ? width : undefined}
+                    />
+                  )
+                : undefined
+            }
+          >
+            <View style={{ gap: 10 }}>
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+              >
+                <TaskStatusTag task={task} />
+                <T v="small" muted>
+                  {task.dueAt
+                    ? tr.crew.due(
+                        formatDate(tr, task.dueAt, {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        }),
+                      )
+                    : `${formatDate(tr, task.scheduledAt)} · ${formatTime(tr, task.scheduledAt)}`}
+                </T>
+              </View>
+              <T v={beside ? 'display' : 'h1'} accessibilityRole="header">
+                {task.title}
+              </T>
+              {task.description && !task.addresses?.includes(task.description) ? (
+                <T v="body" muted>
+                  {task.description}
+                </T>
+              ) : null}
+              {task.notes ? <Said>{task.notes}</Said> : null}
+            </View>
+          </WithPicture>
+        )
+      }
+    >
+      {loading || !task ? null : (
+        <View style={{ gap: space.xl }}>
           {notice ? (
             <Banner
               icon={done ? 'checkCircle' : 'info'}
@@ -341,145 +351,147 @@ export default function TaskDetail() {
               {tr.crew.todo}
             </T>
 
-            <TodoCard icon="pin" title={tr.crew.stepStart} done={started}>
-              {task.addresses?.map((a) => (
-                <T key={a} v="body">
-                  {a}
-                </T>
-              ))}
-              <T v="small" muted>
-                {started ? tr.crew.stepStarted : tr.crew.stepStartBody}
-              </T>
-              {site && !done ? (
-                <Button
-                  label={tr.detail.openMaps}
-                  icon="map"
-                  variant="tonal"
-                  onPress={() => openInMaps(Number(site.lat), Number(site.lng))}
-                  full
-                />
-              ) : null}
-            </TodoCard>
-
-            <TodoCard
-              icon="camera"
-              title={tr.crew.evidence}
-              done={uploaded.length > 0}
-              side={uploaded.length ? tr.crew.evidenceCount(uploaded.length) : undefined}
-            >
-              {photos.length ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 10 }}
-                >
-                  {photos.map((p) => (
-                    <View key={p.key}>
-                      <Image source={{ uri: p.uri }} style={styles.evidence} />
-                      {canAct && isLead && p.removable ? (
-                        <View style={styles.remove}>
-                          {deleting === p.key ? (
-                            <ActivityIndicator color={brand.white} />
-                          ) : (
-                            <IconButton
-                              icon="trash"
-                              label={tr.crew.deletePhoto}
-                              variant="glass"
-                              size={36}
-                              onPress={() => removePhoto(p)}
-                            />
-                          )}
-                        </View>
-                      ) : null}
-                    </View>
-                  ))}
-                </ScrollView>
-              ) : (
+            <Cells columns={wide ? (companions.length ? 3 : 2) : 1}>
+              <TodoCard icon="pin" title={tr.crew.stepStart} done={started}>
+                {task.addresses?.map((a) => (
+                  <T key={a} v="body">
+                    {a}
+                  </T>
+                ))}
                 <T v="small" muted>
-                  {started ? tr.crew.evidenceNeeded : tr.crew.photosLater}
+                  {started ? tr.crew.stepStarted : tr.crew.stepStartBody}
                 </T>
-              )}
-              {canAct && isLead && started ? (
-                <Button
-                  label={tr.crew.addPhoto}
-                  icon="camera"
-                  variant="tonal"
-                  onPress={openCamera}
-                  state={uploading ? 'loading' : 'idle'}
-                  full
-                />
-              ) : null}
-            </TodoCard>
-
-            {companions.length ? (
-              <TodoCard icon="crew" title={tr.crew.attendance} done={done || marked}>
-                <T v="small" muted>
-                  {done
-                    ? tr.crew.attendanceDone
-                    : isLead
-                      ? tr.crew.attendanceLead
-                      : tr.crew.attendanceOther}
-                </T>
-                {lead ? (
-                  <View style={styles.person}>
-                    <Icon name="star" size={18} />
-                    <T v="label" style={{ flex: 1 }}>
-                      {lead.name}
-                    </T>
-                    <T v="caption" muted>
-                      {tr.crew.lead}
-                    </T>
-                  </View>
+                {site && !done ? (
+                  <Button
+                    label={tr.detail.openMaps}
+                    icon="map"
+                    variant="tonal"
+                    onPress={() => openInMaps(Number(site.lat), Number(site.lng))}
+                    full
+                  />
                 ) : null}
-                {companions.map((m) => {
-                  const recorded = (task.companionAttendance ?? []).find(
-                    (a) => a.userId === m.userId,
-                  );
-                  const value = done ? recorded?.present : attendance[m.userId];
-                  return (
-                    <View key={m.userId} style={styles.person}>
-                      <Icon name="user" size={18} />
-                      <T v="label" style={{ flex: 1 }} numberOfLines={1}>
-                        {m.name}
-                      </T>
-                      {isLead && canAct ? (
-                        <View style={[styles.pa, { backgroundColor: c.bg }]}>
-                          {([true, false] as const).map((v) => (
-                            <Press
-                              key={String(v)}
-                              onPress={() => setAttendance((a) => ({ ...a, [m.userId]: v }))}
-                              accessibilityRole="radio"
-                              accessibilityState={{ selected: value === v }}
-                              accessibilityLabel={`${m.name}, ${v ? tr.crew.present : tr.crew.absent}`}
-                              style={[
-                                styles.paBtn,
-                                value === v && { backgroundColor: v ? c.primary : c.surface2 },
-                              ]}
-                            >
-                              <T
-                                v="caption"
-                                color={value === v && v ? c.onPrimary : c.ink}
-                                style={{ fontFamily: font.semibold }}
-                              >
-                                {v ? tr.crew.present : tr.crew.absent}
-                              </T>
-                            </Press>
-                          ))}
-                        </View>
-                      ) : (
-                        <T v="caption" muted>
-                          {value === true
-                            ? tr.crew.present
-                            : value === false
-                              ? tr.crew.absent
-                              : tr.crew.notRecorded}
-                        </T>
-                      )}
-                    </View>
-                  );
-                })}
               </TodoCard>
-            ) : null}
+
+              <TodoCard
+                icon="camera"
+                title={tr.crew.evidence}
+                done={uploaded.length > 0}
+                side={uploaded.length ? tr.crew.evidenceCount(uploaded.length) : undefined}
+              >
+                {photos.length ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 10 }}
+                  >
+                    {photos.map((p) => (
+                      <View key={p.key}>
+                        <Image source={{ uri: p.uri }} style={styles.evidence} />
+                        {canAct && isLead && p.removable ? (
+                          <View style={styles.remove}>
+                            {deleting === p.key ? (
+                              <ActivityIndicator color={brand.white} />
+                            ) : (
+                              <IconButton
+                                icon="trash"
+                                label={tr.crew.deletePhoto}
+                                variant="glass"
+                                size={36}
+                                onPress={() => removePhoto(p)}
+                              />
+                            )}
+                          </View>
+                        ) : null}
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : (
+                  <T v="small" muted>
+                    {started ? tr.crew.evidenceNeeded : tr.crew.photosLater}
+                  </T>
+                )}
+                {canAct && isLead && started ? (
+                  <Button
+                    label={tr.crew.addPhoto}
+                    icon="camera"
+                    variant="tonal"
+                    onPress={openCamera}
+                    state={uploading ? 'loading' : 'idle'}
+                    full
+                  />
+                ) : null}
+              </TodoCard>
+
+              {companions.length ? (
+                <TodoCard icon="crew" title={tr.crew.attendance} done={done || marked}>
+                  <T v="small" muted>
+                    {done
+                      ? tr.crew.attendanceDone
+                      : isLead
+                        ? tr.crew.attendanceLead
+                        : tr.crew.attendanceOther}
+                  </T>
+                  {lead ? (
+                    <View style={styles.person}>
+                      <Icon name="star" size={18} />
+                      <T v="label" style={{ flex: 1 }}>
+                        {lead.name}
+                      </T>
+                      <T v="caption" muted>
+                        {tr.crew.lead}
+                      </T>
+                    </View>
+                  ) : null}
+                  {companions.map((m) => {
+                    const recorded = (task.companionAttendance ?? []).find(
+                      (a) => a.userId === m.userId,
+                    );
+                    const value = done ? recorded?.present : attendance[m.userId];
+                    return (
+                      <View key={m.userId} style={styles.person}>
+                        <Icon name="user" size={18} />
+                        <T v="label" style={{ flex: 1 }} numberOfLines={1}>
+                          {m.name}
+                        </T>
+                        {isLead && canAct ? (
+                          <View style={[styles.pa, { backgroundColor: c.bg }]}>
+                            {([true, false] as const).map((v) => (
+                              <Press
+                                key={String(v)}
+                                onPress={() => setAttendance((a) => ({ ...a, [m.userId]: v }))}
+                                accessibilityRole="radio"
+                                accessibilityState={{ selected: value === v }}
+                                accessibilityLabel={`${m.name}, ${v ? tr.crew.present : tr.crew.absent}`}
+                                style={[
+                                  styles.paBtn,
+                                  value === v && { backgroundColor: v ? c.primary : c.surface2 },
+                                ]}
+                              >
+                                <T
+                                  v="caption"
+                                  color={value === v && v ? c.onPrimary : c.ink}
+                                  style={{ fontFamily: font.semibold }}
+                                >
+                                  {v ? tr.crew.present : tr.crew.absent}
+                                </T>
+                              </Press>
+                            ))}
+                          </View>
+                        ) : (
+                          <T v="caption" muted>
+                            {value === true
+                              ? tr.crew.present
+                              : value === false
+                                ? tr.crew.absent
+                                : tr.crew.notRecorded}
+                          </T>
+                        )}
+                      </View>
+                    );
+                  })}
+                </TodoCard>
+              ) : null}
+            </Cells>
           </View>
         </View>
       )}
@@ -528,7 +540,7 @@ export default function TaskDetail() {
           </View>
         </View>
       </Modal>
-    </Screen>
+    </FieldPage>
   );
 }
 
@@ -548,7 +560,7 @@ function TodoCard({
 }) {
   const c = useTheme();
   return (
-    <Card style={{ gap: space.md }}>
+    <Card style={{ gap: space.md, flexGrow: 1 }}>
       <View style={styles.person}>
         <View style={[styles.dot, { backgroundColor: done ? c.primary : c.avatar }]}>
           <Icon name={done ? 'check' : icon} size={20} color={done ? c.onPrimary : c.onAvatar} />
@@ -568,7 +580,12 @@ function TodoCard({
 }
 
 const styles = StyleSheet.create({
-  site: { height: 200, borderRadius: radius.card },
+  footBeside: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: space.lg,
+  },
   dot: {
     width: 40,
     height: 40,

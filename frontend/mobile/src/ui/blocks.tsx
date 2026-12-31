@@ -2,18 +2,20 @@ import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Image,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleProp,
   StyleSheet,
   View,
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from './useKeyboardHeight';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
 import { Button } from './Button';
+import { useGrid } from './grid';
 import { RingMark } from './Logo';
 import { Scene, SceneName } from './Scene';
 import Svg, { Path } from 'react-native-svg';
@@ -71,7 +73,7 @@ export function SectionHead({
   const c = useTheme();
   return (
     <View style={styles.sectionHead}>
-      <T v="h2" accessibilityRole="header" style={{ flexShrink: 1 }}>
+      <T v="h2" accessibilityRole="header" style={{ flex: 1 }}>
         {title}
       </T>
       {action && onAction ? (
@@ -234,6 +236,61 @@ export function BeforeAfter({
   );
 }
 
+// ---------- Photos of a report ----------
+
+/** One photo at full width, or several to swipe through, the next one always in sight. */
+export function PhotoRow({
+  uris,
+  label,
+  height = 220,
+  within,
+}: {
+  uris: string[];
+  label: string;
+  height?: number;
+  /** The width of the part of the page it sits in; without it, the row runs to the screen's edges. */
+  within?: number;
+}) {
+  const c = useTheme();
+  const { width, gutter } = useGrid();
+  const look = { height, borderRadius: radius.card, backgroundColor: c.surface2 };
+  if (!uris.length) return null;
+  if (uris.length === 1) {
+    return (
+      <Image source={{ uri: uris[0] }} style={[look, styles.wide]} accessibilityLabel={label} />
+    );
+  }
+  const item = Math.min(420, Math.round((within ?? width) * 0.84));
+  const edge = within ? 0 : gutter;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={item + PHOTO_GAP}
+      decelerationRate="fast"
+      style={{ marginHorizontal: -edge }}
+      contentContainerStyle={{ gap: PHOTO_GAP, paddingHorizontal: edge }}
+    >
+      {uris.map((uri, i) => (
+        <View key={uri}>
+          <Image
+            source={{ uri }}
+            style={[look, { width: item }]}
+            accessibilityLabel={`${label}, ${i + 1}/${uris.length}`}
+          />
+          <View style={[styles.tag, styles.count]}>
+            <T v="caption" color={brand.black}>
+              {i + 1}/{uris.length}
+            </T>
+          </View>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const PHOTO_GAP = 8;
+
 // ---------- Empty and message states ----------
 
 /**
@@ -249,6 +306,7 @@ export function Empty({
   secondary,
   icon,
   scene,
+  beside,
 }: {
   title: string;
   body?: string;
@@ -258,11 +316,48 @@ export function Empty({
   secondary?: { label: string; onPress: () => void };
   icon?: IconName;
   scene?: SceneName;
+  /** The scene next to the words, where there is the width for both. */
+  beside?: boolean;
 }) {
   const c = useTheme();
+  const wide = !!beside;
+  // With room beside, the buttons are as wide as their words; in a narrow card they fill it
+  const actions =
+    (action && onAction) || secondary ? (
+      <View style={[{ gap: space.sm, marginTop: space.lg }, wide && styles.emptyActions]}>
+        {action && onAction ? (
+          <Button label={action} icon={actionIcon} onPress={onAction} full={!wide} />
+        ) : null}
+        {secondary ? (
+          <Button
+            label={secondary.label}
+            onPress={secondary.onPress}
+            variant="tonal"
+            full={!wide}
+          />
+        ) : null}
+      </View>
+    ) : null;
   return (
     <Card style={scene ? styles.emptyScene : undefined}>
-      {scene ? (
+      {scene && wide ? (
+        <View style={styles.emptyBeside}>
+          <View style={{ width: '40%' }}>
+            <Scene name={scene} />
+          </View>
+          <View style={{ flex: 1, gap: 6 }}>
+            <T v="h2" accessibilityRole="header">
+              {title}
+            </T>
+            {body ? (
+              <T v="body" muted style={{ maxWidth: 400 }}>
+                {body}
+              </T>
+            ) : null}
+            {actions}
+          </View>
+        </View>
+      ) : scene ? (
         <>
           <Scene name={scene} />
           <View style={styles.emptyWords}>
@@ -294,28 +389,11 @@ export function Empty({
                 {body}
               </T>
             ) : null}
+            {wide ? actions : null}
           </View>
         </View>
       )}
-      {action && onAction ? (
-        <Button
-          label={action}
-          icon={actionIcon}
-          onPress={onAction}
-          variant="primary"
-          full
-          style={{ marginTop: space.lg }}
-        />
-      ) : null}
-      {secondary ? (
-        <Button
-          label={secondary.label}
-          onPress={secondary.onPress}
-          variant="tonal"
-          full
-          style={{ marginTop: space.sm }}
-        />
-      ) : null}
+      {wide ? null : actions}
     </Card>
   );
 }
@@ -609,12 +687,10 @@ export function Sheet({
   const c = useTheme();
   const tr = useT();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight(insets.bottom);
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
+      <View style={{ flex: 1, paddingBottom: keyboard }}>
         <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]}
           onPress={onClose}
@@ -632,7 +708,7 @@ export function Sheet({
           ) : null}
           {children}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -659,7 +735,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  wide: { width: '100%' },
+  count: { right: 10, backgroundColor: brand.white },
   emptyScene: { padding: 12 },
+  emptyBeside: { flexDirection: 'row', alignItems: 'center', gap: 28 },
+  emptyActions: { flexDirection: 'row', flexWrap: 'wrap' },
   emptyWords: {
     alignItems: 'center',
     gap: 6,

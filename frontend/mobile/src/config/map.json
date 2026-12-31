@@ -1,0 +1,11 @@
+{
+  "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "userAgent": "CleanLoop/1.0",
+  "attribution": "© OpenStreetMap",
+  "attributionUrl": "https://www.openstreetmap.org/copyright",
+  "zoom": { "min": 12, "max": 18, "start": 13, "area": 16, "exact": 16, "picture": 15 },
+  "areaNameKm": 2,
+  "landmarkMin": 3,
+  "landmarkMax": 80,
+  "gpsRetrySeconds": 20
+}

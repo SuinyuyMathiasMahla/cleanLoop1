@@ -1,3 +1,4 @@
+import type { City } from '@/utils/areas';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -169,9 +170,12 @@ export interface ReportPayload {
   type: 'overflow_bin' | 'illegal_dumping';
   lat: number;
   lng: number;
+  locationSource?: 'gps' | 'manual';
+  /** With `area`, `lat` and `lng` are the middle of an area. */
+  locationPrecision?: 'exact' | 'area';
   address?: string;
   description?: string;
-  photoKey?: string;
+  photoKeys?: string[];
   guestName?: string;
   guestPhone?: string;
   /** Made once per report and sent on every try, so a retry never stores it twice. */
@@ -219,7 +223,9 @@ export interface Report {
   submittedBy?: string;
   assignedTaskId?: string;
   submitterName?: string;
+  /** The first of `photoUrls`, for lists. */
   photoUrl?: string;
+  photoUrls?: string[];
   evidencePhotoUrls?: string[];
   completedAt?: string | null;
   /** The report this one was grouped with, whose progress it shows. */
@@ -229,6 +235,11 @@ export interface Report {
 
 /** Asking whether a place is known must never hold up a report. */
 const NEARBY_TIMEOUT_MS = 4000;
+
+/** The cities served; asked before anyone has an account. */
+export const citiesApi = {
+  list: () => api.get<{ cities: City[] }>('/cities'),
+};
 
 export const reportsApi = {
   /** The open report a new one here would be grouped with, or null. */
@@ -242,10 +253,17 @@ export const reportsApi = {
 
   submit: (payload: ReportPayload) => api.post<{ report: Report }>('/reports', payload),
 
-  getPublic: (limit = 50, lastKey?: string, status?: string, authenticated = false) => {
+  getPublic: (
+    limit = 50,
+    lastKey?: string,
+    status?: string,
+    authenticated = false,
+    city?: string | null,
+  ) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (lastKey) params.set('lastKey', lastKey);
     if (status) params.set('status', status);
+    if (city) params.set('city', city);
     const path = authenticated ? '/reports/public/authenticated' : '/reports/public';
     return api.get<{ reports: Report[]; nextKey?: string | null }>(`${path}?${params}`);
   },

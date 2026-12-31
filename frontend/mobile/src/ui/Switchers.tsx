@@ -38,23 +38,29 @@ const nameOf = <K extends string>(m: { value: K; options: MenuOption<K>[] }) =>
   m.options.find((o) => o.key === m.value)?.label;
 
 /** Header icons for the language and the theme; each opens a small menu. */
-export function LangButton() {
+export function LangButton({ variant }: { variant?: 'glass' }) {
   const menu = useLangMenu();
   return (
     <Menu {...menu}>
       {(open) => (
-        <IconButton icon="language" label={`${menu.label}, ${nameOf(menu)}`} onPress={open} />
+        <IconButton
+          variant={variant}
+          icon="language"
+          label={`${menu.label}, ${nameOf(menu)}`}
+          onPress={open}
+        />
       )}
     </Menu>
   );
 }
 
-export function ThemeButton() {
+export function ThemeButton({ variant }: { variant?: 'glass' }) {
   const menu = useThemeMenu();
   return (
     <Menu {...menu}>
       {(open) => (
         <IconButton
+          variant={variant}
           icon={THEME_ICON[menu.value]}
           label={`${menu.label}, ${nameOf(menu)}`}
           onPress={open}

@@ -3,7 +3,11 @@ import { ScrollView, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { Task } from '@/services/api';
 import { useCurrentTask, useTaskStore } from '@/store/taskStore';
-import { BrandHeader, Screen } from '@/ui/Screen';
+import { Avatar } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { ThemeButton } from '@/ui/Switchers';
+import { Cells } from '@/ui/Columns';
+import { useGrid } from '@/ui/grid';
 import { Chip, Empty, Skeleton } from '@/ui/blocks';
 import { T } from '@/ui/core';
 import { TaskCard } from '@/components/TaskCard';
@@ -18,6 +22,7 @@ export default function TasksList() {
   const tr = useT();
   const { tasks: mine, isLoading: loading, loaded, error, fetchTasks: load } = useTaskStore();
   const current = useCurrentTask();
+  const { gutter, beside, rows } = useGrid();
   const [filter, setFilter] = useState<Filter>('all');
 
   useFocusEffect(
@@ -35,30 +40,37 @@ export default function TasksList() {
   const visible = sortBySchedule(groups[filter]);
 
   return (
-    <Screen
+    <FieldPage
       withNav
       withBar={!!current}
-      header={<BrandHeader onAvatar={() => router.navigate('/(crew)/tabs/profile')} />}
+      actions={
+        <>
+          <ThemeButton />
+          <Avatar onPress={() => router.navigate('/(crew)/tabs/profile')} />
+        </>
+      }
       refreshing={loading}
       onRefresh={load}
-    >
-      <View style={{ gap: space.lg }}>
-        <View>
+      field={
+        <View style={{ gap: 4 }}>
           <T v="h1" accessibilityRole="header">
             {tr.crew.tasksTitle}
           </T>
           {mine.length > 0 ? (
-            <T v="small" muted>
+            <T v="body" muted>
               {tr.crew.tasksSub(mine.length, groups.todo.length + groups.in_progress.length)}
             </T>
           ) : null}
         </View>
+      }
+    >
+      <View style={{ gap: space.lg }}>
         {mine.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ marginHorizontal: -space.xl }}
-            contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl }}
+            style={{ marginHorizontal: -gutter }}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: gutter }}
           >
             {(Object.keys(groups) as Filter[]).map((k) => (
               <Chip
@@ -72,9 +84,14 @@ export default function TasksList() {
           </ScrollView>
         ) : null}
         {!loaded && loading ? (
-          [0, 1, 2].map((i) => <Skeleton key={i} height={130} r={24} />)
+          <Cells>
+            {Array.from({ length: rows * 2 }, (_, i) => (
+              <Skeleton key={i} height={130} r={24} />
+            ))}
+          </Cells>
         ) : visible.length === 0 ? (
           <Empty
+            beside={beside}
             icon={error ? 'offline' : 'tasks'}
             title={error ? tr.crew.loadFailed : mine.length ? tr.crew.noTasks : tr.crew.freshTitle}
             body={error || (mine.length ? tr.crew.noTasksBody : tr.crew.freshSub)}
@@ -82,15 +99,17 @@ export default function TasksList() {
             onAction={error ? load : () => setFilter('all')}
           />
         ) : (
-          visible.map((t) => (
-            <TaskCard
-              key={taskIdOf(t)}
-              task={t}
-              onPress={() => router.navigate(`/(crew)/task/${taskIdOf(t)}`)}
-            />
-          ))
+          <Cells>
+            {visible.map((t) => (
+              <TaskCard
+                key={taskIdOf(t)}
+                task={t}
+                onPress={() => router.navigate(`/(crew)/task/${taskIdOf(t)}`)}
+              />
+            ))}
+          </Cells>
         )}
       </View>
-    </Screen>
+    </FieldPage>
   );
 }

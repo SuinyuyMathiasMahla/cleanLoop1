@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Icon, IconName, Press, T, useReducedMotion } from './core';
-import { useTheme } from '@/theme/theme';
+import { usePageTheme } from '@/theme/theme';
 import { brand, motion, space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 
@@ -40,7 +40,8 @@ export function Menu<K extends string>({
   onChange: (key: K) => void;
   children: (open: () => void, isOpen: boolean) => React.ReactNode;
 }) {
-  const c = useTheme();
+  // A menu opens over the page, not in the part of it that holds its button
+  const c = usePageTheme();
   const tr = useT();
   const reduced = useReducedMotion();
   const screen = useWindowDimensions();

@@ -4,11 +4,11 @@ import * as Notifications from 'expo-notifications';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useAuthStore } from '@/store/authStore';
 import { useGuestReportStore } from './guestReportStore';
-import { useReportStore } from '@/store/reportStore';
+import { ReportPhoto, useReportStore } from '@/store/reportStore';
 import { t } from '@/i18n';
 
 // Reports made without signal. When sending fails because the phone is offline (or the
-// server is down), the report is kept here with its photo and sent again on its own
+// server is down), the report is kept here with its photos and sent again on its own
 // when the connection comes back (see useOutboxSync). Nothing is lost if the app closes:
 // on phones the list and photos live in the app's document folder, which the system
 // does not clear. The web preview keeps the list in localStorage, and photos only
@@ -20,6 +20,8 @@ export interface QueuedPayload {
   type: string;
   latitude?: number | null;
   longitude?: number | null;
+  locationSource?: 'gps' | 'manual';
+  locationPrecision?: 'exact' | 'area';
   address?: string;
   description?: string;
   guestName?: string;
@@ -36,7 +38,7 @@ export interface QueuedReport {
   /** The citizen who made it; their report is only sent while they are signed in. */
   ownerId?: string;
   payload: QueuedPayload;
-  photo?: string;
+  photos: ReportPhoto[];
   createdAt: string;
   attempts: number;
   /** The server answered and said no, so waiting for signal will not help. */
@@ -72,14 +74,28 @@ function folder() {
   return { dir, list: new File(dir, 'outbox.json') };
 }
 
+/** App versions that took one photo saved it as `photo`. */
+type SavedReport = Omit<QueuedReport, 'photos'> & { photos?: ReportPhoto[]; photo?: string };
+
+function parseSaved(raw: string): { items: QueuedReport[]; sent: SentReport[] } {
+  const { items, sent } = JSON.parse(raw) as { items: SavedReport[]; sent: SentReport[] };
+  return {
+    items: items.map(({ photo, ...item }) => ({
+      ...item,
+      photos: item.photos ?? (photo ? [{ uri: photo }] : []),
+    })),
+    sent,
+  };
+}
+
 async function readAll(): Promise<{ items: QueuedReport[]; sent: SentReport[] }> {
   try {
     if (isWeb) {
       const raw = globalThis.localStorage?.getItem(WEB_KEY);
-      return raw ? JSON.parse(raw) : { items: [], sent: [] };
+      return raw ? parseSaved(raw) : { items: [], sent: [] };
     }
     const { list } = folder();
-    return list.exists ? JSON.parse(await list.text()) : { items: [], sent: [] };
+    return list.exists ? parseSaved(await list.text()) : { items: [], sent: [] };
   } catch {
     return { items: [], sent: [] };
   }
@@ -109,13 +125,15 @@ async function keepPhoto(uri: string, id: string): Promise<string> {
   return kept.uri;
 }
 
-async function dropPhoto(uri?: string) {
-  if (!uri || isWeb) return;
-  try {
-    const file = new File(uri);
-    if (file.exists) file.delete();
-  } catch {
-    // A leftover photo only takes space; it is never sent twice.
+function dropPhotos(photos: ReportPhoto[] = []) {
+  if (isWeb) return;
+  for (const { uri } of photos) {
+    try {
+      const file = new File(uri);
+      if (file.exists) file.delete();
+    } catch {
+      // A leftover photo only takes space; it is never sent twice.
+    }
   }
 }
 
@@ -142,7 +160,7 @@ interface OutboxState {
   sending: boolean;
   loaded: boolean;
   load: () => Promise<void>;
-  add: (kind: ReportKind, payload: QueuedPayload, photo?: string | null) => Promise<void>;
+  add: (kind: ReportKind, payload: QueuedPayload, photos?: ReportPhoto[]) => Promise<void>;
   flush: () => Promise<void>;
   dismissSent: (id: string) => Promise<void>;
   /** The person gives up on a report the server keeps refusing. */
@@ -164,7 +182,7 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
     set({ items, sent, loaded: true });
   },
 
-  add: async (kind, payload, photo) => {
+  add: async (kind, payload, photos = []) => {
     await get().load();
     const id = `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const item: QueuedReport = {
@@ -172,7 +190,9 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
       kind,
       ownerId: kind === 'citizen' ? useAuthStore.getState().user?.userId : undefined,
       payload,
-      photo: photo ? await keepPhoto(photo, id) : undefined,
+      photos: await Promise.all(
+        photos.map(async (p, i) => ({ ...p, uri: await keepPhoto(p.uri, `${id}-${i + 1}`) })),
+      ),
       createdAt: new Date().toISOString(),
       attempts: 0,
     };
@@ -193,13 +213,13 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
       // One at a time, oldest first, stopping at the first failure: if one cannot go,
       // the connection is still bad and the rest would fail too.
       for (const item of ready) {
-        const data = { ...item.payload, photo: item.photo };
+        const data = { ...item.payload, photos: item.photos };
         try {
           const ref =
             item.kind === 'guest'
               ? await reports.submitGuestReport(data)
               : await reports.submitReport(data);
-          await dropPhoto(item.photo);
+          dropPhotos(item.photos);
           const sent = [
             {
               id: item.id,
@@ -238,7 +258,7 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
 
   discard: async (id) => {
     const item = get().items.find((i) => i.id === id);
-    await dropPhoto(item?.photo);
+    dropPhotos(item?.photos);
     const items = get().items.filter((i) => i.id !== id);
     set({ items });
     await writeAll(items, get().sent);

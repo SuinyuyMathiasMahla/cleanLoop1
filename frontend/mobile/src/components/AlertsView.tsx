@@ -5,13 +5,19 @@ import { Notification, Task } from '@/services/api';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useReportStore } from '@/store/reportStore';
 import { useCurrentTask, useTaskStore } from '@/store/taskStore';
-import { BrandHeader, Screen } from '@/ui/Screen';
+import { HowCard } from './home';
+import { Avatar } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { ThemeButton } from '@/ui/Switchers';
+import { Cells } from '@/ui/Columns';
+import { useGrid } from '@/ui/grid';
 import { Button } from '@/ui/Button';
 import { BeforeAfter, Card, Chip, Empty, Sheet, Skeleton } from '@/ui/blocks';
 import { Icon, IconName, T } from '@/ui/core';
 import { cardPhoto, Thumb } from './reports';
 import { useTheme } from '@/theme/theme';
 import { brand, font, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { dayLabel, formatTime, timeAgo, useT } from '@/i18n';
 import { alertId, AlertThread, alertThreads } from '@/utils/alerts';
 import { AnyReport, afterPhoto, isCleaned, reportIdOf } from '@/utils/reports';
@@ -36,7 +42,8 @@ type Filter = 'all' | 'unread' | 'report' | 'task' | 'city';
 export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
   const router = useRouter();
   const tr = useT();
-  const c = useTheme();
+  const { organisation } = useCity();
+  const { gutter, beside, rows } = useGrid();
   const { height } = useWindowDimensions();
   const {
     notifications,
@@ -99,14 +106,18 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
   const profile = role === 'crew' ? '/(crew)/tabs/profile' : '/(citizen)/tabs/profile';
 
   return (
-    <Screen
+    <FieldPage
       withNav
       withBar={role === 'crew' && !!current}
-      header={<BrandHeader onAvatar={() => router.navigate(profile)} />}
+      actions={
+        <>
+          <ThemeButton />
+          <Avatar onPress={() => router.navigate(profile)} />
+        </>
+      }
       refreshing={isLoading}
       onRefresh={load}
-    >
-      <View style={{ gap: space.lg }}>
+      field={
         <View style={styles.head}>
           <T v="h1" accessibilityRole="header" style={{ flexShrink: 1 }}>
             {tr.alerts.title}
@@ -121,28 +132,34 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
             />
           ) : null}
         </View>
-
+      }
+    >
+      <View style={{ gap: space.lg }}>
         {isLoading && notifications.length === 0 ? (
-          <View style={{ gap: space.md }}>
-            {[0, 1, 2, 3].map((i) => (
+          <Cells>
+            {Array.from({ length: rows * 3 }, (_, i) => (
               <Skeleton key={i} height={84} r={24} />
             ))}
-          </View>
+          </Cells>
         ) : notifications.length === 0 ? (
-          <Empty
-            icon={error ? 'offline' : 'bell'}
-            title={error ? tr.alerts.loadFailed : tr.alerts.emptyTitle}
-            body={
-              error
-                ? tr.common.slow
-                : role === 'crew'
-                  ? tr.alerts.emptyCrew
-                  : tr.alerts.emptyCitizen
-            }
-            action={error ? tr.common.retry : role === 'citizen' ? tr.home.report : undefined}
-            actionIcon={error ? undefined : 'camera'}
-            onAction={error ? load : () => router.navigate('/(citizen)/tabs/report')}
-          />
+          <>
+            <Empty
+              icon={error ? 'offline' : 'bell'}
+              beside={beside}
+              title={error ? tr.alerts.loadFailed : tr.alerts.emptyTitle}
+              body={
+                error
+                  ? tr.common.slow
+                  : role === 'crew'
+                    ? tr.alerts.emptyCrew
+                    : tr.alerts.emptyCitizen
+              }
+              action={error ? tr.common.retry : role === 'citizen' ? tr.home.report : undefined}
+              actionIcon={error ? undefined : 'camera'}
+              onAction={error ? load : () => router.navigate('/(citizen)/tabs/report')}
+            />
+            {error || role === 'crew' ? null : <HowCard page />}
+          </>
         ) : (
           <>
             {threads.length > 1 ? (
@@ -150,8 +167,8 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 accessibilityLabel={tr.alerts.filterLabel}
-                style={{ marginHorizontal: -space.xl }}
-                contentContainerStyle={{ gap: 8, paddingHorizontal: space.xl }}
+                style={{ marginHorizontal: -gutter }}
+                contentContainerStyle={{ gap: 8, paddingHorizontal: gutter }}
               >
                 {filters.map((f) => (
                   <Chip
@@ -166,6 +183,7 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
 
             {visible.length === 0 && filter !== 'all' ? (
               <Empty
+                beside={beside}
                 icon={filter === 'unread' ? 'check' : 'bell'}
                 title={tr.alerts.noneTitle[filter]}
                 body={tr.alerts.noneBody[filter]}
@@ -173,15 +191,17 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                 onAction={() => setFilter('all')}
               />
             ) : (
-              visible.map((t) => (
-                <ThreadCard
-                  key={t.key}
-                  thread={t}
-                  report={t.kind === 'report' ? reports.get(t.ref!) : undefined}
-                  task={t.kind === 'task' ? tasks.find((x) => taskIdOf(x) === t.ref) : undefined}
-                  onPress={() => open(t)}
-                />
-              ))
+              <Cells>
+                {visible.map((t) => (
+                  <ThreadCard
+                    key={t.key}
+                    thread={t}
+                    report={t.kind === 'report' ? reports.get(t.ref!) : undefined}
+                    task={t.kind === 'task' ? tasks.find((x) => taskIdOf(x) === t.ref) : undefined}
+                    onPress={() => open(t)}
+                  />
+                ))}
+              </Cells>
             )}
 
             {read.length && filter === 'all' ? (
@@ -190,15 +210,14 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
                 icon="broom"
                 variant="tonal"
                 onPress={() => setSheet('clear')}
-                style={{ backgroundColor: c.surface }}
-                full
+                style={{ alignSelf: 'center' }}
               />
             ) : null}
           </>
         )}
       </View>
 
-      <Sheet open={sheet === 'city'} onClose={() => setSheet(null)} title={tr.alerts.city}>
+      <Sheet open={sheet === 'city'} onClose={() => setSheet(null)} title={organisation}>
         <ScrollView
           style={{ maxHeight: height * 0.6 }}
           contentContainerStyle={{ gap: space.md }}
@@ -227,7 +246,7 @@ export function AlertsView({ role }: { role: 'citizen' | 'crew' }) {
           <Button label={tr.common.cancel} variant="tonal" onPress={() => setSheet(null)} full />
         </View>
       </Sheet>
-    </Screen>
+    </FieldPage>
   );
 }
 
@@ -243,19 +262,20 @@ function ThreadCard({
   onPress: () => void;
 }) {
   const tr = useT();
+  const { organisation } = useCity();
   const c = useTheme();
   const latest = thread.items[0];
   const fresh = thread.unread > 0;
   const name =
     thread.kind === 'city'
-      ? tr.alerts.city
+      ? organisation
       : (report?.address ?? task?.addresses?.[0] ?? task?.title ?? latest.title);
   // Good news gets its picture, until it has been seen
   const after = report && fresh && isCleaned(report) ? afterPhoto(report) : undefined;
   return (
     <Card
       onPress={onPress}
-      style={{ padding: 12, gap: 12 }}
+      style={{ padding: 12, gap: 12, flexGrow: 1 }}
       accessibilityLabel={`${name}. ${latest.body}${fresh ? `. ${tr.alerts.unread(thread.unread)}` : ''}`}
     >
       <View style={styles.row}>
@@ -274,7 +294,7 @@ function ThreadCard({
         )}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={styles.line}>
-            <T v="title" numberOfLines={1} style={{ flex: 1 }}>
+            <T v="title" numberOfLines={2} style={{ flex: 1 }}>
               {name}
             </T>
             <T v="caption" color={fresh ? c.ink : c.muted}>
@@ -307,7 +327,7 @@ function ThreadCard({
 
 const styles = StyleSheet.create({
   head: {
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

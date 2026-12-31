@@ -15,6 +15,7 @@ import { useOutboxSync } from '@/hooks/useOutboxSync';
 import { PreviewBanner } from '@/components/common/PreviewBanner';
 import { useTheme, useThemeStore } from '@/theme/theme';
 import { useLangStore } from '@/i18n';
+import { useCityStore } from '@/store/cityStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -22,6 +23,7 @@ function AuthGate() {
   const { user, isLoading, loadStoredAuth } = useAuthStore();
   const router = useRouter();
   const segments = useSegments();
+  const cityId = useCityStore((s) => s.cityId);
   useOutboxSync();
 
   useEffect(() => {
@@ -40,6 +42,14 @@ function AuthGate() {
     if (isLoading) return;
     // The preview entry route signs in and navigates on its own (app/preview.tsx)
     if (segments[0] === 'preview') return;
+
+    // Everything after this belongs to one city, so a new install chooses it first. The
+    // page itself goes on from there, and may be opened again to change it.
+    if (segments[0] === 'city') return;
+    if (!cityId) {
+      router.replace('/city');
+      return;
+    }
 
     const inAuthGroup = segments[0] === 'auth';
     const inGuestGroup = segments[0] === '(guest)';
@@ -66,7 +76,7 @@ function AuthGate() {
 
     // Citizens (and any unknown role) belong in the citizen group
     if (!inCitizenGroup) router.replace('/(citizen)/tabs');
-  }, [user, isLoading, segments, router]);
+  }, [user, isLoading, cityId, segments, router]);
 
   return null;
 }
@@ -76,6 +86,8 @@ export default function RootLayout() {
   const themeLoaded = useThemeStore((s) => s.loaded);
   const loadTheme = useThemeStore((s) => s.load);
   const loadLang = useLangStore((s) => s.load);
+  const cityLoaded = useCityStore((s) => s.loaded);
+  const loadCity = useCityStore((s) => s.load);
   const [fontsLoaded] = useFonts({
     Figtree_400Regular,
     Figtree_500Medium,
@@ -87,11 +99,12 @@ export default function RootLayout() {
   useEffect(() => {
     loadTheme();
     loadLang();
-  }, [loadTheme, loadLang]);
+    loadCity();
+  }, [loadTheme, loadLang, loadCity]);
 
-  // Keep the splash up until the font and the saved theme are ready, so the first
+  // Keep the splash up until the font, the saved theme and the city are ready, so the first
   // frame is already in the right theme and type.
-  const ready = fontsLoaded && themeLoaded;
+  const ready = fontsLoaded && themeLoaded && cityLoaded;
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
@@ -102,6 +115,7 @@ export default function RootLayout() {
       <AuthGate />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="city" />
         <Stack.Screen name="(guest)" />
         <Stack.Screen name="(citizen)" />
         <Stack.Screen name="(crew)" />

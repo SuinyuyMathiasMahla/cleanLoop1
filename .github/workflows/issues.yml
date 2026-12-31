@@ -1,0 +1,53 @@
+# Keeps GitHub Issues in step with pull requests into development. GitHub itself only acts
+# on "Closes #n" for the default branch (main), which work reaches much later.
+#   opened or edited: the issues it will close are marked "in progress"
+#   merged:           those issues are closed as completed and the mark is removed
+name: Issues
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, closed]
+    branches: [development]
+
+concurrency:
+  group: issues-${{ github.event.pull_request.number }}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  update:
+    name: Update linked issues
+    # A pull request from a fork gets a read-only token, so its issues are closed by hand.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.state == 'open' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Passed as variables, never pasted into the script: anyone can write a title.
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      MERGED: ${{ github.event.pull_request.merged }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark the issues in progress, or close them
+        run: |
+          failed=0
+          for issue in $(node .github/scripts/linked-issues.mjs); do
+            state=$(gh issue view "$issue" --json state --jq .state) || { failed=1; continue; }
+            if [ "$state" != OPEN ]; then
+              echo "#$issue is already closed"
+            elif [ "$MERGED" = true ]; then
+              gh issue close "$issue" --reason completed \
+                --comment "Merged into \`development\` in #$PR_NUMBER." || failed=1
+              gh issue edit "$issue" --remove-label 'in progress' || failed=1
+            else
+              gh issue edit "$issue" --add-label 'in progress' || failed=1
+            fi
+          done
+          exit $failed

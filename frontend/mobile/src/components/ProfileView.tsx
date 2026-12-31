@@ -1,9 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { profileApi, getApiErrorMessage, AlertPrefs } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
-import { BackHeader, Screen } from '@/ui/Screen';
+import { BackHeader } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { useGrid } from '@/ui/grid';
 import { Button, IconButton } from '@/ui/Button';
 import { Banner, Group, Row, Sheet, ToggleRow } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
@@ -11,7 +13,8 @@ import { Icon, IconName, T } from '@/ui/core';
 import { LangRow, ThemeRow } from '@/ui/Switchers';
 import { HowCard } from './home';
 import { useTheme } from '@/theme/theme';
-import { brand, font, radius, space } from '@/theme/tokens';
+import { brand, font, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { useLangStore, useT } from '@/i18n';
 import { initialsOf } from '@/utils/format';
 import { shareText } from '@/utils/links';
@@ -36,11 +39,13 @@ export function ProfileView({
   impact: Impact;
 }) {
   const tr = useT();
-  const c = useTheme();
+  const city = useCity();
+  const router = useRouter();
+  const { beside } = useGrid();
   const { user, logout, isLoading, updateUser } = useAuthStore();
   const [phone, setPhone] = useState('');
   const [sheet, setSheet] = useState<
-    'edit' | 'how' | 'privacy' | 'council' | 'out' | 'delete' | null
+    'edit' | 'how' | 'privacy' | 'contact' | 'out' | 'delete' | null
   >(null);
   const [alerts, setAlerts] = useState<AlertPrefs>({ community: true, tasks: true });
   const [copied, setCopied] = useState(false);
@@ -119,7 +124,7 @@ export function ProfileView({
   const nameErr = nameDraft.trim() ? undefined : tr.profile.nameNeeded;
   const phoneErr =
     phoneDraft.trim() && !/^\+?[\d\s\-()]{8,20}$/.test(phoneDraft.trim())
-      ? tr.profile.phoneBad
+      ? tr.profile.phoneBad(city.phoneExample)
       : undefined;
 
   function openEdit() {
@@ -153,129 +158,91 @@ export function ProfileView({
   }
 
   return (
-    <Screen header={<BackHeader title={tr.profile.title} />}>
+    <FieldPage
+      header={<BackHeader title={tr.profile.title} />}
+      field={
+        <ProfileField
+          name={user.name}
+          email={user.email}
+          about={citizen ? phone || since : since}
+          impact={impact}
+          copied={copied}
+          onEdit={citizen ? openEdit : undefined}
+          onShare={shareImpact}
+        />
+      }
+    >
       <View style={{ gap: space.xl }}>
-        <View style={styles.id}>
-          <View style={[styles.avatar, { backgroundColor: c.avatar }]}>
-            <T v="h2" color={c.onAvatar}>
-              {initialsOf(user.name)}
-            </T>
-          </View>
-          <View style={{ flex: 1, gap: 1 }}>
-            <T v="h2" numberOfLines={1}>
-              {user.name}
-            </T>
-            <T v="small" muted numberOfLines={1}>
-              {user.email}
-            </T>
-            <T v="small" muted numberOfLines={1}>
-              {citizen ? phone || since : since}
-            </T>
-          </View>
-          {citizen ? <IconButton icon="edit" label={tr.profile.edit} onPress={openEdit} /> : null}
-        </View>
         {!citizen ? <Banner text={tr.profile.adminMade} /> : null}
-
-        <View style={{ gap: space.sm }}>
-          <View style={[styles.impact, { backgroundColor: c.hero }]}>
-            <View style={styles.impactTop}>
-              <T v="label" color={c.onHero} style={{ opacity: 0.88 }}>
-                {tr.profile.impact}
-              </T>
-              {impact.share ? (
-                <IconButton
-                  icon={copied ? 'check' : 'share'}
-                  label={copied ? tr.detail.copied : tr.profile.shareImpact}
-                  variant="glass"
-                  onPress={shareImpact}
+        <View style={beside ? styles.columns : { gap: space.xl }}>
+          <View style={[styles.settings, beside && { flex: 1 }]}>
+            <Group title={tr.profile.app}>
+              <LangRow />
+              <ThemeRow />
+              <Row
+                icon="pin"
+                label={tr.city.label}
+                value={city.name}
+                onPress={() => router.navigate('/city')}
+              />
+            </Group>
+            <Group title={tr.profile.alerts}>
+              {citizen ? (
+                <ToggleRow
+                  icon="bell"
+                  label={tr.profile.alertCommunity}
+                  hint={tr.profile.alertCommunityHint}
+                  value={alerts.community}
+                  onChange={(on) => setAlert('community', on)}
+                />
+              ) : (
+                <ToggleRow
+                  icon="tasks"
+                  label={tr.profile.alertTasks}
+                  hint={tr.profile.alertTasksHint}
+                  value={alerts.tasks}
+                  onChange={(on) => setAlert('tasks', on)}
+                />
+              )}
+            </Group>
+            {alertError ? <Banner icon="danger" text={alertError} /> : null}
+          </View>
+          <View style={[styles.settings, beside && { flex: 1 }]}>
+            <Group title={tr.profile.help}>
+              {citizen ? (
+                <Row icon="info" label={tr.profile.how} onPress={() => setSheet('how')} />
+              ) : null}
+              <Row icon="shield" label={tr.profile.privacy} onPress={() => setSheet('privacy')} />
+              <Row
+                icon="city"
+                label={tr.profile.contact(city.organisation)}
+                onPress={() => setSheet('contact')}
+              />
+            </Group>
+            <Group title={tr.profile.account}>
+              <Row
+                icon="logout"
+                label={tr.common.signOut}
+                chevron={false}
+                onPress={() => setSheet('out')}
+              />
+              {citizen ? (
+                <Row
+                  icon="trash"
+                  label={tr.profile.deleteAccount}
+                  chevron={false}
+                  onPress={() => {
+                    setDeleteError('');
+                    setDeleteState('idle');
+                    setSheet('delete');
+                  }}
                 />
               ) : null}
-            </View>
-            <View
-              accessible
-              accessibilityLabel={`${impact.headline.join(' ')} ${impact.sub}`}
-              style={{ marginTop: impact.share ? 4 : 10 }}
-            >
-              <T v="display" color={c.onHero} style={{ fontFamily: font.medium }}>
-                {impact.headline[0]}
-              </T>
-              <T v="display" color={brand.sage}>
-                {impact.headline[1]}
-              </T>
-              <T v="small" color={c.onHero} style={{ marginTop: 12, opacity: 0.88 }}>
-                {impact.sub}
-              </T>
-            </View>
+            </Group>
           </View>
-          {impact.facts?.map((f) => (
-            <View key={f.label} style={[styles.fact, { backgroundColor: c.surface }]}>
-              <Icon name={f.icon} size={24} />
-              <View style={{ flex: 1 }}>
-                <T v="small" muted>
-                  {f.label}
-                </T>
-                <T v="title">{f.value}</T>
-              </View>
-            </View>
-          ))}
         </View>
-
-        <Group title={tr.profile.app}>
-          <LangRow />
-          <ThemeRow />
-        </Group>
-
-        <Group title={tr.profile.alerts}>
-          {citizen ? (
-            <ToggleRow
-              icon="bell"
-              label={tr.profile.alertCommunity}
-              hint={tr.profile.alertCommunityHint}
-              value={alerts.community}
-              onChange={(on) => setAlert('community', on)}
-            />
-          ) : (
-            <ToggleRow
-              icon="tasks"
-              label={tr.profile.alertTasks}
-              hint={tr.profile.alertTasksHint}
-              value={alerts.tasks}
-              onChange={(on) => setAlert('tasks', on)}
-            />
-          )}
-        </Group>
-        {alertError ? <Banner icon="danger" text={alertError} /> : null}
-
-        <Group title={tr.profile.help}>
-          {citizen ? (
-            <Row icon="info" label={tr.profile.how} onPress={() => setSheet('how')} />
-          ) : null}
-          <Row icon="shield" label={tr.profile.privacy} onPress={() => setSheet('privacy')} />
-          <Row icon="city" label={tr.profile.council} onPress={() => setSheet('council')} />
-        </Group>
-
-        <Group title={tr.profile.account}>
-          <Row
-            icon="logout"
-            label={tr.common.signOut}
-            chevron={false}
-            onPress={() => setSheet('out')}
-          />
-          {citizen ? (
-            <Row
-              icon="trash"
-              label={tr.profile.deleteAccount}
-              chevron={false}
-              onPress={() => {
-                setDeleteError('');
-                setDeleteState('idle');
-                setSheet('delete');
-              }}
-            />
-          ) : null}
-        </Group>
         <T v="caption" muted center>
-          {tr.profile.version}
+          {tr.profile.version(city.name)}
         </T>
       </View>
 
@@ -308,10 +275,14 @@ export function ProfileView({
         <HowCard />
       </Sheet>
       <Sheet open={sheet === 'privacy'} onClose={() => setSheet(null)} title={tr.profile.privacy}>
-        <T v="body">{tr.profile.privacyBody}</T>
+        <T v="body">{tr.profile.privacyBody(city.name, city.organisation)}</T>
       </Sheet>
-      <Sheet open={sheet === 'council'} onClose={() => setSheet(null)} title={tr.profile.council}>
-        <T v="body">{tr.profile.councilBody}</T>
+      <Sheet
+        open={sheet === 'contact'}
+        onClose={() => setSheet(null)}
+        title={tr.profile.contact(city.organisation)}
+      >
+        <T v="body">{city.contact}</T>
       </Sheet>
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title={tr.profile.deleteQ}>
         <View style={{ gap: space.md }}>
@@ -339,7 +310,93 @@ export function ProfileView({
           <Button label={tr.common.cancel} variant="tonal" onPress={() => setSheet(null)} full />
         </View>
       </Sheet>
-    </Screen>
+    </FieldPage>
+  );
+}
+
+/** Who this is, then what their reports or tasks have done: the page's one headline. */
+function ProfileField({
+  name,
+  email,
+  about,
+  impact,
+  copied,
+  onEdit,
+  onShare,
+}: {
+  name: string;
+  email: string;
+  about: string;
+  impact: Impact;
+  copied: boolean;
+  onEdit?: () => void;
+  onShare: () => void;
+}) {
+  const tr = useT();
+  const c = useTheme();
+  const { beside } = useGrid();
+  const facts = impact.facts?.length ? (
+    <View style={[{ gap: space.sm }, beside && styles.facts]}>
+      {impact.facts.map((f) => (
+        <View key={f.label} style={[styles.fact, { backgroundColor: c.surface }]}>
+          <Icon name={f.icon} size={24} />
+          <View style={{ flex: 1 }}>
+            <T v="small" muted>
+              {f.label}
+            </T>
+            <T v="title">{f.value}</T>
+          </View>
+        </View>
+      ))}
+    </View>
+  ) : null;
+  return (
+    <View style={{ gap: space.xxl }}>
+      <View style={styles.id}>
+        <View style={[styles.avatar, { backgroundColor: c.avatar }]}>
+          <T v="h2" color={c.onAvatar}>
+            {initialsOf(name)}
+          </T>
+        </View>
+        <View style={{ flex: 1, gap: 1 }}>
+          <T v="title" numberOfLines={1}>
+            {name}
+          </T>
+          <T v="small" muted numberOfLines={1}>
+            {email}
+          </T>
+          <T v="small" muted numberOfLines={1}>
+            {about}
+          </T>
+        </View>
+        {impact.share ? (
+          <IconButton
+            icon={copied ? 'check' : 'share'}
+            label={copied ? tr.detail.copied : tr.profile.shareImpact}
+            onPress={onShare}
+          />
+        ) : null}
+        {onEdit ? <IconButton icon="edit" label={tr.profile.edit} onPress={onEdit} /> : null}
+      </View>
+      <View style={beside ? styles.impactBeside : { gap: space.xl }}>
+        <View
+          accessible
+          accessibilityLabel={`${impact.headline.join(' ')} ${impact.sub}`}
+          style={beside && { flex: 1 }}
+        >
+          <T v="display" style={{ fontFamily: font.medium }}>
+            {impact.headline[0]}
+          </T>
+          <T v="display" color={brand.sage}>
+            {impact.headline[1]}
+          </T>
+          <T v="body" muted style={{ marginTop: space.md, maxWidth: 420 }}>
+            {impact.sub}
+          </T>
+        </View>
+        {facts}
+      </View>
+    </View>
   );
 }
 
@@ -352,8 +409,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  impact: { borderRadius: radius.card, padding: 20 },
-  impactTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  impactBeside: { flexDirection: 'row', alignItems: 'center', gap: 40 },
+  facts: { width: '42%', maxWidth: 480 },
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: 40 },
+  settings: { gap: space.xl },
   fact: {
     flexDirection: 'row',
     alignItems: 'center',

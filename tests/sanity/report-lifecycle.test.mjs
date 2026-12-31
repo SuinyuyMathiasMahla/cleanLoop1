@@ -3,6 +3,8 @@
 // starts and completes it with evidence, and the report resolves with a notification.
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { URL } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { ACCOUNTS, TINY_PNG, client, signIn, startStandIn } from '../smoke/support.mjs';
 
@@ -443,6 +445,32 @@ describe('reports out of range', () => {
         (n) => n.title === 'Manual assignment required' && n.reportId === res.body.report.reportId,
       ),
     );
+  });
+
+  test('a report keeps several photos in order, up to the limit the app shows too', async () => {
+    const limits = await Promise.all(
+      ['backend/config/photos.json', 'frontend/mobile/src/config/photos.json'].map(async (file) =>
+        JSON.parse(await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')),
+      ),
+    );
+    assert.equal(limits[0].maxPerReport, limits[1].maxPerReport);
+    const max = limits[0].maxPerReport;
+    const keys = [];
+    for (let i = 0; i <= max; i += 1) keys.push(await uploadReportPhoto(as.citizen));
+    const post = (photoKeys) =>
+      as.citizen.post('/reports', { type: 'illegal_dumping', ...FAR_AWAY, photoKeys });
+
+    assert.equal((await post(keys)).status, 400);
+    assert.equal((await post(keys[0])).status, 400);
+    const { status, body } = await post(keys.slice(0, max));
+    assert.equal(status, 201);
+    assert.deepEqual(body.report.photoKeys, keys.slice(0, max));
+    assert.equal(body.report.photoKey, keys[0]);
+
+    const { report: read } = (await as.citizen.get(`/reports/${body.report.reportId}`)).body;
+    assert.equal(read.photoUrls.length, max);
+    assert.ok(read.photoUrls.every((url, i) => url.endsWith(keys[i])));
+    assert.equal(read.photoUrl, read.photoUrls[0]);
   });
 
   test('a report with a photo that was never uploaded is refused', async () => {

@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import { useCityStore } from '@/store/cityStore';
 import { reportsApi, uploadToS3 } from '@/services/api';
+import { photoToSend } from '@/services/photos';
 import { useAuthStore } from '@/store/authStore';
 
 interface Report {
@@ -43,12 +45,31 @@ interface ReportStore {
 
 /** Sends the photo on its own and gives back the key a report is submitted with. */
 export async function uploadReportPhoto(uri: string, guest?: boolean): Promise<string> {
-  const contentType = uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const { uri: file, contentType } = await photoToSend(uri);
   const { data } = guest
     ? await reportsApi.getGuestPresignedUpload(contentType)
     : await reportsApi.getPresignedUpload(contentType);
-  await uploadToS3(data.url, uri, contentType);
+  await uploadToS3(data.url, file, contentType);
   return data.key;
+}
+
+/** A photo of a report; it has a key once it is on the server. */
+export interface ReportPhoto {
+  uri: string;
+  key?: string;
+}
+
+/**
+ * Uploads the photos that are not there yet, one after the other so a weak connection
+ * finishes some of them. Each key is written on its photo, so a later try skips it.
+ */
+async function sendPhotos(photos: ReportPhoto[] = [], guest?: boolean): Promise<string[]> {
+  const keys: string[] = [];
+  for (const photo of photos) {
+    photo.key ??= await uploadReportPhoto(photo.uri, guest);
+    keys.push(photo.key);
+  }
+  return keys;
 }
 
 export const useReportStore = create<ReportStore>((set, get) => ({
@@ -66,6 +87,7 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   error: null,
 
   fetchPublicReports: async (status, append = false) => {
+    const { cityId } = useCityStore.getState();
     set({ isLoading: true, error: null });
     try {
       const selectedStatus = append ? get().publicStatus : status;
@@ -74,7 +96,10 @@ export const useReportStore = create<ReportStore>((set, get) => ({
         append ? (get().publicNextKey ?? undefined) : undefined,
         selectedStatus,
         !!useAuthStore.getState().user,
+        cityId,
       );
+      // Another city was chosen while this one loaded
+      if (cityId !== useCityStore.getState().cityId) return;
       set((state) => ({
         publicReports: append
           ? [...state.publicReports, ...(response.data.reports ?? [])]
@@ -135,16 +160,16 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   submitReport: async (data: any) => {
     set({ isSubmitting: true, error: null });
     try {
-      // The photo is usually there already, sent while the note was typed
-      const photoKey: string | undefined =
-        data.photoKey ?? (data.photo ? await uploadReportPhoto(data.photo) : undefined);
+      const photoKeys = await sendPhotos(data.photos);
       const response = await reportsApi.submit({
         type: data.type,
         lat: data.latitude,
         lng: data.longitude,
+        locationSource: data.locationSource,
+        locationPrecision: data.locationPrecision,
         address: data.address,
         description: data.description,
-        photoKey,
+        photoKeys,
         clientKey: data.clientKey,
         sameAs: data.sameAs,
       });
@@ -161,16 +186,16 @@ export const useReportStore = create<ReportStore>((set, get) => ({
   submitGuestReport: async (data: any) => {
     set({ isSubmitting: true, error: null });
     try {
-      // The photo is usually there already, sent while the note was typed
-      const photoKey: string | undefined =
-        data.photoKey ?? (data.photo ? await uploadReportPhoto(data.photo, true) : undefined);
+      const photoKeys = await sendPhotos(data.photos, true);
       const response = await reportsApi.submitGuest({
         type: data.type,
         lat: data.latitude,
         lng: data.longitude,
+        locationSource: data.locationSource,
+        locationPrecision: data.locationPrecision,
         address: data.address,
         description: data.description,
-        photoKey,
+        photoKeys,
         guestName: data.guestName,
         guestPhone: data.guestPhone,
         clientKey: data.clientKey,
@@ -189,3 +214,10 @@ export const useReportStore = create<ReportStore>((set, get) => ({
 
   clearError: () => set({ error: null }),
 }));
+
+// The feed belongs to one city: choosing another empties it and asks again
+useCityStore.subscribe(({ cityId }, before) => {
+  if (cityId === before.cityId) return;
+  useReportStore.setState({ publicReports: [], publicNextKey: null, publicLoaded: false });
+  if (cityId) useReportStore.getState().fetchPublicReports();
+});

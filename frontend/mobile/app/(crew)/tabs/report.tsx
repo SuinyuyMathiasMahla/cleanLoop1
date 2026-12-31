@@ -4,8 +4,12 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { api, tasksApi, Task } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { useCurrentTask } from '@/store/taskStore';
-import { BrandHeader, Screen } from '@/ui/Screen';
-import { WorkCard } from '@/components/TaskCard';
+import { Avatar } from '@/ui/Screen';
+import { FieldPage } from '@/ui/FieldPage';
+import { ThemeButton } from '@/ui/Switchers';
+import { Cells } from '@/ui/Columns';
+import { useGrid } from '@/ui/grid';
+import { WorkDone } from '@/components/TaskCard';
 import { IconButton } from '@/ui/Button';
 import { Card, Empty, Skeleton } from '@/ui/blocks';
 import { T } from '@/ui/core';
@@ -97,6 +101,7 @@ export default function CrewRecord() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const current = useCurrentTask();
+  const { beside, columns, column } = useGrid();
   const [back, setBack] = useState(0);
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth() - back, 1);
@@ -135,6 +140,7 @@ export default function CrewRecord() {
   );
 
   const mine = tasks.filter((t) => isMine(t, me?.userId ?? ''));
+  const photoHeight = Math.round(column * 0.62);
   const finishedAt = (t: RecordTask) => new Date(t.completedAt ?? t.updatedAt ?? 0);
   const inMonth = (d: Date) => d >= monthStart && d < monthEnd;
   const completed = mine
@@ -147,67 +153,79 @@ export default function CrewRecord() {
   const month = monthStart.toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' });
 
   return (
-    <Screen
+    <FieldPage
       withNav
       withBar={!!current}
-      header={<BrandHeader onAvatar={() => router.navigate('/(crew)/tabs/profile')} />}
+      actions={
+        <>
+          <ThemeButton />
+          <Avatar onPress={() => router.navigate('/(crew)/tabs/profile')} />
+        </>
+      }
       refreshing={loading}
       onRefresh={load}
-    >
-      <View style={{ gap: space.xl }}>
-        <View style={styles.head}>
-          <T v="h1" accessibilityRole="header" style={{ flex: 1 }}>
-            {tr.crew.recordTitle}
-          </T>
-          {older || back > 0 ? (
-            <>
-              <IconButton
-                icon="chevronLeft"
-                label={tr.crew.prevMonth}
-                disabled={!older}
-                onPress={() => setBack((n) => n + 1)}
-              />
-              <IconButton
-                icon="chevronRight"
-                label={tr.crew.nextMonth}
-                disabled={back === 0}
-                onPress={() => setBack((n) => n - 1)}
-              />
-            </>
+      field={
+        <View style={{ gap: space.md }}>
+          <View style={styles.head}>
+            <T
+              v={all > 0 ? 'title' : 'h1'}
+              muted={all > 0}
+              accessibilityRole="header"
+              style={{ flex: 1 }}
+            >
+              {all > 0 || back ? month : tr.crew.recordTitle}
+            </T>
+            {older || back > 0 ? (
+              <>
+                <IconButton
+                  icon="chevronLeft"
+                  label={tr.crew.prevMonth}
+                  disabled={!older}
+                  onPress={() => setBack((n) => n + 1)}
+                />
+                <IconButton
+                  icon="chevronRight"
+                  label={tr.crew.nextMonth}
+                  disabled={back === 0}
+                  onPress={() => setBack((n) => n - 1)}
+                />
+              </>
+            ) : null}
+          </View>
+          {all > 0 ? (
+            <WorkDone large done={completed.length} all={all} rate={onTimeRate(completed)} />
           ) : null}
         </View>
-        {all > 0 ? (
-          <WorkCard
-            strong
-            label={month}
-            done={completed.length}
-            all={all}
-            rate={onTimeRate(completed)}
-          />
-        ) : null}
-        {!loaded && loading ? (
-          <Skeleton height={160} r={24} />
-        ) : error ? (
-          <Empty
-            icon="offline"
-            title={tr.crew.loadFailed}
-            body={tr.common.slow}
-            action={tr.common.retry}
-            onAction={load}
-          />
-        ) : completed.length === 0 ? (
-          <Empty
-            icon="medal"
-            title={
-              back ? tr.crew.monthNone : open.length ? tr.crew.recordEmpty : tr.crew.recordFresh
-            }
-            body={back ? month : open.length ? undefined : tr.crew.recordFreshBody}
-          />
-        ) : (
-          <View style={{ gap: space.md }}>
-            <T v="h2" accessibilityRole="header">
-              {tr.crew.finishedWork}
-            </T>
+      }
+    >
+      {!loaded && loading ? (
+        <Cells columns={columns}>
+          {Array.from({ length: columns }, (_, i) => (
+            <Skeleton key={i} height={260} r={24} />
+          ))}
+        </Cells>
+      ) : error ? (
+        <Empty
+          icon="offline"
+          beside={beside}
+          title={tr.crew.loadFailed}
+          body={tr.common.slow}
+          action={tr.common.retry}
+          onAction={load}
+        />
+      ) : completed.length === 0 ? (
+        <Empty
+          icon="medal"
+          beside={beside}
+          title={back ? tr.crew.monthNone : open.length ? tr.crew.recordEmpty : tr.crew.recordFresh}
+          body={back ? month : open.length ? undefined : tr.crew.recordFreshBody}
+        />
+      ) : (
+        <View style={{ gap: space.md }}>
+          <T v="h2" accessibilityRole="header">
+            {tr.crew.finishedWork}
+          </T>
+          <Cells columns={columns}>
             {completed.map((task) => {
               const crew = participantsOf(task, directory, me)
                 .map((m) => `${m.name || tr.crew.member}${m.isMe ? ` ${tr.crew.you}` : ''}`)
@@ -225,7 +243,10 @@ export default function CrewRecord() {
                         <View key={uri} style={{ flex: 1 }}>
                           <Image
                             source={{ uri }}
-                            style={[styles.photo, { backgroundColor: c.surface2 }]}
+                            style={{
+                              height: photoHeight,
+                              backgroundColor: c.surface2,
+                            }}
                           />
                           {i === SHOWN - 1 && photos.length > SHOWN ? (
                             <View style={styles.more}>
@@ -238,7 +259,7 @@ export default function CrewRecord() {
                       ))}
                     </View>
                   ) : null}
-                  <View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 2 }}>
+                  <View style={styles.words}>
                     <T v="title" numberOfLines={2}>
                       {task.title}
                     </T>
@@ -251,18 +272,18 @@ export default function CrewRecord() {
                 </Card>
               );
             })}
-          </View>
-        )}
-      </View>
-    </Screen>
+          </Cells>
+        </View>
+      )}
+    </FieldPage>
   );
 }
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  work: { padding: 0, overflow: 'hidden' },
-  photos: { flexDirection: 'row', gap: 2 },
-  photo: { width: '100%', height: 170 },
+  work: { padding: 8, flexGrow: 1 },
+  photos: { flexDirection: 'row', gap: 2, borderRadius: radius.md, overflow: 'hidden' },
+  words: { gap: 4, paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm },
   more: {
     position: 'absolute',
     right: 8,

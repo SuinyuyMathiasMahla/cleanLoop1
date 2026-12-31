@@ -23,6 +23,13 @@ const SLA_SWEEP_MS = 60 * 1000;
 const GROUPING = JSON.parse(
   readFileSync(new URL('../../backend/config/grouping.json', import.meta.url), 'utf8'),
 );
+const MAX_REPORT_PHOTOS = JSON.parse(
+  readFileSync(new URL('../../backend/config/photos.json', import.meta.url), 'utf8'),
+).maxPerReport;
+// The cities the backend serves, and a made-up one, so there is always a choice to make
+const CITIES = ['../../backend/config/cities.json', './cities.json'].flatMap(
+  (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).cities,
+);
 
 let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
 let db = SCENARIOS[dataMode].build();
@@ -257,17 +264,17 @@ const PROGRESS = [
 ];
 const withProgress = (r, site) =>
   site ? { ...r, ...Object.fromEntries(PROGRESS.map((k) => [k, site[k]])) } : r;
-function findSite({ type, lat, lng }, candidates = db.reports) {
-  if (lat == null || lng == null) return undefined;
+function findSite({ type, lat, lng, locationPrecision }, candidates = db.reports) {
+  if (lat == null || lng == null || locationPrecision === 'area') return undefined;
   const since = new Date(Date.now() - GROUPING.windowHours * 3600_000).toISOString();
   return candidates
-    .filter(
-      (s) => s.type === type && OPEN.includes(s.status) && s.createdAt >= since && s.lat != null,
-    )
+    .filter((s) => s.type === type && OPEN.includes(s.status) && s.createdAt >= since && hasSpot(s))
     .map((site) => ({ site, metres: haversineKm(lat, lng, site.lat, site.lng) * 1000 }))
     .filter(({ metres }) => metres <= GROUPING.radiusMetres)
     .sort((a, b) => a.metres - b.metres || (a.site.createdAt < b.site.createdAt ? -1 : 1))[0]?.site;
 }
+/** Placed on the map, not only in an area. */
+const hasSpot = (r) => r.lat != null && r.locationPrecision !== 'area';
 /** sitePriority, with the rules of backend/lambda/shared/priority.ts. */
 const PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const REPEATS_PER_RAISE = 3;
@@ -290,9 +297,9 @@ const mostUrgentFirst = (a, b) =>
 
 /** mergeCandidates: open reports close enough for an admin to merge with this one. */
 function openNear(r, caller) {
-  if (!OPEN.includes(r.status) || r.lat == null) return [];
+  if (!OPEN.includes(r.status) || !hasSpot(r)) return [];
   return db.reports
-    .filter((x) => x !== r && OPEN.includes(x.status) && x.lat != null)
+    .filter((x) => x !== r && OPEN.includes(x.status) && hasSpot(x))
     .map((x) => ({ x, metres: Math.round(haversineKm(r.lat, r.lng, x.lat, x.lng) * 1000) }))
     .filter(({ metres }) => metres <= GROUPING.mergeRadiusMetres)
     .sort((a, b) => a.metres - b.metres)
@@ -336,6 +343,8 @@ function mergeReports(a, b, caller) {
 }
 const siteClosed = () => fail(409, 'That report is no longer open near you');
 
+const photoKeysOf = (r) => (r.photoKeys?.length ? r.photoKeys : r.photoKey ? [r.photoKey] : []);
+
 function presentReport(stored, caller) {
   const site = siteOf(stored);
   const r = withProgress(stored, site);
@@ -343,6 +352,8 @@ function presentReport(stored, caller) {
   const showReporter =
     isAdmin(caller) || isCrew(caller) || (!!viewerId && r.submittedBy === viewerId);
   const task = r.assignedTaskId ? db.tasks.find((t) => t.taskId === r.assignedTaskId) : null;
+  const own = photoKeysOf(r);
+  const photoUrls = (own.length || !site ? own : photoKeysOf(site)).map(fileUrl);
   const { reportId, type, status, address, lat, lng, description, createdAt } = r;
   return {
     reportId,
@@ -361,6 +372,7 @@ function presentReport(stored, caller) {
     address: showReporter ? address : roundAddress(address),
     lat: showReporter ? lat : roundCoordinate(lat),
     lng: showReporter ? lng : roundCoordinate(lng),
+    locationPrecision: r.locationPrecision === 'area' ? 'area' : 'exact',
     description,
     createdAt,
     updatedAt: r.updatedAt ?? createdAt,
@@ -372,7 +384,8 @@ function presentReport(stored, caller) {
             userName(r.submittedBy) ?? r.submittedByName ?? r.guestName ?? 'Community member',
         }
       : {}),
-    photoUrl: fileUrl(r.photoKey ?? site?.photoKey),
+    photoUrl: photoUrls[0] ?? null,
+    photoUrls,
     evidencePhotoUrls: (task?.evidencePhotoKeys ?? []).map(fileUrl),
     completedAt: task?.completedAt ?? r.completedAt ?? null,
   };
@@ -410,12 +423,14 @@ function autoAssign(report) {
   const ranked = crew
     .map((c) => ({ c, km: haversineKm(report.lat, report.lng, c.locationLat, c.locationLng) }))
     .sort((a, b) => a.km - b.km);
-  if (report.lat == null || !ranked.length || ranked[0].km > MAX_ASSIGN_KM) {
+  if (!hasSpot(report) || !ranked.length || ranked[0].km > MAX_ASSIGN_KM) {
     notifyRole(
       'ADMIN',
       'general',
       'Manual assignment required',
-      `Report ${report.reportId} at ${report.address} needs a crew.`,
+      report.locationPrecision === 'area'
+        ? `Report ${report.reportId} at ${report.address} gives only an area. Place it on the map and a crew is sent.`
+        : `Report ${report.reportId} at ${report.address} needs a crew.`,
       { reportId: report.reportId },
     );
     return;
@@ -529,7 +544,20 @@ function createReport({ caller, body }) {
   const lat = body.lat ?? body.latitude ?? null;
   const lng = body.lng ?? body.longitude ?? null;
   if (!body.address && lat == null) fail(400, 'address or location coordinates are required');
-  return { caller, type, lat, lng };
+  const { locationSource, locationPrecision } = body;
+  if (!['gps', 'manual', undefined].includes(locationSource))
+    fail(400, 'Invalid body field "locationSource"');
+  if (!['exact', 'area', undefined].includes(locationPrecision))
+    fail(400, 'Invalid body field "locationPrecision"');
+  if (locationPrecision === 'area' && lat == null)
+    fail(400, 'an area needs the coordinates of its centre');
+  const howPlaced =
+    locationPrecision === 'area'
+      ? { locationSource: 'manual', locationPrecision }
+      : locationSource && lat != null
+        ? { locationSource, locationPrecision: 'exact' }
+        : {};
+  return { caller, type, lat, lng, howPlaced };
 }
 function createdView(report) {
   const {
@@ -538,25 +566,31 @@ function createdView(report) {
     parentReportId,
     ...stored
   } = withProgress(report, siteOf(report));
-  return { ...stored, siteId: parentReportId ?? null };
+  return { ...stored, photoKeys: photoKeysOf(stored), siteId: parentReportId ?? null };
 }
 async function saveReport({ caller, body }) {
-  const { type, lat, lng } = createReport({ caller, body });
+  const { type, lat, lng, howPlaced } = createReport({ caller, body });
+  const placed = { type, lat, lng, ...howPlaced };
   if (body.clientKey !== undefined && !/^[\w-]{16,100}$/.test(body.clientKey))
     fail(400, 'Invalid body field "clientKey"');
   const sentKey = body.clientKey && `${caller?.userId ?? 'guest'}:${body.clientKey}`;
   const already = sentKey && db.reports.find((r) => r.sentKey === sentKey);
   if (already) return [201, { report: createdView(already) }];
-  if (body.photoKey)
-    await checkUpload(body.photoKey, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
+  if (body.photoKeys !== undefined && !Array.isArray(body.photoKeys))
+    fail(400, 'Invalid body field "photoKeys"');
+  const photoKeys = [...new Set(photoKeysOf(body))];
+  if (photoKeys.length > MAX_REPORT_PHOTOS)
+    fail(400, `A report can have ${MAX_REPORT_PHOTOS} photos at most`);
+  for (const key of photoKeys)
+    await checkUpload(key, caller ? `reports/${caller.userId}/` : 'guest-uploads/');
   let site;
   if (body.sameAs) {
     const named = db.reports.find((r) => r.reportId === body.sameAs);
-    site = named && findSite({ type, lat, lng }, [siteOf(named) ?? named]);
+    site = named && findSite(placed, [siteOf(named) ?? named]);
     if (!site) siteClosed();
     const own = caller && [site, ...repeatsOf(site)].find((r) => r.submittedBy === caller.userId);
     if (own) return [201, { report: createdView(own) }];
-  } else site = findSite({ type, lat, lng });
+  } else site = findSite(placed);
   const report = {
     reportId: `r-${randomUUID().slice(0, 8)}`,
     ...(sentKey ? { sentKey } : {}),
@@ -568,7 +602,9 @@ async function saveReport({ caller, body }) {
     address: body.address ?? `${lat},${lng}`,
     lat,
     lng,
-    photoKey: body.photoKey ?? null,
+    ...howPlaced,
+    photoKey: photoKeys[0] ?? null,
+    photoKeys,
     description: body.description ?? '',
     ...(caller ? { submittedBy: caller.userId } : {}),
     submittedByName: caller ? userName(caller.userId) : null,
@@ -591,10 +627,20 @@ route('POST', '/reports', (ctx) => {
 });
 route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
+// Same rule as cityAt in backend/lambda/reports/cities.ts
+const cityAt = ({ lat, lng }) =>
+  CITIES.map((city) => ({ city, km: haversineKm(lat, lng, city.latitude, city.longitude) }))
+    .filter(({ city, km }) => km <= city.radiusKm)
+    .sort((a, b) => a.km - b.km)[0]?.city;
+route('GET', '/cities', () => ({ cities: CITIES }));
+
 function listByStatus(query, caller) {
   const status = query.get('status');
+  const city = query.get('city');
+  if (city && !CITIES.some((c) => c.id === city)) fail(400, 'Unknown city');
   const items = db.reports
     .filter((r) => !isRepeat(r) && (!status || r.status === status))
+    .filter((r) => !city || cityAt(r)?.id === city)
     .sort(newestFirst);
   const { slice, nextKey } = page(items, query);
   return { reports: slice.map((r) => presentReport(r, caller)), nextKey };
@@ -686,7 +732,7 @@ route('DELETE', '/reports/{reportId}', ({ caller, params }) => {
   return {
     reportId: r.reportId,
     deleted: true,
-    imageDeleted: !!r.photoKey,
+    imageDeleted: photoKeysOf(r).length > 0,
     repeatsDeleted: repeats.length,
   };
 });
@@ -708,6 +754,24 @@ route('GET', '/reports/{reportId}/status', ({ params }) => {
 });
 const tidyReason = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
 
+route('PATCH', '/reports/{reportId}', ({ caller, params, body }) => {
+  if (!isAdmin(caller)) fail(403, 'Admin only');
+  const [lat, lng] = [Number(body.lat ?? NaN), Number(body.lng ?? NaN)];
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) fail(400, 'lat and lng are required');
+  const r = findReport(params.reportId);
+  if (r.locationPrecision !== 'area') fail(409, 'This report already has its spot');
+  if (!OPEN.includes(r.status))
+    fail(409, 'The report changed in the meantime. Refresh and try again');
+  Object.assign(r, { lat, lng, locationPrecision: 'exact', placedAt: now(), updatedAt: now() });
+  r.placedBy = caller.userId;
+  if (r.status === 'pending') {
+    const older = db.reports.filter((x) => x !== r && x.createdAt <= r.createdAt);
+    const site = findSite(r, older);
+    if (site) Object.assign(r, { status: 'duplicate', parentReportId: site.reportId });
+    else autoAssign(r);
+  }
+  return { reportId: r.reportId, lat, lng, locationPrecision: 'exact' };
+});
 route('PATCH', '/reports/{reportId}/status', ({ caller, params, body }) => {
   if (!isAdmin(caller)) fail(403, 'Admin only');
   if (body.status === 'duplicate') {
@@ -985,7 +1049,7 @@ route('POST', '/crew', ({ caller, body }) => {
   if (!body.name || !body.email || !body.temporaryPassword)
     fail(400, 'name, email, and temporaryPassword are required');
   if (!body.location?.trim())
-    fail(400, 'A crew location in Buea is required for distance-based assignment');
+    fail(400, 'A crew location is required for distance-based assignment');
   const u = {
     userId: `u-${randomUUID().slice(0, 8)}`,
     email: body.email,

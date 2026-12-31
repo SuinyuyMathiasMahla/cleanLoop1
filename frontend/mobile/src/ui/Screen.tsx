@@ -13,57 +13,44 @@ import { useRouter } from 'expo-router';
 import { IconButton } from './Button';
 import { Press, T } from './core';
 import { RingMark, Wordmark } from './Logo';
-import { ThemeButton } from './Switchers';
+import { useFieldInView } from './useFieldInView';
+import { useGrid } from './grid';
 import { useTheme } from '@/theme/theme';
-import { maxContentWidth, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { initialsOf } from '@/utils/format';
 
-/** Slim header for the main screens: logo, theme switch, avatar. */
-export function BrandHeader({
-  right,
-  onAvatar,
-}: {
-  right?: React.ReactNode;
-  onAvatar?: () => void;
-}) {
+/** The person's initials, opening their profile. */
+export function Avatar({ onPress }: { onPress: () => void }) {
   const c = useTheme();
   const tr = useT();
   const user = useAuthStore((s) => s.user);
+  if (!user) return null;
   return (
-    <View style={styles.header}>
-      <View style={styles.brand}>
-        <RingMark size={30} />
-        <Wordmark size={23} />
-      </View>
-      <View style={styles.actions}>
-        {right}
-        <ThemeButton />
-        {user && onAvatar ? (
-          <Press
-            onPress={onAvatar}
-            accessibilityRole="button"
-            accessibilityLabel={tr.common.profile}
-            style={[styles.avatar, { backgroundColor: c.avatar }]}
-          >
-            <T v="title" color={c.onAvatar}>
-              {initialsOf(user.name)}
-            </T>
-          </Press>
-        ) : null}
-      </View>
-    </View>
+    <Press
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={tr.common.profile}
+      style={[styles.avatar, { backgroundColor: c.avatar }]}
+    >
+      <T v="title" color={c.onAvatar}>
+        {initialsOf(user.name)}
+      </T>
+    </Press>
   );
 }
 
 /** Slim header for single-task screens: back chevron and a title. */
 export function BackHeader({
   title,
+  brand,
   right,
   onBack,
 }: {
   title?: string;
+  /** The logo in place of a title. */
+  brand?: boolean;
   right?: React.ReactNode;
   onBack?: () => void;
 }) {
@@ -71,13 +58,19 @@ export function BackHeader({
   const tr = useT();
   return (
     <View style={styles.header}>
-      <View style={styles.brand}>
+      <View style={[styles.brand, styles.back]}>
         <IconButton
           icon="chevronLeft"
           label={tr.common.back}
           variant="plain"
           onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
         />
+        {brand ? (
+          <>
+            <RingMark size={30} />
+            <Wordmark size={23} />
+          </>
+        ) : null}
         {title ? (
           <T v="title" numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
@@ -90,8 +83,8 @@ export function BackHeader({
 }
 
 /**
- * The page frame: safe areas, a centred column on wide screens, pull to refresh and
- * room for the floating nav.
+ * The page frame: safe areas, the shared margins, pull to refresh, room for the keyboard and
+ * a footer that stays in sight.
  */
 export function Screen({
   header,
@@ -99,38 +92,45 @@ export function Screen({
   scroll = true,
   refreshing,
   onRefresh,
-  withNav,
-  withBar,
   contentStyle,
   footer,
+  within,
 }: {
   header?: React.ReactNode;
   children: React.ReactNode;
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
-  withNav?: boolean;
-  /** Room for the bar above the tabs too, while a task is going on. */
-  withBar?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   footer?: React.ReactNode;
+  /** The width it has, when the page shares the screen with something else. */
+  within?: number;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const bottom = (withNav ? 112 : 24) + (withBar ? 74 : 0) + insets.bottom;
-  const body = <View style={[styles.column, contentStyle]}>{children}</View>;
+  const { gutter, width } = useGrid();
+  const column = { width: within ?? width + gutter * 2, paddingHorizontal: gutter };
+  const { keyboard, scroll: inView } = useFieldInView(insets.bottom);
+  const bottom = 24 + insets.bottom;
+
+  const body = <View style={[styles.column, column, contentStyle]}>{children}</View>;
   return (
-    <View style={[styles.root, { backgroundColor: c.bg, paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: c.bg, paddingTop: insets.top, paddingBottom: keyboard },
+      ]}
+    >
       <StatusBar
         barStyle={c.scheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={c.bg}
       />
-      {header ? <View style={[styles.column, styles.headerWrap]}>{header}</View> : null}
+      {header ? <View style={[styles.column, column, styles.headerWrap]}>{header}</View> : null}
       {scroll ? (
         <ScrollView
+          {...inView}
           contentContainerStyle={{ paddingBottom: bottom, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -148,7 +148,9 @@ export function Screen({
         <View style={{ flex: 1, paddingBottom: bottom }}>{body}</View>
       )}
       {footer ? (
-        <View style={[styles.column, { paddingBottom: insets.bottom + space.lg }]}>{footer}</View>
+        <View style={[styles.column, column, { paddingBottom: insets.bottom + space.lg }]}>
+          {footer}
+        </View>
       ) : null}
     </View>
   );
@@ -156,12 +158,7 @@ export function Screen({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  column: {
-    width: '100%',
-    maxWidth: maxContentWidth,
-    alignSelf: 'center',
-    paddingHorizontal: space.xl,
-  },
+  column: { alignSelf: 'center' },
   headerWrap: { zIndex: 10 },
   header: {
     height: 64,
@@ -171,6 +168,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  // The arrow itself, not the room around it, lines up with the page's margin
+  back: { marginLeft: -10 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   avatar: {
     width: 44,

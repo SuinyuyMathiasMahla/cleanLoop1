@@ -48,9 +48,9 @@ test.describe('citizen', () => {
     await expect(page.getByRole('heading', { name: 'Your reports, 2 on the way' })).toBeVisible();
   });
 
-  test('My reports loads the next page with See all', async ({ page }) => {
+  test('My reports loads the next page with Show more', async ({ page }) => {
     // Force a page size of 2 (the app asks for 20) so the three seeded reports span two
-    // pages and the "See all" request with `lastKey` is exercised.
+    // pages and the "Show more" request with `lastKey` is exercised.
     await page.route('**/reports/mine?*', (route) => {
       const url = new URL(route.request().url());
       url.searchParams.set('limit', '2');
@@ -66,10 +66,10 @@ test.describe('citizen', () => {
     await expect(third).toHaveCount(0);
 
     const next = page.waitForRequest((r) => /\/reports\/mine\?.*lastKey=/.test(r.url()));
-    await page.getByRole('button', { name: 'See all' }).click();
+    await page.getByRole('button', { name: 'Show more' }).click();
     await next;
     await expect(third).toBeVisible();
-    await expect(page.getByRole('button', { name: 'See all' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
   });
 
   test('creates a report with a photo', async ({ page }) => {
@@ -106,6 +106,61 @@ test.describe('citizen', () => {
     await expect(page.getByRole('img', { name: 'Dumped waste' })).toBeVisible();
   });
 
+  test('sends several photos with one report', async ({ page }) => {
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    await takePhoto(page);
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Photo 3 of 3' })).toBeVisible();
+
+    // One too many: it is taken out before anything is sent
+    await page.getByRole('button', { name: 'Remove photo' }).click();
+    await expect(page.getByRole('button', { name: /^Photo \d of 2$/ })).toHaveCount(2);
+    await page.getByRole('radio', { name: /^Dumped waste/ }).click();
+    await expect(page.getByText('2 photos sent')).toBeVisible();
+
+    const created = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/reports',
+    );
+    await page.getByRole('button', { name: 'Send report' }).click();
+    expect((await (await created).json()).report.photoKeys).toHaveLength(2);
+    await page.getByRole('button', { name: 'Follow this report' }).click();
+    await expect(page.getByRole('img', { name: 'Dumped waste, 2/2' })).toBeVisible();
+  });
+
+  test('stops at four photos and goes back to them', async ({ page }) => {
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    for (let i = 0; i < 3; i += 1) await takePhoto(page);
+    await expect(page.getByRole('button', { name: 'Photo 4 of 4' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a photo' })).toHaveCount(0);
+  });
+
+  test('keeps every photo on the phone without a connection, then sends them', async ({ page }) => {
+    const api = /:4010\//;
+    await page.getByRole('button', { name: 'Report waste' }).first().click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    await takePhoto(page);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.route(api, (route) => route.abort());
+    await page.getByRole('radio', { name: /^Dumped waste/ }).click();
+    await expect(page.getByText('Photos kept on your phone')).toBeVisible();
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByRole('heading', { name: 'Saved on your phone.' })).toBeVisible();
+    await page.unroute(api);
+
+    const created = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/reports',
+    );
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Try now' }).click();
+    expect((await (await created).json()).report.photoKeys).toHaveLength(2);
+  });
+
   test('Reports can be filtered, searched and shown as photos', async ({ page }) => {
     await page.getByRole('tab', { name: 'Reports' }).click();
     const cleaned = page.getByRole('button', { name: /^University of Buea main gate/ });
@@ -122,8 +177,16 @@ test.describe('citizen', () => {
     await page.getByRole('textbox', { name: 'Search a place or code' }).fill('nowhere');
     await expect(page.getByRole('heading', { name: 'No report matches' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear the search' }).click();
+    // A phone starts with a list and a laptop with photos, until the person chooses
+    await page.setViewportSize({ width: 412, height: 915 });
+    await expect(page.getByRole('button', { name: 'Show as photos' })).toBeVisible();
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.getByRole('button', { name: 'Show as a list' }).click();
+    await expect(waiting).toBeVisible();
     await page.getByRole('button', { name: 'Show as photos' }).click();
     await expect(waiting).toBeVisible();
+    await page.setViewportSize({ width: 412, height: 915 });
+    await expect(page.getByRole('button', { name: 'Show as a list' })).toBeVisible();
   });
 
   test('Alerts opens the report a thread is about and marks it read', async ({ page }) => {
@@ -152,8 +215,17 @@ test.describe('citizen with no reports', () => {
     await request.post(`${API}/__reset?data=first-login`);
     await signInMobile(page, 'citizen@preview.test');
     await expect(page.getByRole('heading', { name: 'How a report travels' })).toBeVisible();
+    // A laptop has the width for all four steps; a phone opens them one at a time
+    // The guest's Home, hidden behind this one, has the same words
+    const onSite = page
+      .getByText('The crew has arrived and is cleaning up.')
+      .filter({ visible: true });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await expect(onSite).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(onSite).toHaveCount(0);
     await page.getByRole('button', { name: 'Step 3 of 4, On site' }).click();
-    await expect(page.getByText('The crew has arrived and is cleaning up.')).toBeVisible();
+    await expect(onSite).toBeVisible();
     await expect(page.getByRole('button', { name: /^Behind Bonduma junction/ })).toBeVisible();
   });
 

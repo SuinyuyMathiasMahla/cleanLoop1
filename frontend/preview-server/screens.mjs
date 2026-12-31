@@ -6,6 +6,7 @@
 // Add a screen here when you add a route, so review and capture pick it up.
 
 export const MOBILE_SCREENS = [
+  { id: 'city', title: 'Choose a city', as: '', to: '/city' },
   { id: 'guest-home', title: 'Guest home', as: '', to: '/(guest)' },
   { id: 'guest-report', title: 'Guest report', as: '', to: '/(guest)/report' },
   { id: 'guest-status', title: 'Check a report', as: '', to: '/(guest)/status' },
