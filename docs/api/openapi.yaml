@@ -40,6 +40,7 @@ servers:
 security:
   - cognito: []
 tags:
+  - name: Cities
   - name: Profile
   - name: Reports
   - name: Report uploads
@@ -48,6 +49,29 @@ tags:
   - name: Notifications
 
 paths:
+  /cities:
+    get:
+      tags: [Cities]
+      operationId: listCities
+      x-status: implemented
+      security: []
+      summary: The cities CleanLoop serves
+      description: |
+        Asked by the app on its first launch, to work out the person's city from the phone's
+        position or offer a list. The position itself is never sent.
+      responses:
+        '200':
+          description: Every city served
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cities]
+                properties:
+                  cities:
+                    type: array
+                    items: { $ref: '#/components/schemas/City' }
+
   /profile:
     get:
       tags: [Profile]
@@ -226,6 +250,7 @@ paths:
       summary: Community feed, newest first, optionally by status
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
+        - $ref: '#/components/parameters/CityFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/LastKey'
       responses:
@@ -243,6 +268,7 @@ paths:
       summary: Community feed for a signed-in caller
       parameters:
         - $ref: '#/components/parameters/ReportStatusFilter'
+        - $ref: '#/components/parameters/CityFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/LastKey'
       responses:
@@ -1253,6 +1279,11 @@ components:
       in: query
       description: The `nextKey` from the previous page
       schema: { type: string }
+    CityFilter:
+      name: city
+      in: query
+      description: The ID of a city from `GET /cities`; any other is refused
+      schema: { type: string, maxLength: 40 }
     ReportStatusFilter:
       name: status
       in: query
@@ -1292,6 +1323,42 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    Localised:
+      type: object
+      required: [en, fr]
+      properties:
+        en: { type: string }
+        fr: { type: string }
+
+    City:
+      type: object
+      required:
+        [id, name, latitude, longitude, radiusKm, organisation, contact, phoneExample, areas]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        radiusKm:
+          type: number
+          description: How far from the middle the city is served
+        organisation: { $ref: '#/components/schemas/Localised' }
+        contact: { $ref: '#/components/schemas/Localised' }
+        phoneExample: { type: string }
+        picture:
+          type: string
+          description: A web address, or the name of a picture that ships with the app
+        pictureLabel: { $ref: '#/components/schemas/Localised' }
+        areas:
+          type: array
+          items:
+            type: object
+            required: [name, latitude, longitude]
+            properties:
+              name: { type: string }
+              latitude: { type: number }
+              longitude: { type: number }
+
     Error:
       type: object
       required: [error]

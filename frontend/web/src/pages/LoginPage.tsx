@@ -68,7 +68,6 @@ export function LoginPage() {
           <Wordmark size={24} />
         </div>
         <div className="max-w-lg">
-          <p className="eyebrow mb-3 !text-sage">{tr.login.place}</p>
           <h2 className="text-[36px] font-extrabold leading-[1.02] tracking-display sm:text-[48px]">
             {tr.login.hero}
           </h2>

@@ -8,6 +8,7 @@ import { Banner, StepBar } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { Press, T } from '@/ui/core';
 import { space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { useT } from '@/i18n';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -17,6 +18,7 @@ const PHONE = /^\+?[\d\s\-()]{8,}$/;
 export default function RegisterScreen() {
   const router = useRouter();
   const tr = useT();
+  const city = useCity();
   const { register, loginWithGoogle, isLoading, error, clearError } = useAuthStore();
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState('');
@@ -40,7 +42,7 @@ export default function RegisterScreen() {
     phone: !phone.trim()
       ? tr.auth.errPhone
       : !PHONE.test(phone.trim())
-        ? tr.auth.errPhoneBad
+        ? tr.auth.errPhoneBad(city.phoneExample)
         : undefined,
     password: password.length >= 8 ? undefined : tr.auth.errShort,
     confirm: confirm && confirm === password ? undefined : tr.auth.errMatch,
@@ -114,7 +116,7 @@ export default function RegisterScreen() {
               onChangeText={setPhone}
               error={err.phone}
               showError={tried[1]}
-              help={tr.auth.phoneHelp}
+              help={tr.auth.phoneHelp(city.phoneExample)}
               keyboardType="phone-pad"
               autoComplete="tel"
               returnKeyType="next"

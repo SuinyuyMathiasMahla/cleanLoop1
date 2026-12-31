@@ -26,6 +26,10 @@ const GROUPING = JSON.parse(
 const MAX_REPORT_PHOTOS = JSON.parse(
   readFileSync(new URL('../../backend/config/photos.json', import.meta.url), 'utf8'),
 ).maxPerReport;
+// The cities the backend serves, and a made-up one, so there is always a choice to make
+const CITIES = ['../../backend/config/cities.json', './cities.json'].flatMap(
+  (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).cities,
+);
 
 let dataMode = SCENARIOS[process.env.PREVIEW_DATA] ? process.env.PREVIEW_DATA : DEFAULT_SCENARIO;
 let db = SCENARIOS[dataMode].build();
@@ -623,10 +627,20 @@ route('POST', '/reports', (ctx) => {
 });
 route('POST', '/reports/guest', (ctx) => saveReport({ ...ctx, caller: null }));
 
+// Same rule as cityAt in backend/lambda/reports/cities.ts
+const cityAt = ({ lat, lng }) =>
+  CITIES.map((city) => ({ city, km: haversineKm(lat, lng, city.latitude, city.longitude) }))
+    .filter(({ city, km }) => km <= city.radiusKm)
+    .sort((a, b) => a.km - b.km)[0]?.city;
+route('GET', '/cities', () => ({ cities: CITIES }));
+
 function listByStatus(query, caller) {
   const status = query.get('status');
+  const city = query.get('city');
+  if (city && !CITIES.some((c) => c.id === city)) fail(400, 'Unknown city');
   const items = db.reports
     .filter((r) => !isRepeat(r) && (!status || r.status === status))
+    .filter((r) => !city || cityAt(r)?.id === city)
     .sort(newestFirst);
   const { slice, nextKey } = page(items, query);
   return { reports: slice.map((r) => presentReport(r, caller)), nextKey };

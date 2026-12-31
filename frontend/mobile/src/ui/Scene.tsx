@@ -33,7 +33,7 @@ function quarter(i: number, x: number, y: number, r: number) {
   return `M${at((i * Math.PI) / 2 + gap)} A${r} ${r} 0 0 1 ${at(((i + 1) * Math.PI) / 2 - gap)}`;
 }
 
-/** Buea under Mount Cameroon. The four-step ring is the sun: unlit, or full when all is clean. */
+/** A city under its hill. The four-step ring is the sun: unlit, or full when all is clean. */
 function City({ clean }: { clean: boolean }) {
   const c = useTheme();
   const dark = c.scheme === 'dark';

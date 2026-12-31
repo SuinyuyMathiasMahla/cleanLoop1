@@ -12,7 +12,7 @@ test.describe('admin portal', () => {
   });
 
   test('board shows the report counts for each step', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1, name: 'Today in Buea' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Today', exact: true })).toBeVisible();
     await expect(page.getByText('3 reports are waiting for a crew.')).toBeVisible();
     await expect(page.getByRole('link', { name: '1. Waiting 3' })).toBeVisible();
     await expect(page.getByRole('link', { name: '2. Crew assigned 1' })).toBeVisible();

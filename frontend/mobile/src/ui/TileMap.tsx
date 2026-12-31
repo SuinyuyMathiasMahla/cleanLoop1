@@ -14,6 +14,7 @@ import { Button, IconButton } from './Button';
 import { Icon, Press, T, haptic } from './core';
 import { useTheme } from '@/theme/theme';
 import { brand, radius } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { useT } from '@/i18n';
 import map from '@/config/map.json';
 import { Point, TILE, fitTo, tilesFor, toPlace, toWorld } from '@/utils/mapMath';
@@ -314,6 +315,7 @@ export function SitesMap({
   height: number;
   onPress: (id: string) => void;
 }) {
+  const city = useCity();
   const c = useTheme();
   const [width, setWidth] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -322,7 +324,7 @@ export function SitesMap({
   const view = { width, height };
   const { center, zoom } = sites.length
     ? fitTo(sites, view, { min: map.zoom.min, max: map.zoom.area }, PIN + 16)
-    : { center: map.center, zoom: map.zoom.start };
+    : { center: city, zoom: map.zoom.start };
   const at = toWorld(center, zoom);
 
   return (
@@ -390,10 +392,40 @@ export function SitesMap({
   );
 }
 
+/** The streets around a place as a still picture, filling whatever holds it. */
+export function MapPicture({ center }: { center: Point }) {
+  const [view, setView] = useState({ width: 0, height: 0 });
+  const zoom = map.zoom.picture;
+  const at = toWorld(center, zoom);
+  return (
+    <View
+      style={styles.picture}
+      onLayout={(e: LayoutChangeEvent) => setView(e.nativeEvent.layout)}
+      accessible={false}
+    >
+      {(view.width ? tilesFor(at, view, zoom, 0) : []).map((tile) => (
+        <Image
+          key={`${tile.x}/${tile.y}`}
+          source={tileSource(zoom, tile.x, tile.y)}
+          accessible={false}
+          style={{
+            position: 'absolute',
+            width: TILE,
+            height: TILE,
+            left: tile.x * TILE - at.x + view.width / 2,
+            top: tile.y * TILE - at.y + view.height / 2,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
 const webDrag = { touchAction: 'none', cursor: 'grab', userSelect: 'none' };
 
 const styles = StyleSheet.create({
   map: { borderRadius: radius.card, overflow: 'hidden' },
+  picture: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
   // The stem's foot is the middle of the map
   pin: {
     position: 'absolute',

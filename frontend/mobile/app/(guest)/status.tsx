@@ -11,12 +11,14 @@ import { Banner, Skeleton, Tracker } from '@/ui/blocks';
 import { Field, useShake } from '@/ui/Field';
 import { T } from '@/ui/core';
 import { radius, space } from '@/theme/tokens';
+import { useCity } from '@/store/cityStore';
 import { timeAgo, useT } from '@/i18n';
 import { statusSentence } from '@/utils/reports';
 
 /** Following a report without an account: type its code, or pick one sent from this phone. */
 export default function StatusScreen() {
   const tr = useT();
+  const city = useCity();
   const params = useLocalSearchParams<{ code?: string }>();
   const [code, setCode] = useState(params.code ?? '');
   const [result, setResult] = useState<ReportStatusView | null>(null);
@@ -82,7 +84,7 @@ export default function StatusScreen() {
               {statusSentence(tr, result.status, result.crewName)}
             </T>
             <T v="body" muted>
-              {tr.guest.message[result.status] ?? ''}
+              {tr.guest.message(city.name)[result.status] ?? ''}
             </T>
             {(result.siteReports ?? 1) > 1 ? (
               <T v="body" muted>
