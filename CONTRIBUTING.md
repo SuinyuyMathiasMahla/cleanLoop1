@@ -139,9 +139,9 @@ Three long-lived branches, each promoted into the next by pull request:
   are issues labelled `epic` that list their stories and tasks.
 - One short-lived branch per issue, cut from `development` and merged back into it, with
   the issue number in the name: `feat/38-report-photos`, `fix/63-ward-names`.
-- The pull request says `Closes #38`. Pull requests merge into `development`, not the
-  default branch, so GitHub does not close the issue by itself: close it when the pull
-  request merges.
+- The pull request says `Closes #38` in its description when it finishes the issue, or
+  `Part of #38` when it does not. `.github/workflows/issues.yml` marks the issue `in progress`
+  while the pull request is open and closes it when the request merges into `development`.
 - A fix found in `testing` goes into `development` first and is promoted again.
 
 Three GitHub Actions pipelines guard the branches:
